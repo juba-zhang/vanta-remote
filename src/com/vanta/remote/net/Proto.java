@@ -41,6 +41,12 @@ public final class Proto {
     public static final int T_CODEC_REQ = 0x17;
 
     /* ---- 根代理控制（App <-> root app_process） ---- */
+    /* ---- JPEG 帧模式（PC 端 / 无硬件解码方用） ---- */
+    /** controller -> host: [i32 mode] 0=优先 H.264/265，1=优先 JPEG，2=只支持 JPEG */
+    public static final int T_VIDEO_FMT = 0x1D;
+    /** host -> controller: [i32 w][i32 h][i64 ptsUs][bytes jpeg] */
+    public static final int T_JPEG_FRAME = 0x1E;
+
     /** App -> 代理: [i32 codec][i32 width][i32 height][i32 bitrate] 开始虚拟屏采集 */
     public static final int T_VIDEO_START = 0x18;
     /** App -> 代理: 停止采集 */
@@ -49,6 +55,10 @@ public final class Proto {
     public static final int T_AUDIO_START = 0x1A;
     /** App -> 代理: 停止音频采集 */
     public static final int T_AUDIO_STOP = 0x1B;
+    /** App -> 代理: [i32 width][i32 height][i32 quality][i32 fps] 开始 JPEG 抓屏（给 PC 类对端） */
+    public static final int T_JPEG_START = 0x1C;
+    /** App -> 代理: 停止 JPEG 抓屏 */
+    public static final int T_JPEG_STOP = 0x1F;
 
     /* ---- 输入 ---- */
     /** controller -> host: [i32 n] + n*[i32 id][f32 x][f32 y]  (当前按住的手指快照) */
@@ -138,6 +148,10 @@ public final class Proto {
             case T_AUDIO_DATA: return "AUDIO_DATA";
             case T_AUDIO_ON: return "AUDIO_ON";
             case T_CODEC_REQ: return "CODEC_REQ";
+            case T_VIDEO_FMT: return "VIDEO_FMT";
+            case T_JPEG_FRAME: return "JPEG_FRAME";
+            case T_JPEG_START: return "JPEG_START";
+            case T_JPEG_STOP: return "JPEG_STOP";
             case T_VIDEO_START: return "VIDEO_START";
             case T_VIDEO_STOP: return "VIDEO_STOP";
             case T_AUDIO_START: return "AUDIO_START";

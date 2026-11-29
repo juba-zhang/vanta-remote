@@ -205,7 +205,7 @@ public final class MainActivity extends Activity {
         }
         root.addView(tips);
 
-        TextView ver = Ui.faint(this, "VANTA v1.4 · 局域网直连 / TLS 中继");
+        TextView ver = Ui.faint(this, "VANTA v1.5 · 局域网直连 / TLS 中继");
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
         root.addView(ver);

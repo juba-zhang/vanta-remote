@@ -38,6 +38,8 @@ public final class Session implements Injector.Listener {
     private volatile int videoCodec = Proto.CODEC_AVC;
     /** 控制端是否要音频 */
     private volatile boolean audioOn;
+    /** 画面是否走 JPEG 帧（PC 类对端没有硬件解码时） */
+    private volatile boolean jpegVideo;
     /** 正在下载的被控端文件 */
     private volatile java.io.FileOutputStream pullOut;
     /** 文件写入串行化（有界队列 + CallerRuns 形成背压），避免拖慢输入处理 */
@@ -175,7 +177,9 @@ public final class Session implements Injector.Listener {
         });
 
         Point screen = screenSize();
-        if (injector.isReady() && injector.startVideo(HostCore.codec, screen.x, screen.y, HostCore.bitrate)) {
+        if (HostCore.jpegOnly) {
+            startJpegVideo(screen);
+        } else if (injector.isReady() && injector.startVideo(HostCore.codec, screen.x, screen.y, HostCore.bitrate)) {
             agentVideo = true;
             videoCodec = HostCore.codec;
             HostCore.log("画面采集：根代理虚拟屏 " + Proto.codecName(HostCore.codec));
@@ -200,6 +204,39 @@ public final class Session implements Injector.Listener {
         }, "fy-stats");
         s.setDaemon(true);
         s.start();
+    }
+
+    /** 切到 JPEG 帧模式：给 PC 客户端这类没有硬件解码能力的对端。 */
+    private void startJpegVideo(Point screen) {
+        if (injector == null || !injector.isReady()) {
+            sendLog("根代理不可用，无法提供 JPEG 画面");
+            return;
+        }
+        if (capturer != null) {
+            capturer.stop();
+            capturer = null;
+        }
+        injector.stopVideo();
+        agentVideo = false;
+        jpegVideo = true;
+        injector.startJpeg(screen.x, screen.y, HostCore.jpegQuality, HostCore.jpegFps);
+        HostCore.log("画面采集：JPEG 帧模式 " + screen.x + "x" + screen.y
+                + "，质量 " + HostCore.jpegQuality + "，上限 " + HostCore.jpegFps + "fps");
+    }
+
+    /** 切回编码流模式。 */
+    private void startCodecVideo() {
+        if (injector == null || !injector.isReady()) return;
+        injector.stopJpeg();
+        jpegVideo = false;
+        Point screen = screenSize();
+        if (injector.startVideo(HostCore.codec, screen.x, screen.y, HostCore.bitrate)) {
+            agentVideo = true;
+            videoCodec = HostCore.codec;
+            HostCore.log("画面采集：切回 " + Proto.codecName(HostCore.codec));
+        } else {
+            startScreenrecordCapture(screen);
+        }
     }
 
     /** 兜底采集：root shell 里跑 screenrecord（只有 H.264，单次 180 秒）。 */
@@ -363,6 +400,17 @@ public final class Session implements Injector.Listener {
                             if (injector != null) injector.setQuality(br, div);
                         } else if (capturer != null) {
                             capturer.setParams(br, div);
+                        }
+                        break;
+                    }
+                    case Proto.T_VIDEO_FMT: {
+                        int mode = new Link.R(f.data).i();
+                        if (mode >= 1 && !jpegVideo) {
+                            startJpegVideo(screenSize());
+                            sendLog("对端请求 JPEG 画面，已切换");
+                        } else if (mode == 0 && jpegVideo) {
+                            startCodecVideo();
+                            sendLog("对端请求编码流，已切回");
                         }
                         break;
                     }
@@ -537,6 +585,21 @@ public final class Session implements Injector.Listener {
     }
 
     @Override
+    public void onAgentJpegFrame(byte[] jpeg, int width, int height, long ptsUs) {
+        Link l = link;
+        if (l == null || !alive || jpeg == null || jpeg.length == 0) return;
+        try {
+            Link.W w = new Link.W();
+            w.i(width).i(height).l(ptsUs).bytes(jpeg);
+            l.send(Proto.T_JPEG_FRAME, w.toByteArray());
+            framesSinceStats++;
+            bytesSinceStats += jpeg.length + 24;
+        } catch (Throwable e) {
+            close("发送 JPEG 帧失败: " + e.getMessage());
+        }
+    }
+
+    @Override
     public void onAgentAudioConfig(int sampleRate, int channels, byte[] asc) {
         Link l = link;
         if (l == null || !alive) return;
@@ -652,6 +715,10 @@ public final class Session implements Injector.Listener {
         if (capturer != null) {
             capturer.stop();
             capturer = null;
+        }
+        if (jpegVideo && injector != null) {
+            injector.stopJpeg();
+            jpegVideo = false;
         }
         try {
             fileExec.shutdown();

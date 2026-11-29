@@ -79,6 +79,14 @@ public final class ControllerActivity extends Activity {
 
     private VideoPlayer player;
     private AudioPlayer audioPlayer;
+    /** JPEG 画面（对端是 PC 或没有硬件解码能力时） */
+    private android.widget.ImageView jpegView;
+    private final java.util.concurrent.ExecutorService jpegExec =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    /** JPEG 帧的原始尺寸 */
+    private volatile int jpegW;
+    private volatile int jpegH;
+    private volatile int jpegCount;
     private volatile Link link;
     private volatile boolean connected;
     private int videoW;
@@ -179,6 +187,21 @@ public final class ControllerActivity extends Activity {
             }
         });
         root.addView(surface);
+
+        /* JPEG 画面层：默认隐藏，收到 JPEG 帧时显示 */
+        jpegView = new android.widget.ImageView(this);
+        jpegView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        jpegView.setBackgroundColor(Color.BLACK);
+        jpegView.setVisibility(View.GONE);
+        jpegView.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                sendTouchJpeg(event);
+                return true;
+            }
+        });
+        root.addView(jpegView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         /* 顶部悬浮信息条：≋ 地址 · 画质 · fps */
         statsText = Ui.text(this, "", 11.5f, 0xE6F3EFE6);
@@ -1186,6 +1209,36 @@ public final class ControllerActivity extends Activity {
             Link.Frame f = l.read();
             Link.R r = new Link.R(f.data);
             switch (f.type) {
+                case Proto.T_JPEG_FRAME: {
+                    final int jw = r.i();
+                    final int jh = r.i();
+                    r.l();
+                    final byte[] data = r.bytes();
+                    jpegW = jw;
+                    jpegH = jh;
+                    if (++jpegCount % 30 == 0) {
+                        android.util.Log.i("FYCtl", "JPEG 帧 " + jpegCount + " 张，最近 " + jw + "x" + jh
+                                + "，" + (data.length / 1024) + " KB");
+                    }
+                    jpegExec.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            final android.graphics.Bitmap bmp =
+                                    android.graphics.BitmapFactory.decodeByteArray(data, 0, data.length);
+                            if (bmp == null) return;
+                            runOnUiThread(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (jpegView == null) return;
+                                    jpegView.setImageBitmap(bmp);
+                                    jpegView.setVisibility(View.VISIBLE);
+                                    if (placeholder != null) placeholder.setVisibility(View.GONE);
+                                }
+                            });
+                        }
+                    });
+                    break;
+                }
                 case Proto.T_VIDEO_CONFIG: {
                     final int codec = r.i();
                     final int w = r.i();
@@ -1193,6 +1246,7 @@ public final class ControllerActivity extends Activity {
                     int rot = r.i();
                     byte[] sps = r.bytes();
                     byte[] pps = r.bytes();
+                    if (jpegView != null) jpegView.setVisibility(View.GONE);
                     if (codec != videoCodec) codecFallbackSent = false;
                     videoCodec = codec;
                     videoW = w;
@@ -1520,6 +1574,40 @@ public final class ControllerActivity extends Activity {
             if (y < 0) y = 0;
             if (x > videoW) x = videoW;
             if (y > videoH) y = videoH;
+            w.i(e.getPointerId(i)).f(x).f(y);
+        }
+        queueTouch(w.toByteArray());
+    }
+
+    /** JPEG 画面是等比居中的，触摸坐标要减去黑边再换算。 */
+    private void sendTouchJpeg(MotionEvent e) {
+        Link l = link;
+        if (l == null || !connected || jpegView == null || videoW <= 0 || videoH <= 0) return;
+        int vw = jpegView.getWidth();
+        int vh = jpegView.getHeight();
+        if (vw <= 0 || vh <= 0) return;
+        float sc = Math.min(vw / (float) videoW, vh / (float) videoH);
+        float dw = videoW * sc;
+        float dh = videoH * sc;
+        float ox = (vw - dw) / 2f;
+        float oy = (vh - dh) / 2f;
+
+        int action = e.getActionMasked();
+        int actionIndex = e.getActionIndex();
+        boolean lifting = action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP;
+        int n = 0;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            if (lifting && i == actionIndex) continue;
+            n++;
+        }
+        Link.W w = new Link.W();
+        w.i(n);
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            if (lifting && i == actionIndex) continue;
+            float x = (e.getX(i) - ox) / sc;
+            float y = (e.getY(i) - oy) / sc;
+            x = Math.max(0, Math.min(videoW, x));
+            y = Math.max(0, Math.min(videoH, y));
             w.i(e.getPointerId(i)).f(x).f(y);
         }
         queueTouch(w.toByteArray());

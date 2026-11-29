@@ -2,6 +2,7 @@
     [switch]$Clean,
     [switch]$Probe,
     [switch]$Relay,
+    [switch]$Pc,
     [string]$SdkRoot = '',
     [string]$JdkHome = ''
 )
@@ -49,7 +50,7 @@ $ResZip = Join-Path $Out 'res.zip'
 $Unsigned = Join-Path $Out 'app-unsigned.apk'
 $Aligned = Join-Path $Out 'app-aligned.apk'
 $Keystore = Join-Path $Root 'tools\debug.keystore'
-$FinalApk = Join-Path $Out 'vanta-v1.4.apk'
+$FinalApk = Join-Path $Out 'vanta-v1.5.apk'
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 
@@ -73,8 +74,8 @@ Step '2/7 aapt2 链接生成 APK 壳 + R.java'
     --java $Gen `
     --min-sdk-version 24 `
     --target-sdk-version 34 `
-    --version-code 5 `
-    --version-name 1.4 `
+    --version-code 6 `
+    --version-name 1.5 `
     --auto-add-overlay `
     -A (Join-Path $Root 'assets') `
     $ResZip
@@ -212,4 +213,27 @@ if ($Probe) {
     & jar cf $probeJar -C "$probeOut\dex" . 2>&1 | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "探针 jar 打包失败: $probeJar" }
     Write-Host "探针: $probeJar" -ForegroundColor Green
+}
+# ---------------------------------------------------------------- 可选：PC 桌面客户端
+if ($Pc) {
+    Step '附加：构建 PC 桌面客户端 (vanta-pc.jar)'
+    $pcOut = Join-Path $Out 'pc'
+    if (Test-Path $pcOut) { Remove-Item $pcOut -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path "$pcOut\classes" | Out-Null
+
+    $pcFiles = @()
+    $pcFiles += (Get-ChildItem -Path (Join-Path $Root 'src\com\vanta\remote\net') -Filter *.java | ForEach-Object { $_.FullName })
+    $pcFiles += (Get-ChildItem -Path (Join-Path $Root 'pc\src') -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+
+    $pcArgFile = Join-Path $pcOut 'sources.txt'
+    ($pcFiles | ForEach-Object { '"' + ($_ -replace '\\', '\\') + '"' }) | Set-Content -Encoding ASCII $pcArgFile
+    & javac -nowarn -encoding UTF-8 -d "$pcOut\classes" "@$pcArgFile" 2>&1 | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE -ne 0) { throw 'PC javac 失败' }
+
+    $pcJar = Join-Path $Out 'vanta-pc.jar'
+    if (Test-Path $pcJar) { Remove-Item $pcJar -Force }
+    & jar cfe $pcJar com.vanta.pc.VantaPc -C "$pcOut\classes" . 2>&1 | ForEach-Object { Write-Host $_ }
+    if ($LASTEXITCODE -ne 0) { throw "PC jar 打包失败: $pcJar" }
+    Write-Host "PC 客户端: $pcJar" -ForegroundColor Green
+    Write-Host '运行: java -jar "' -NoNewline -ForegroundColor Gray; Write-Host $pcJar -NoNewline; Write-Host '"'
 }

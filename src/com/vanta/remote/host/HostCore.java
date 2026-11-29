@@ -39,6 +39,12 @@ public final class HostCore {
     public static volatile int codec = com.vanta.remote.net.Proto.CODEC_AVC;
     /** 是否允许把系统声音转给控制端（被控端开关，默认允许） */
     public static volatile boolean audioEnabled = true;
+    /** 一上来就用 JPEG 帧模式（给 PC 客户端用，可在会话中被对端切换） */
+    public static volatile boolean jpegOnly = false;
+    /** JPEG 质量 20–95 */
+    public static volatile int jpegQuality = 60;
+    /** JPEG 帧率上限 */
+    public static volatile int jpegFps = 12;
     /** PIN 有效期到期时间戳（0 表示不限制） */
     public static volatile long pinExpiresAt;
     /** 自定义 PIN 到期后进入「停止接受新连接」状态 */

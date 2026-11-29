@@ -40,6 +40,8 @@ public final class Injector {
 
         void onAgentAudioFrame(byte[] frame, long ptsUs);
 
+        void onAgentJpegFrame(byte[] jpeg, int width, int height, long ptsUs);
+
         void onAgentFileList(String path, List<Entry> entries);
 
         void onAgentPullBegin(String name, long size);
@@ -183,6 +185,14 @@ public final class Injector {
                         if (ls != null) ls.onAgentAudioConfig(sr, ch, asc);
                         break;
                     }
+                    case Proto.T_JPEG_FRAME: {
+                        int w = r.i();
+                        int h = r.i();
+                        long pts = r.l();
+                        byte[] jpeg = r.bytes();
+                        if (ls != null) ls.onAgentJpegFrame(jpeg, w, h, pts);
+                        break;
+                    }
                     case Proto.T_AUDIO_DATA: {
                         long pts = r.l();
                         byte[] frame = r.bytes();
@@ -303,6 +313,20 @@ public final class Injector {
         w.i(sampleRate).i(channels);
         send(Proto.T_AUDIO_START, w.toByteArray());
         return true;
+    }
+
+    /** 让代理开始 JPEG 抓屏（给 PC 客户端这类没有硬件解码能力的对端）。 */
+    public boolean startJpeg(int width, int height, int quality, int fps) {
+        if (!ready) return false;
+        Link.W w = new Link.W();
+        w.i(width).i(height).i(quality).i(fps);
+        send(Proto.T_JPEG_START, w.toByteArray());
+        return true;
+    }
+
+    public void stopJpeg() {
+        if (!ready) return;
+        send(Proto.T_JPEG_STOP, new byte[0]);
     }
 
     public void stopAudio() {

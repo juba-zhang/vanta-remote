@@ -33,6 +33,7 @@ public final class RootAgent {
     private Link link;
     private ScreenEncoder screen;
     private AudioEncoder audio;
+    private JpegCapturer jpeg;
     private volatile boolean running = true;
 
     public static void main(String[] args) {
@@ -156,6 +157,18 @@ public final class RootAgent {
                 case Proto.T_AUDIO_STOP:
                     stopAudio();
                     break;
+                case Proto.T_JPEG_START: {
+                    Link.R r = new Link.R(f.data);
+                    int w = r.i();
+                    int h = r.i();
+                    int q = r.i();
+                    int fps = r.i();
+                    startJpeg(w, h, q, fps);
+                    break;
+                }
+                case Proto.T_JPEG_STOP:
+                    stopJpeg();
+                    break;
                 case Proto.T_FILE_LIST_REQ: {
                     final String path = new Link.R(f.data).utf();
                     replyList(path);
@@ -256,6 +269,43 @@ public final class RootAgent {
     private void stopMedia() {
         stopScreen();
         stopAudio();
+        stopJpeg();
+    }
+
+    /* ---------------- JPEG 抓屏（给 PC 类对端） ---------------- */
+
+    private void startJpeg(int w, int h, int quality, int fps) {
+        synchronized (stateLock) {
+            if (jpeg != null && jpeg.isRunning()) return;
+            JpegCapturer jc = new JpegCapturer(new JpegCapturer.Sink() {
+                @Override
+                public void onFrame(byte[] data, int width, int height, long ptsUs) {
+                    try {
+                        Link.W p = new Link.W();
+                        p.i(width).i(height).l(ptsUs).bytes(data);
+                        link.send(Proto.T_JPEG_FRAME, p.toByteArray());
+                    } catch (Throwable ignored) {
+                    }
+                }
+
+                @Override
+                public void onLog(String msg) {
+                    log(msg);
+                }
+            });
+            jc.setQuality(quality);
+            jc.setMaxFps(fps);
+            if (jc.start(w, h)) jpeg = jc;
+        }
+    }
+
+    private void stopJpeg() {
+        synchronized (stateLock) {
+            if (jpeg != null) {
+                jpeg.stop();
+                jpeg = null;
+            }
+        }
     }
 
     /* ---------------- 文件 ---------------- */
