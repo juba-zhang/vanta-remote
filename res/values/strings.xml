@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VANTA</string>
+    <string name="mode_host">被控端</string>
+    <string name="mode_controller">控制端</string>
+    <string name="channel_host">被控会话</string>
+</resources>

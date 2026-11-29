@@ -1,0 +1,28 @@
+# 构建产物（可重新生成）
+out/
+
+# 下载的 Android SDK / 构建工具链（体积大，可复现）
+tools/sdk/
+
+# 签名材料
+*.keystore
+*.jks
+*.p12
+tools/debug.keystore
+
+# 大体积外部资源 / 设计稿工作区
+grok-workspace.zip
+*.zip
+
+# 中间产物与临时文件
+*.idsig
+*.log
+*.apk.idsig
+.preview.pid
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
