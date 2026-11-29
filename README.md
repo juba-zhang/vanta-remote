@@ -1,4 +1,4 @@
-# VANTA v1.5
+# VANTA v1.6
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
 
@@ -6,7 +6,7 @@
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
   <img src="docs/screenshots/32-new-host.png" width="30%" alt="被控端">
   <img src="docs/screenshots/35-immersive.png" width="30%" alt="会话">
-  <img src="docs/screenshots/41-pc-ui.png" width="60%" alt="PC 客户端">
+  <img src="docs/screenshots/50-pc-new-connect.png" width="60%" alt="PC 客户端">
 </p>
 
 ## 特性
@@ -19,7 +19,7 @@
 | 文件 | 双向：控制端推送文件到被控端；控制端浏览被控端目录并下载 |
 | 连接 | 局域网直连（PIN 鉴权）；公网中继（TLS 1.2 + 设备码，支持多设备与一次性码） |
 | 安全 | PIN 可自定义 + 有效期、单控制端、前台常驻通知、中继证书指纹固定、被控端强制 root |
-| PC 端 | `vanta-pc.jar` 双击即用，界面与手机端同一套设计语言（暗色暖调 + 金色 + 苹方 + 照片卡）：电脑控制手机（看画面 / 鼠标键盘 / 推文件），或手机控制电脑（截屏 + 鼠标键盘注入） |
+| PC 端 | 按《VANTA 桌面版 UI》设计：左侧导航（连接 / 最近连接 / 文件 / 设置），会话页三栏（工具列 · 画面 · 画质/编码/声音/日志），文件页支持浏览下载、拖放上传、剪贴板；也可作为被控端被手机控制 |
 | 界面 | 纯 framework 手写设计系统（暗色 + 金色 + 苹方 + 照片背景卡），连上后自动全屏 |
 
 **不依赖 Gradle / AndroidX / Material**，`build.ps1` 直接调 aapt2、javac、d8、apksigner 打包。
@@ -36,8 +36,8 @@
 
 两种方式任选：
 
-- **安装包（推荐）**：双击 `out/VANTA-PC-1.6-Setup.exe`，按提示安装。会装到 `%LOCALAPPDATA%\Programs\VANTA PC`，自动创建桌面与开始菜单快捷方式，可从「应用和功能」卸载（也可用安装目录里的 `uninstall.cmd`）。无需单独装 JDK。
-- **便携版**：`java -jar dist/vanta-pc.jar`（需 JDK 17+）。
+- **安装包（推荐）**：双击 `out/VANTA-PC-2.0-Setup.exe`，按提示安装。会装到 `%LOCALAPPDATA%\Programs\VANTA PC`，自动创建桌面与开始菜单快捷方式，可从「应用和功能」卸载（也可用安装目录里的 `uninstall.cmd`）。无需单独装 JDK。
+- **便携版**：`java -jar dist/vanta-pc.jar`（需 JDK 17+）；也可命令行直连：`java -jar vanta-pc.jar 192.168.1.23 8899 123456`。
 
 - **控制手机**：填手机 IP / 端口 / PIN，点「连接」；鼠标点击拖拽即触摸，键盘直接输入。
 - **被手机控制**：切到「被手机控制」页，点「开始监听」，把本机 IP、端口和照片卡上那串金色 PIN 给手机；手机控制端连过来就能看到电脑画面并操作鼠标键盘。

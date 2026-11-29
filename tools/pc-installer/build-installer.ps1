@@ -9,7 +9,7 @@
 param(
     [string]$Root = '',
     [string]$Out = '',
-    [string]$Version = '1.6'
+    [string]$Version = '2.0'
 )
 
 $ErrorActionPreference = 'Stop'

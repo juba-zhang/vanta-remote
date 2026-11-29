@@ -9,7 +9,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageOutputStream;
-import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
@@ -21,7 +20,6 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingUtilities;
-import javax.swing.Timer;
 import javax.swing.border.EmptyBorder;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -30,20 +28,14 @@ import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.FontFormatException;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.Image;
-import java.awt.Insets;
-import java.awt.RenderingHints;
 import java.awt.Rectangle;
+import java.awt.RenderingHints;
 import java.awt.Robot;
 import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
-import java.awt.event.FocusAdapter;
-import java.awt.event.FocusEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -58,47 +50,58 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * VANTA PC 客户端（纯 Java，无第三方依赖）。
+ * VANTA 桌面客户端（纯 Java，无第三方依赖）。
  *
- * 界面与安卓端同一套设计语言：暗色暖调 + 金色强调 + 苹方字体 + 照片背景卡。
- * 两页：控制手机 / 被手机控制，顶部「VANTA / 远程控制」+ 胶囊分段。
+ * 界面按《VANTA 桌面版 UI》设计稿实现：
+ *   左侧导航（连接 / 最近连接 / 文件 / 设置）+ 右侧内容区；
+ *   会话页三栏：工具列 · 画面 · 参数面板（画质 / 编码 / 声音 / 日志）。
  *
- * 画面：PC 没有不可靠的 H.264 解码器，所以两端约定 JPEG 帧模式（T_VIDEO_FMT / T_JPEG_FRAME）。
+ * 画面：PC 没有可靠的 H.264 解码器，与手机端约定 JPEG 帧模式（T_VIDEO_FMT / T_JPEG_FRAME）。
  */
 public final class VantaPc extends JFrame {
 
-    static final String VERSION = "1.6";
+    static final String VERSION = "2.0";
 
-    private final RootPanel rootPanel = new RootPanel();
+    private final Shell shell = new Shell();
 
     public VantaPc() {
-        super("VANTA PC " + VERSION);
+        super("VANTA " + VERSION);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(1180, 800);
-        setMinimumSize(new Dimension(960, 640));
+        setSize(1280, 820);
+        setMinimumSize(new Dimension(1080, 680));
         setLocationRelativeTo(null);
-        setContentPane(rootPanel);
+        setContentPane(shell);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
-                rootPanel.shutdown();
+                shell.shutdown();
             }
         });
     }
 
+    /** 命令行直连：java -jar vanta-pc.jar <host> <port> <pin> [relayDeviceCode] */
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new VantaPc().setVisible(true));
+        SwingUtilities.invokeLater(() -> {
+            VantaPc app = new VantaPc();
+            app.setVisible(true);
+            if (args.length >= 3) {
+                app.shell.connectView.autoConnect(args[0], args[1], args[2],
+                        args.length >= 4 ? args[3] : null);
+            }
+        });
     }
 
     /* ============================================================ */
-    /*                  设计系统（对齐安卓 ui/Ui.java）               */
+    /*                     设计系统（对齐手机端）                     */
     /* ============================================================ */
 
     static final class Theme {
@@ -117,8 +120,8 @@ public final class VantaPc extends JFrame {
         static final Color OK = new Color(0x8FC79F);
         static final Color WARN = new Color(0xD9A05F);
 
-        static int CARD_RADIUS = 22;
-        static int ROW_RADIUS = 14;
+        static final int CARD_RADIUS = 18;
+        static final int ROW_RADIUS = 12;
 
         private static Font base;
         private static Font medium;
@@ -134,29 +137,18 @@ public final class VantaPc extends JFrame {
         }
 
         private static void load() {
-            base = new Font("SansSerif", Font.PLAIN, 13);
-            medium = new Font("SansSerif", Font.BOLD, 13);
-            try {
-                base = loadFont("/vanta/fonts/PingFangSC-Regular.ttf", 13, Font.PLAIN);
+            base = new Font("Microsoft YaHei", Font.PLAIN, 13);
+            medium = new Font("Microsoft YaHei", Font.BOLD, 13);
+            try (InputStream in = VantaPc.class.getResourceAsStream("/vanta/fonts/PingFangSC-Regular.ttf")) {
+                if (in != null) base = Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(Font.PLAIN, 13f);
             } catch (Throwable ignored) {
             }
-            try {
-                medium = loadFont("/vanta/fonts/PingFangSC-Medium.ttf", 13, Font.BOLD);
+            try (InputStream in = VantaPc.class.getResourceAsStream("/vanta/fonts/PingFangSC-Medium.ttf")) {
+                if (in != null) medium = Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(Font.BOLD, 13f);
             } catch (Throwable ignored) {
             }
         }
 
-        private static Font loadFont(String res, float size, int style) {
-            try (InputStream in = VantaPc.class.getResourceAsStream(res)) {
-                if (in == null) throw new FontFormatException("缺资源 " + res);
-                Font f = Font.createFont(Font.TRUETYPE_FONT, in);
-                return f.deriveFont(style, size);
-            } catch (Throwable t) {
-                return new Font("SansSerif", style, (int) size);
-            }
-        }
-
-        /** 指定字号的苹方。 */
         static Font font(float size) {
             return font().deriveFont(size);
         }
@@ -165,29 +157,26 @@ public final class VantaPc extends JFrame {
             return fontMedium().deriveFont(size);
         }
 
-        static void applyAntialias(Graphics2D g) {
+        static void aa(Graphics2D g) {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING,
                     RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
         }
 
-        static void fillRound(Graphics2D g, Color color, int x, int y, int w, int h, int r) {
-            g.setColor(color);
+        static void fill(Graphics2D g, Color c, int x, int y, int w, int h, int r) {
+            g.setColor(c);
             g.fill(new RoundRectangle2D.Float(x, y, w, h, r, r));
         }
 
-        static void strokeRound(Graphics2D g, Color color, int x, int y, int w, int h, int r) {
-            g.setColor(color);
+        static void border(Graphics2D g, Color c, int x, int y, int w, int h, int r) {
+            g.setColor(c);
             g.setStroke(new BasicStroke(1f));
             g.draw(new RoundRectangle2D.Float(x + 0.5f, y + 0.5f, w - 1f, h - 1f, r, r));
         }
 
-        /** 内嵌的封面图（随 jar 打包）。 */
         static BufferedImage image(String name) {
             try (InputStream in = VantaPc.class.getResourceAsStream("/vanta/bg/" + name)) {
-                if (in == null) return null;
-                return ImageIO.read(in);
+                return in == null ? null : ImageIO.read(in);
             } catch (Throwable t) {
                 return null;
             }
@@ -197,7 +186,7 @@ public final class VantaPc extends JFrame {
             if (src == null || w <= 0 || h <= 0) return null;
             BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
             Graphics2D g = out.createGraphics();
-            applyAntialias(g);
+            aa(g);
             double s = Math.max(w / (double) src.getWidth(), h / (double) src.getHeight());
             int dw = (int) Math.ceil(src.getWidth() * s);
             int dh = (int) Math.ceil(src.getHeight() * s);
@@ -207,34 +196,26 @@ public final class VantaPc extends JFrame {
         }
     }
 
-    /** 圆角卡片容器。 */
-    static final class Card extends JPanel {
-        boolean filled = true;
+    /* ---------------- 基础控件 ---------------- */
 
-        Card(int radius) {
+    static final class Card extends JPanel {
+        Card() {
             setOpaque(false);
             setLayout(new BorderLayout());
             setBorder(new EmptyBorder(16, 16, 16, 16));
         }
 
-        Card() {
-            this(Theme.CARD_RADIUS);
-        }
-
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
-            Theme.applyAntialias(g2);
-            if (filled) {
-                Theme.fillRound(g2, Theme.SURFACE, 0, 0, getWidth(), getHeight(), Theme.CARD_RADIUS);
-                Theme.strokeRound(g2, Theme.STROKE, 0, 0, getWidth(), getHeight(), Theme.CARD_RADIUS);
-            }
+            Theme.aa(g2);
+            Theme.fill(g2, Theme.SURFACE, 0, 0, getWidth(), getHeight(), Theme.CARD_RADIUS);
+            Theme.border(g2, Theme.STROKE, 0, 0, getWidth(), getHeight(), Theme.CARD_RADIUS);
             g2.dispose();
             super.paintComponent(g);
         }
     }
 
-    /** 胶囊按钮：金色主按钮 / 深色次按钮 / 暗红危险按钮。 */
     static final class PillButton extends JComponent {
         enum Kind { PRIMARY, SECONDARY, DANGER, GHOST }
 
@@ -248,9 +229,8 @@ public final class VantaPc extends JFrame {
             this.text = text;
             this.kind = kind;
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            setFocusable(true);
-            setFont(Theme.fontMedium(14f));
-            setPreferredSize(new Dimension(120, 38));
+            setFont(Theme.fontMedium(13.5f));
+            setPreferredSize(new Dimension(110, 36));
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseEntered(MouseEvent e) {
@@ -294,54 +274,48 @@ public final class VantaPc extends JFrame {
         public void setEnabled(boolean en) {
             super.setEnabled(en);
             setCursor(en ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : Cursor.getDefaultCursor());
-            setForeground(Theme.TEXT_FAINT);
             repaint();
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
-            Theme.applyAntialias(g2);
+            Theme.aa(g2);
             int h = getHeight();
-            int rad = h;
             Color fill;
-            Color textColor;
+            Color fg;
             switch (kind) {
                 case PRIMARY:
-                    fill = pressed ? Theme.ACCENT_2 : (hover ? Theme.ACCENT_2 : Theme.ACCENT);
-                    textColor = Theme.ACCENT_FG;
+                    fill = hover ? Theme.ACCENT_2 : Theme.ACCENT;
+                    fg = Theme.ACCENT_FG;
                     break;
                 case DANGER:
                     fill = pressed ? new Color(0x4A2626) : Theme.DANGER_BG;
-                    textColor = new Color(0xF0C9C9);
+                    fg = new Color(0xF0C9C9);
                     break;
                 case GHOST:
-                    fill = hover ? new Color(0x2A3038) : new Color(0x00000000);
-                    textColor = Theme.TEXT_DIM;
+                    fill = hover ? new Color(0x232932) : new Color(0x00000000);
+                    fg = Theme.TEXT_DIM;
                     break;
                 default:
                     fill = pressed ? Theme.SURFACE : (hover ? new Color(0x2A3038) : Theme.SURFACE_2);
-                    textColor = Theme.TEXT;
+                    fg = Theme.TEXT;
                     break;
             }
             if (!isEnabled()) {
                 fill = new Color(0x1C2229);
-                textColor = Theme.TEXT_FAINT;
+                fg = Theme.TEXT_FAINT;
             }
-            Theme.fillRound(g2, fill, 0, 0, getWidth(), h, rad);
-            if (kind == Kind.DANGER) {
-                Theme.strokeRound(g2, new Color(0x6E3A3A), 0, 0, getWidth(), h, rad);
-            }
-            g2.setFont(Theme.fontMedium(14f));
-            g2.setColor(textColor);
+            Theme.fill(g2, fill, 0, 0, getWidth(), h, h);
+            if (kind == Kind.DANGER) Theme.border(g2, new Color(0x6E3A3A), 0, 0, getWidth(), h, h);
+            g2.setFont(Theme.fontMedium(13.5f));
+            g2.setColor(fg);
             int tw = g2.getFontMetrics().stringWidth(text);
-            int th = g2.getFontMetrics().getAscent();
-            g2.drawString(text, (getWidth() - tw) / 2, (h + th) / 2 - 3);
+            g2.drawString(text, (getWidth() - tw) / 2, (h + g2.getFontMetrics().getAscent()) / 2 - 2);
             g2.dispose();
         }
     }
 
-    /** 胶囊分段选择器（主控端 / 被控端）。 */
     static final class Segmented extends JComponent {
         private final String[] labels;
         private int selected;
@@ -350,24 +324,15 @@ public final class VantaPc extends JFrame {
         Segmented(String[] labels, int initial) {
             this.labels = labels;
             this.selected = initial;
-            setPreferredSize(new Dimension(260, 44));
+            setPreferredSize(new Dimension(240, 38));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseReleased(MouseEvent e) {
                     int idx = e.getX() * labels.length / Math.max(1, getWidth());
-                    if (idx < 0) idx = 0;
-                    if (idx >= labels.length) idx = labels.length - 1;
-                    setSelected(idx);
+                    setSelected(Math.max(0, Math.min(labels.length - 1, idx)));
                 }
             });
-        }
-
-        void setSelected(int idx) {
-            if (idx == selected) return;
-            selected = idx;
-            repaint();
-            if (onChange != null) onChange.run();
         }
 
         Segmented onChange(Runnable r) {
@@ -379,164 +344,146 @@ public final class VantaPc extends JFrame {
             return selected;
         }
 
+        void setSelected(int idx) {
+            if (idx == selected) return;
+            selected = idx;
+            repaint();
+            if (onChange != null) onChange.run();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
-            Theme.applyAntialias(g2);
-            Theme.fillRound(g2, Theme.SURFACE, 0, 0, getWidth(), getHeight(), getHeight());
+            Theme.aa(g2);
+            Theme.fill(g2, Theme.SURFACE, 0, 0, getWidth(), getHeight(), getHeight());
             int pad = 4;
             int segW = (getWidth() - pad * 2) / labels.length;
             for (int i = 0; i < labels.length; i++) {
                 int x = pad + i * segW;
                 if (i == selected) {
-                    Theme.fillRound(g2, Theme.ACCENT, x, pad, segW, getHeight() - pad * 2,
-                            getHeight() - pad * 2);
+                    Theme.fill(g2, Theme.ACCENT, x, pad, segW, getHeight() - pad * 2, getHeight() - pad * 2);
                 }
-                g2.setFont(Theme.fontMedium(13f));
+                g2.setFont(Theme.fontMedium(12.5f));
                 g2.setColor(i == selected ? Theme.ACCENT_FG : Theme.TEXT_DIM);
-                String s = labels[i];
-                int tw = g2.getFontMetrics().stringWidth(s);
-                g2.drawString(s, x + (segW - tw) / 2, (getHeight() + g2.getFontMetrics().getAscent()) / 2 - 2);
+                int tw = g2.getFontMetrics().stringWidth(labels[i]);
+                g2.drawString(labels[i], x + (segW - tw) / 2,
+                        (getHeight() + g2.getFontMetrics().getAscent()) / 2 - 2);
             }
             g2.dispose();
         }
     }
 
-    /** 照片背景的 hero 卡：整图 + 45% 黑罩 + 底部文案。 */
-    static final class HeroCard extends JComponent {
-        private final String imageName;
-        private final String kicker;
-        private final String title;
-        private final String sub;
-        private Runnable onClick;
-        private boolean hover;
-
-        HeroCard(String imageName, String kicker, String title, String sub) {
-            this.imageName = imageName;
-            this.kicker = kicker;
-            this.title = title;
-            this.sub = sub;
-            setPreferredSize(new Dimension(520, 168));
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            addMouseListener(new MouseAdapter() {
-                @Override
-                public void mouseEntered(MouseEvent e) {
-                    hover = true;
-                    repaint();
-                }
-
-                @Override
-                public void mouseExited(MouseEvent e) {
-                    hover = false;
-                    repaint();
-                }
-
-                @Override
-                public void mouseReleased(MouseEvent e) {
-                    if (onClick != null) onClick.run();
-                }
-            });
-        }
-
-        HeroCard onClick(Runnable r) {
-            this.onClick = r;
-            return this;
-        }
-
-        @Override
-        protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            Theme.applyAntialias(g2);
-            int w = getWidth();
-            int h = getHeight();
-            RoundRectangle2D clip = new RoundRectangle2D.Float(0, 0, w, h, Theme.CARD_RADIUS, Theme.CARD_RADIUS);
-            g2.setClip(clip);
-            BufferedImage img = Theme.cover(Theme.image(imageName), w, h);
-            if (img != null) {
-                g2.drawImage(img, 0, 0, null);
-            } else {
-                g2.setColor(new Color(0x14181F));
-                g2.fillRect(0, 0, w, h);
-            }
-            g2.setColor(new Color(0, 0, 0, hover ? 150 : 140));
-            g2.fillRect(0, 0, w, h);
-            g2.setClip(null);
-
-            int pad = 20;
-            int baseY = h - pad;
-            g2.setFont(Theme.fontMedium(12f));
-            g2.setColor(Theme.ACCENT);
-            baseY -= g2.getFontMetrics().getHeight() - 4;
-            g2.drawString(kicker, pad, baseY);
-
-            g2.setFont(Theme.fontMedium(21f));
-            g2.setColor(Theme.TEXT);
-            baseY -= 10;
-            baseY -= g2.getFontMetrics().getDescent();
-            g2.drawString(title, pad, baseY);
-
-            g2.setFont(Theme.font(12.5f));
-            g2.setColor(new Color(0xD9F3EFE6, true));
-            baseY -= g2.getFontMetrics().getHeight();
-            g2.drawString(sub, pad, baseY);
-
-            Theme.strokeRound(g2, new Color(0x40F3EFE6, true), 0, 0, w, h, Theme.CARD_RADIUS);
-            g2.dispose();
-        }
-    }
-
-    /** 圆角输入框。 */
     static final class RoundField extends JTextField {
         RoundField(String text, int cols) {
             super(text, cols);
             setOpaque(false);
-            setFont(Theme.font(14f));
+            setFont(Theme.font(13.5f));
             setForeground(Theme.TEXT);
             setCaretColor(Theme.ACCENT);
-            setBorder(new EmptyBorder(10, 14, 10, 14));
-            setPreferredSize(new Dimension(120, 40));
+            setBorder(new EmptyBorder(8, 12, 8, 12));
+            setPreferredSize(new Dimension(110, 36));
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
-            Theme.applyAntialias(g2);
-            Theme.fillRound(g2, Theme.SURFACE, 0, 0, getWidth(), getHeight(), Theme.ROW_RADIUS);
-            Theme.strokeRound(g2, hasFocus() ? Theme.ACCENT : Theme.STROKE,
-                    0, 0, getWidth(), getHeight(), Theme.ROW_RADIUS);
+            Theme.aa(g2);
+            Theme.fill(g2, Theme.SURFACE, 0, 0, getWidth(), getHeight(), Theme.ROW_RADIUS);
+            Theme.border(g2, hasFocus() ? Theme.ACCENT : Theme.STROKE, 0, 0, getWidth(), getHeight(),
+                    Theme.ROW_RADIUS);
             g2.dispose();
             super.paintComponent(g);
         }
     }
 
-    /** 画面控件：等比居中显示 JPEG，圆角裁切。 */
+    /** 自绘复选框（金色勾）。 */
+    static final class Check extends JComponent {
+        private final String text;
+        private boolean checked;
+        private Runnable onChange;
+
+        Check(String text, boolean init) {
+            this.text = text;
+            this.checked = init;
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    checked = !checked;
+                    repaint();
+                    if (onChange != null) onChange.run();
+                }
+            });
+        }
+
+        Check onChange(Runnable r) {
+            this.onChange = r;
+            return this;
+        }
+
+        boolean isChecked() {
+            return checked;
+        }
+
+        void setChecked(boolean v) {
+            checked = v;
+            repaint();
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int w = getFontMetrics(Theme.font(12.5f)).stringWidth(text) + 34;
+            return new Dimension(w, 22);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            Theme.aa(g2);
+            int s = 16;
+            int y = (getHeight() - s) / 2;
+            Theme.fill(g2, checked ? Theme.ACCENT : Theme.SURFACE, 0, y, s, s, 5);
+            Theme.border(g2, checked ? Theme.ACCENT : Theme.STROKE, 0, y, s, s, 5);
+            if (checked) {
+                g2.setColor(Theme.ACCENT_FG);
+                g2.setStroke(new BasicStroke(2f));
+                g2.drawLine(4, y + 8, 7, y + 11);
+                g2.drawLine(7, y + 11, 12, y + 4);
+            }
+            g2.setFont(Theme.font(12.5f));
+            g2.setColor(Theme.TEXT);
+            g2.drawString(text, s + 8, (getHeight() + g2.getFontMetrics().getAscent()) / 2 - 2);
+            g2.dispose();
+        }
+    }
+
+    /** 画面控件：等比居中显示 JPEG。 */
     static final class VideoPanel extends JPanel {
         private BufferedImage image;
         private String hint = "等待画面…";
 
         VideoPanel() {
             setOpaque(false);
-            setPreferredSize(new Dimension(900, 520));
-            setBackground(Theme.BG);
+            setPreferredSize(new Dimension(800, 480));
         }
 
         void setImage(BufferedImage img) {
-            this.image = img;
+            image = img;
             repaint();
         }
 
         void setHint(String h) {
-            this.hint = h;
+            hint = h;
             repaint();
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
-            Theme.applyAntialias(g2);
+            Theme.aa(g2);
             int w = getWidth();
             int h = getHeight();
-            RoundRectangle2D clip = new RoundRectangle2D.Float(0, 0, w, h, Theme.CARD_RADIUS, Theme.CARD_RADIUS);
+            RoundRectangle2D clip = new RoundRectangle2D.Float(0, 0, w, h, 14, 14);
             g2.setClip(clip);
             g2.setColor(new Color(0x080B0F));
             g2.fillRect(0, 0, w, h);
@@ -547,341 +494,371 @@ public final class VantaPc extends JFrame {
                     g2.setColor(new Color(0, 0, 0, 150));
                     g2.fillRect(0, 0, w, h);
                 }
-                g2.setFont(Theme.fontMedium(12f));
+                g2.setFont(Theme.fontMedium(13f));
                 g2.setColor(Theme.ACCENT);
-                String k = "发起连接";
-                g2.drawString(k, 24, h - 66);
-                g2.setFont(Theme.fontMedium(21f));
+                g2.drawString("被控端画面", 24, h - 74);
+                g2.setFont(Theme.fontMedium(20f));
                 g2.setColor(Theme.TEXT);
-                g2.drawString("看另一台手机的屏幕", 24, h - 38);
-                g2.setFont(Theme.font(12.5f));
+                g2.drawString("连接后这里显示手机屏幕", 24, h - 44);
+                g2.setFont(Theme.font(12f));
                 g2.setColor(new Color(0xD9F3EFE6, true));
-                g2.drawString(hint, 24, h - 16);
+                g2.drawString(hint, 24, h - 18);
             } else {
-                double scale = Math.min(w / (double) image.getWidth(), h / (double) image.getHeight());
-                int dw = (int) (image.getWidth() * scale);
-                int dh = (int) (image.getHeight() * scale);
+                double s = Math.min(w / (double) image.getWidth(), h / (double) image.getHeight());
+                int dw = (int) (image.getWidth() * s);
+                int dh = (int) (image.getHeight() * s);
                 g2.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
             }
             g2.setClip(null);
-            Theme.strokeRound(g2, Theme.STROKE, 0, 0, w, h, Theme.CARD_RADIUS);
+            Theme.border(g2, Theme.STROKE, 0, 0, w, h, 14);
             g2.dispose();
         }
 
-        /** 控件坐标 → 远端像素坐标（考虑等比黑边）。 */
         int[] toRemote(int mx, int my, int rw, int rh) {
             if (image == null) return new int[]{0, 0};
-            double scale = Math.min(getWidth() / (double) image.getWidth(),
+            double s = Math.min(getWidth() / (double) image.getWidth(),
                     getHeight() / (double) image.getHeight());
-            int dw = (int) (image.getWidth() * scale);
-            int dh = (int) (image.getHeight() * scale);
+            int dw = (int) (image.getWidth() * s);
+            int dh = (int) (image.getHeight() * s);
             int ox = (getWidth() - dw) / 2;
             int oy = (getHeight() - dh) / 2;
             return new int[]{
-                    (int) Math.max(0, Math.min(rw, (mx - ox) / scale)),
-                    (int) Math.max(0, Math.min(rh, (my - oy) / scale))
+                    (int) Math.max(0, Math.min(rw, (mx - ox) / s)),
+                    (int) Math.max(0, Math.min(rh, (my - oy) / s))
             };
         }
     }
 
     /* ============================================================ */
-    /*                         根面板                                */
+    /*                         外壳 / 导航                          */
     /* ============================================================ */
 
-    static final class RootPanel extends JPanel {
+    static final class Shell extends JPanel {
+        private final Session session = new Session();
         private final CardLayout cards = new CardLayout();
         private final JPanel deck = new JPanel(cards);
-        private final JLabel roleChip = new JLabel("主控");
+        private final Sidebar sidebar;
 
-        private final ControllerView controller = new ControllerView();
-        private final HostView host = new HostView();
+        private final ConnectView connectView = new ConnectView(session);
+        private final SessionView sessionView = new SessionView(session);
+        private final RecentView recentView = new RecentView(session);
+        private final FilesView filesView = new FilesView(session);
+        private final SettingsView settingsView = new SettingsView(session);
 
-        RootPanel() {
+        Shell() {
             setLayout(new BorderLayout());
             setBackground(Theme.BG);
 
-            JPanel head = new JPanel(new BorderLayout());
-            head.setOpaque(false);
-            head.setBorder(new EmptyBorder(20, 24, 8, 24));
+            sidebar = new Sidebar(index -> show(index));
+            add(sidebar, BorderLayout.WEST);
 
-            JPanel titles = new JPanel();
-            titles.setOpaque(false);
-            titles.setLayout(new javax.swing.BoxLayout(titles, javax.swing.BoxLayout.Y_AXIS));
-            JLabel kicker = new JLabel("VANTA");
-            kicker.setFont(Theme.fontMedium(12f));
-            kicker.setForeground(Theme.ACCENT);
-            kicker.setBorder(new EmptyBorder(0, 0, 2, 0));
-            titles.add(kicker);
-            JLabel title = new JLabel("远程控制");
-            title.setFont(Theme.fontMedium(26f));
-            title.setForeground(Theme.TEXT);
-            titles.add(title);
-            head.add(titles, BorderLayout.WEST);
+            deck.setOpaque(false);
+            deck.add(connectView, "connect");
+            deck.add(sessionView, "session");
+            deck.add(recentView, "recent");
+            deck.add(filesView, "files");
+            deck.add(settingsView, "settings");
+            add(deck, BorderLayout.CENTER);
 
-            roleChip.setFont(Theme.fontMedium(12f));
-            roleChip.setForeground(Theme.TEXT_DIM);
-            roleChip.setBorder(new EmptyBorder(6, 12, 6, 12));
-            roleChip.setOpaque(false);
-            roleChip.setUI(new javax.swing.plaf.basic.BasicLabelUI() {
+            session.setListener(new Session.Listener() {
                 @Override
-                public void paint(Graphics g, JComponent c) {
-                    Graphics2D g2 = (Graphics2D) g.create();
-                    Theme.applyAntialias(g2);
-                    Theme.fillRound(g2, Theme.SURFACE, 0, 0, c.getWidth(), c.getHeight(), c.getHeight());
-                    Theme.strokeRound(g2, Theme.STROKE, 0, 0, c.getWidth(), c.getHeight(), c.getHeight());
-                    g2.dispose();
-                    super.paint(g, c);
+                public void onConnected(String dev, int w, int h) {
+                    connectView.onConnected(dev, w, h);
+                    sessionView.onConnected(dev, w, h);
+                    show(0);
+                }
+
+                @Override
+                public void onClosed(String reason) {
+                    connectView.onClosed(reason);
+                    sessionView.onClosed(reason);
+                    filesView.onClosed();
+                }
+
+                @Override
+                public void onJpeg(BufferedImage img) {
+                    sessionView.onJpeg(img);
+                }
+
+                @Override
+                public void onStats(int fps, int kbps) {
+                    sessionView.onStats(fps, kbps);
+                }
+
+                @Override
+                public void onLog(String msg) {
+                    connectView.log(msg);
+                    sessionView.log(msg);
+                    recentView.log(msg);
+                    filesView.log(msg);
+                }
+
+                @Override
+                public void onFileList(String path, List<String[]> rows) {
+                    filesView.onFileList(path, rows);
+                }
+
+                @Override
+                public void onPullBegin(String name, long size) {
+                    filesView.onPullBegin(name, size);
+                }
+
+                @Override
+                public void onPullChunk(byte[] data) {
+                }
+
+                @Override
+                public void onPullEnd() {
+                    filesView.onPullEnd();
+                }
+
+                @Override
+                public void onPullError(String msg) {
+                    filesView.onPullError(msg);
+                }
+
+                @Override
+                public void onClip(String text) {
+                    Toolkit.getDefaultToolkit().getSystemClipboard()
+                            .setContents(new StringSelection(text), null);
+                    filesView.onClipRead(text);
                 }
             });
-            JPanel chipWrap = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 6));
-            chipWrap.setOpaque(false);
-            chipWrap.add(roleChip);
-            head.add(chipWrap, BorderLayout.EAST);
-            add(head, BorderLayout.NORTH);
 
-            JPanel center = new JPanel(new BorderLayout(0, 10));
-            center.setOpaque(false);
-            center.setBorder(new EmptyBorder(4, 24, 16, 24));
+            show(0);
+        }
 
-            Segmented seg = new Segmented(new String[]{"控制手机", "被手机控制"}, 0);
-            JPanel segWrap = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 6));
-            segWrap.setOpaque(false);
-            segWrap.add(seg);
-            center.add(segWrap, BorderLayout.NORTH);
+        /** 0=连接/会话 1=最近连接 2=文件 3=设置 */
+        void show(int index) {
+            switch (index) {
+                case 1:
+                    cards.show(deck, "recent");
+                    recentView.refresh();
+                    break;
+                case 2:
+                    cards.show(deck, "files");
+                    if (session.isConnected()) filesView.refresh();
+                    break;
+                case 3:
+                    cards.show(deck, "settings");
+                    break;
+                default:
+                    cards.show(deck, session.isConnected() ? "session" : "connect");
+                    break;
+            }
+            sidebar.setActive(index);
+        }
 
-            controller.setHostAction(() -> {
-                seg.repaint();
-            });
-            deck.add(controller, "controller");
-            deck.add(host, "host");
-            deck.setOpaque(false);
-            center.add(deck, BorderLayout.CENTER);
-            add(center, BorderLayout.CENTER);
+        void shutdown() {
+            session.disconnect("退出");
+            session.shutdownHost();
+        }
+    }
 
-            seg.onChange(() -> {
-                boolean isController = seg.selected() == 0;
-                cards.show(deck, isController ? "controller" : "host");
-                roleChip.setText(isController ? "主控" : "被控");
-                roleChip.setForeground(isController ? Theme.TEXT_DIM : Theme.ACCENT);
-                if (!isController) {
-                    host.onShown();
+    static final class Sidebar extends JPanel {
+        interface Pick {
+            void onPick(int index);
+        }
+
+        private final String[] items = {"连接", "最近连接", "文件", "设置"};
+        private int active;
+
+        Sidebar(final Pick pick) {
+            setPreferredSize(new Dimension(196, 0));
+            setBackground(new Color(0x121821));
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    for (int i = 0; i < items.length; i++) {
+                        if (itemRect(i).contains(e.getPoint())) {
+                            pick.onPick(i);
+                            return;
+                        }
+                    }
                 }
             });
         }
 
-        void shutdown() {
-            controller.disconnect();
-            host.stop();
+        void setActive(int index) {
+            active = index;
+            repaint();
+        }
+
+        private Rectangle itemRect(int i) {
+            return new Rectangle(14, 96 + i * 46, getWidth() - 28, 38);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            Theme.aa(g2);
+            g2.setColor(new Color(0x121821));
+            g2.fillRect(0, 0, getWidth(), getHeight());
+            g2.setColor(new Color(0x1E2530));
+            g2.drawLine(getWidth() - 1, 0, getWidth() - 1, getHeight());
+
+            g2.setFont(Theme.fontMedium(11f));
+            g2.setColor(Theme.ACCENT);
+            g2.drawString("VANTA", 20, 40);
+            g2.setFont(Theme.fontMedium(19f));
+            g2.setColor(Theme.TEXT);
+            g2.drawString("远程控制", 20, 66);
+
+            for (int i = 0; i < items.length; i++) {
+                Rectangle r = itemRect(i);
+                if (i == active) {
+                    Theme.fill(g2, new Color(0x232A34), r.x, r.y, r.width, r.height, 10);
+                    g2.setColor(Theme.ACCENT);
+                    g2.fillRoundRect(r.x - 8, r.y + 9, 3, r.height - 18, 3, 3);
+                }
+                g2.setFont(i == active ? Theme.fontMedium(13f) : Theme.font(13f));
+                g2.setColor(i == active ? Theme.TEXT : Theme.TEXT_DIM);
+                g2.drawString(items[i], r.x + 14, r.y + 24);
+            }
+
+            g2.setFont(Theme.font(11f));
+            g2.setColor(Theme.TEXT_FAINT);
+            g2.drawString("桌面版 · 主控端", 20, getHeight() - 40);
+            g2.drawString("v" + VERSION, 20, getHeight() - 22);
+            g2.dispose();
         }
     }
 
     /* ============================================================ */
-    /*                      ① 控制手机                              */
+    /*                        连接会话状态                           */
     /* ============================================================ */
 
-    static final class ControllerView extends JPanel {
-        private final RoundField hostField = new RoundField("192.168.1.23", 14);
-        private final RoundField portField = new RoundField("8899", 5);
-        private final RoundField deviceField = new RoundField("", 8);
-        private final JTextField pinField = new RoundField("", 6);
-        private final PillButton connectBtn = new PillButton("连接", PillButton.Kind.PRIMARY);
-        private final JLabel status = new JLabel("未连接");
-        private final JLabel relayHint = new JLabel("未勾选时走局域网直连");
-        private final VideoPanel video = new VideoPanel();
-        private final JTextArea logArea = new JTextArea();
+    static final class Session {
+        interface Listener {
+            void onConnected(String dev, int w, int h);
 
-        private boolean relayMode;
-        private Runnable hostAction;
+            void onClosed(String reason);
+
+            void onJpeg(BufferedImage img);
+
+            void onStats(int fps, int kbps);
+
+            void onLog(String msg);
+
+            void onFileList(String path, List<String[]> rows);
+
+            void onPullBegin(String name, long size);
+
+            void onPullChunk(byte[] data);
+
+            void onPullEnd();
+
+            void onPullError(String msg);
+
+            void onClip(String text);
+        }
+
+        interface HostState {
+            void onHostState(String msg);
+        }
+
+        static final class Entry {
+            String host;
+            String pin;
+            boolean relay;
+            String deviceCode;
+            long at;
+        }
+
         private volatile Link link;
-        private volatile boolean running;
+        private volatile boolean connected;
+        private volatile String device = "";
         private volatile int remoteW = 1600;
         private volatile int remoteH = 900;
-        private final ExecutorService decodeExec = Executors.newSingleThreadExecutor();
+        private volatile int hostFrameW = 1600;
+        private volatile int hostFrameH = 900;
+        private Listener listener;
 
-        ControllerView() {
-            setLayout(new BorderLayout(0, 10));
-            setOpaque(false);
+        private final ExecutorService decode = Executors.newSingleThreadExecutor();
+        private final List<Entry> recent = new ArrayList<>();
 
-            JPanel left = new JPanel();
-            left.setOpaque(false);
-            left.setLayout(new javax.swing.BoxLayout(left, javax.swing.BoxLayout.Y_AXIS));
-            left.setPreferredSize(new Dimension(360, 0));
+        private volatile boolean hostRunning;
+        private volatile String hostPin = "";
+        private Thread hostThread;
+        private Thread hostCapture;
+        private java.net.ServerSocket hostServer;
+        private Robot robot;
+        private volatile Link hostLink;
+        private HostState hostState;
 
-            Card connectCard = new Card();
-            connectCard.setLayout(new javax.swing.BoxLayout(connectCard, javax.swing.BoxLayout.Y_AXIS));
-            connectCard.add(label("连接方式", 12f, Theme.TEXT_DIM, true));
-            Segmented mode = new Segmented(new String[]{"局域网", "公网中继"}, 0);
-            mode.setPreferredSize(new Dimension(300, 40));
-            mode.onChange(() -> {
-                relayMode = mode.selected() == 1;
-                relayHint.setText(relayMode ? "填中继地址、端口、设备码" : "填被控端局域网 IP 与端口");
-                deviceField.setEnabled(relayMode);
-            });
-            connectCard.add(gap(8));
-            connectCard.add(mode);
-            connectCard.add(gap(6));
+        private java.io.FileOutputStream pullOut;
+        private long pullGot;
 
-            connectCard.add(label("地址", 12f, Theme.TEXT_DIM, false));
-            connectCard.add(gap(4));
-            connectCard.add(hostField);
-            connectCard.add(gap(8));
-
-            JPanel row = new JPanel(new java.awt.GridLayout(1, 2, 8, 0));
-            row.setOpaque(false);
-            JPanel c1 = new JPanel();
-            c1.setOpaque(false);
-            c1.setLayout(new javax.swing.BoxLayout(c1, javax.swing.BoxLayout.Y_AXIS));
-            c1.add(label("端口", 12f, Theme.TEXT_DIM, false));
-            c1.add(gap(4));
-            c1.add(portField);
-            JPanel c2 = new JPanel();
-            c2.setOpaque(false);
-            c2.setLayout(new javax.swing.BoxLayout(c2, javax.swing.BoxLayout.Y_AXIS));
-            c2.add(label("PIN", 12f, Theme.TEXT_DIM, false));
-            c2.add(gap(4));
-            c2.add(pinField);
-            row.add(c1);
-            row.add(c2);
-            connectCard.add(row);
-            connectCard.add(gap(8));
-
-            connectCard.add(label("设备码（中继模式用）", 12f, Theme.TEXT_DIM, false));
-            connectCard.add(gap(4));
-            connectCard.add(deviceField);
-            connectCard.add(gap(6));
-            relayHint.setFont(Theme.font(11.5f));
-            relayHint.setForeground(Theme.TEXT_FAINT);
-            connectCard.add(relayHint);
-            connectCard.add(gap(10));
-            connectCard.add(connectBtn);
-            connectCard.add(gap(8));
-            status.setFont(Theme.font(12.5f));
-            status.setForeground(Theme.WARN);
-            connectCard.add(status);
-            left.add(connectCard);
-
-            Card logCard = new Card();
-            logCard.setLayout(new BorderLayout());
-            JLabel logTitle = label("运行日志", 13f, Theme.TEXT, true);
-            logCard.add(logTitle, BorderLayout.NORTH);
-            logArea.setEditable(false);
-            logArea.setOpaque(false);
-            logArea.setFont(Theme.font(11.5f));
-            logArea.setForeground(Theme.TEXT_DIM);
-            logArea.setLineWrap(true);
-            JScrollPane ls = new JScrollPane(logArea);
-            ls.setOpaque(false);
-            ls.getViewport().setOpaque(false);
-            ls.setBorder(new EmptyBorder(6, 0, 0, 0));
-            ls.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-            logCard.add(ls, BorderLayout.CENTER);
-            left.add(logCard);
-
-            JPanel main = new JPanel(new BorderLayout(0, 10));
-            main.setOpaque(false);
-
-            Card videoCard = new Card(Theme.CARD_RADIUS);
-            videoCard.setLayout(new BorderLayout());
-            videoCard.add(video, BorderLayout.CENTER);
-            main.add(videoCard, BorderLayout.CENTER);
-
-            JPanel toolbar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 4));
-            toolbar.setOpaque(false);
-            toolbar.add(new PillButton("返回", PillButton.Kind.SECONDARY).onClick(() -> sendKey(4)));
-            toolbar.add(new PillButton("主页", PillButton.Kind.SECONDARY).onClick(() -> sendKey(3)));
-            toolbar.add(new PillButton("最近", PillButton.Kind.SECONDARY).onClick(() -> sendKey(187)));
-            toolbar.add(new PillButton("文字", PillButton.Kind.SECONDARY).onClick(this::sendTextDialog));
-            toolbar.add(new PillButton("剪贴板", PillButton.Kind.SECONDARY).onClick(this::readClipboard));
-            toolbar.add(new PillButton("推文件", PillButton.Kind.SECONDARY).onClick(this::sendFileDialog));
-            PillButton disconnect = new PillButton("断开", PillButton.Kind.DANGER);
-            disconnect.onClick(() -> {
-                if (running) disconnect();
-            });
-            toolbar.add(disconnect);
-            main.add(toolbar, BorderLayout.SOUTH);
-
-            add(left, BorderLayout.WEST);
-            add(main, BorderLayout.CENTER);
-
-            connectBtn.onClick(() -> {
-                if (running) disconnect();
-                else connect();
-            });
-
-            video.addMouseListener(new MouseAdapter() {
-                @Override
-                public void mousePressed(MouseEvent e) {
-                    video.requestFocusInWindow();
-                    sendTouch(e, true);
-                }
-
-                @Override
-                public void mouseReleased(MouseEvent e) {
-                    sendTouch(e, false);
-                }
-            });
-            video.addMouseMotionListener(new MouseAdapter() {
-                @Override
-                public void mouseDragged(MouseEvent e) {
-                    sendTouch(e, true);
-                }
-            });
-            video.setFocusable(true);
-            video.addKeyListener(new KeyAdapter() {
-                @Override
-                public void keyTyped(KeyEvent e) {
-                    char c = e.getKeyChar();
-                    if (c >= 32 && c < 127) sendText(String.valueOf(c));
-                }
-
-                @Override
-                public void keyPressed(KeyEvent e) {
-                    if (e.getKeyCode() == KeyEvent.VK_ESCAPE) sendKey(4);
-                }
-            });
+        void setListener(Listener l) {
+            listener = l;
         }
 
-        void setHostAction(Runnable r) {
-            this.hostAction = r;
+        void setHostState(HostState s) {
+            hostState = s;
         }
 
-        private static JLabel label(String text, float size, Color color, boolean medium) {
-            JLabel l = new JLabel(text);
-            l.setFont(medium ? Theme.fontMedium(size) : Theme.font(size));
-            l.setForeground(color);
-            return l;
+        boolean isConnected() {
+            return connected;
         }
 
-        private static JComponent gap(int h) {
-            JPanel p = new JPanel();
-            p.setOpaque(false);
-            p.setPreferredSize(new Dimension(1, h));
-            return p;
+        int remoteW() {
+            return remoteW;
+        }
+
+        int remoteH() {
+            return remoteH;
+        }
+
+        List<Entry> recent() {
+            return recent;
+        }
+
+        void rememberLan(String host, String pin) {
+            Entry e = new Entry();
+            e.host = host;
+            e.pin = pin;
+            e.relay = false;
+            e.at = System.currentTimeMillis();
+            addRecent(e);
+        }
+
+        void rememberRelay(String host, String deviceCode, String pin) {
+            Entry e = new Entry();
+            e.host = host;
+            e.deviceCode = deviceCode;
+            e.pin = pin;
+            e.relay = true;
+            e.at = System.currentTimeMillis();
+            addRecent(e);
+        }
+
+        private void addRecent(Entry e) {
+            synchronized (recent) {
+                recent.removeIf(x -> x.relay == e.relay && eq(x.host, e.host));
+                recent.add(0, e);
+                while (recent.size() > 8) recent.remove(recent.size() - 1);
+            }
+        }
+
+        private static boolean eq(String a, String b) {
+            return a == null ? b == null : a.equals(b);
+        }
+
+        void clearRecent() {
+            synchronized (recent) {
+                recent.clear();
+            }
         }
 
         void log(String msg) {
-            SwingUtilities.invokeLater(() -> {
-                logArea.append("[" + now() + "] " + msg + "\n");
-                logArea.setCaretPosition(logArea.getDocument().getLength());
-            });
+            if (listener != null) listener.onLog(msg);
         }
 
-        void connect() {
-            final String host = hostField.getText().trim();
-            final int port;
-            try {
-                port = Integer.parseInt(portField.getText().trim());
-            } catch (Exception e) {
-                log("端口不是数字");
-                return;
-            }
-            final String pin = new String(pinField.getText());
-            final boolean relay = relayMode;
-            final boolean tls = true;
-            final String device = deviceField.getText().trim();
-            running = true;
-            status.setText("连接中…");
-            log("连接 " + host + ":" + port + (relay ? "（中继）" : "（局域网）"));
+        /* ---------------- 连接 ---------------- */
+
+        void connect(final String host, final int port, final String pin, final boolean relay,
+                     final String deviceCode, final boolean tls) {
+            disconnect(null);
             new Thread(() -> {
                 Link l = null;
                 try {
@@ -889,7 +866,7 @@ public final class VantaPc extends JFrame {
                     if (relay) {
                         RelayClient.Opened o = RelayClient.open(host, port, tls, null, 10000);
                         s = o.socket;
-                        RelayClient.pair(s, "ctrl", device, pin, "vanta-pc", 20000);
+                        RelayClient.pair(s, "ctrl", deviceCode, pin, "vanta-pc", 20000);
                     } else {
                         s = new java.net.Socket();
                         s.connect(new java.net.InetSocketAddress(host, port), 8000);
@@ -904,39 +881,37 @@ public final class VantaPc extends JFrame {
                     int st = r.i();
                     String dev = r.utf();
                     r.i();
-                    remoteW = r.i();
-                    remoteH = r.i();
+                    int w = r.i();
+                    int h = r.i();
                     r.i();
                     String msg = r.utf();
                     if (st != Proto.ST_OK) throw new java.io.IOException(Proto.statusName(st) + " " + msg);
                     l.setTimeout(0);
                     link = l;
-                    final String name = dev;
-                    SwingUtilities.invokeLater(() -> {
-                        status.setForeground(Theme.OK);
-                        status.setText("已连接 " + name + "  " + remoteW + "x" + remoteH);
-                        connectBtn.setEnabled(true);
-                    });
-                    log("已连接 " + dev + "（" + remoteW + "x" + remoteH + "）");
+                    connected = true;
+                    device = dev;
+                    remoteW = w;
+                    remoteH = h;
+                    if (relay) rememberRelay(host, deviceCode, pin);
+                    else rememberLan(host, pin);
+                    if (listener != null) listener.onConnected(dev, w, h);
                     l.send(Proto.T_VIDEO_FMT, new Link.W().i(2).toByteArray());
                     readLoop(l);
                 } catch (Throwable t) {
                     log("连接失败: " + t.getMessage());
-                    SwingUtilities.invokeLater(() -> {
-                        status.setForeground(Theme.DANGER);
-                        status.setText("连接失败: " + t.getMessage());
-                    });
-                    running = false;
+                    connected = false;
+                    if (listener != null) listener.onClosed("连接失败: " + t.getMessage());
                     try {
-                        if (link != null) link.close();
+                        if (l != null) l.close();
                     } catch (Throwable ignored) {
                     }
                 }
-            }, "vanta-pc-connect").start();
+            }, "vanta-connect").start();
         }
 
-        void disconnect() {
-            running = false;
+        void disconnect(String reason) {
+            boolean was = connected;
+            connected = false;
             Link l = link;
             link = null;
             if (l != null) {
@@ -946,16 +921,12 @@ public final class VantaPc extends JFrame {
                 }
                 l.close();
             }
-            SwingUtilities.invokeLater(() -> {
-                status.setForeground(Theme.WARN);
-                status.setText("已断开");
-            });
-            log("已断开");
+            if (was && listener != null) listener.onClosed(reason == null ? "已断开" : reason);
         }
 
         private void readLoop(Link l) {
             try {
-                while (running) {
+                while (connected) {
                     Link.Frame f = l.read();
                     Link.R r = new Link.R(f.data);
                     switch (f.type) {
@@ -966,25 +937,23 @@ public final class VantaPc extends JFrame {
                             final byte[] jpeg = r.bytes();
                             remoteW = w;
                             remoteH = h;
-                            decodeExec.execute(() -> {
+                            decode.execute(() -> {
                                 try {
                                     BufferedImage img = ImageIO.read(new ByteArrayInputStream(jpeg));
-                                    if (img != null) SwingUtilities.invokeLater(() -> video.setImage(img));
+                                    if (img != null && listener != null) listener.onJpeg(img);
                                 } catch (Throwable ignored) {
                                 }
                             });
                             break;
                         }
-                        case Proto.T_VIDEO_CONFIG: {
-                            log("对端在发编码流画面（H.264/H.265），PC 无法解码，已再次请求 JPEG");
+                        case Proto.T_VIDEO_CONFIG:
+                            log("对端在发编码流画面，PC 无法解码，已再次请求 JPEG");
                             l.send(Proto.T_VIDEO_FMT, new Link.W().i(2).toByteArray());
                             break;
-                        }
                         case Proto.T_STATS: {
-                            final int fps = r.i();
-                            final int kbps = r.i();
-                            SwingUtilities.invokeLater(() -> status.setText(
-                                    "已连接 · " + remoteW + "x" + remoteH + " · " + fps + " fps · " + kbps + " kbps"));
+                            int fps = r.i();
+                            int kbps = r.i();
+                            if (listener != null) listener.onStats(fps, kbps);
                             break;
                         }
                         case Proto.T_LOG:
@@ -992,9 +961,42 @@ public final class VantaPc extends JFrame {
                             break;
                         case Proto.T_CLIP_DATA: {
                             String text = r.utf();
-                            Toolkit.getDefaultToolkit().getSystemClipboard()
-                                    .setContents(new StringSelection(text), null);
-                            log("已取到对端剪贴板（已复制到本机）");
+                            if (listener != null) listener.onClip(text);
+                            break;
+                        }
+                        case Proto.T_FILE_LIST_RESP: {
+                            String path = r.utf();
+                            int n = r.i();
+                            List<String[]> rows = new ArrayList<>();
+                            for (int i = 0; i < n; i++) {
+                                String name = r.utf();
+                                long size = r.l();
+                                boolean dir = (r.i() & 1) != 0;
+                                rows.add(new String[]{name, String.valueOf(size), dir ? "1" : "0"});
+                            }
+                            if (listener != null) listener.onFileList(path, rows);
+                            break;
+                        }
+                        case Proto.T_FILE_PULL_BEGIN: {
+                            String name = r.utf();
+                            long size = r.l();
+                            startPull(name);
+                            if (listener != null) listener.onPullBegin(name, size);
+                            break;
+                        }
+                        case Proto.T_FILE_PULL_CHUNK: {
+                            writePull(f.data);
+                            if (listener != null) listener.onPullChunk(f.data);
+                            break;
+                        }
+                        case Proto.T_FILE_PULL_END:
+                            finishPull();
+                            if (listener != null) listener.onPullEnd();
+                            break;
+                        case Proto.T_FILE_PULL_ERR: {
+                            String msg = r.utf();
+                            finishPull();
+                            if (listener != null) listener.onPullError(msg);
                             break;
                         }
                         case Proto.T_BYE:
@@ -1004,281 +1006,218 @@ public final class VantaPc extends JFrame {
                     }
                 }
             } catch (Throwable t) {
-                if (running) log("连接中断: " + t.getMessage());
-            } finally {
-                running = false;
-                SwingUtilities.invokeLater(() -> {
-                    status.setForeground(Theme.WARN);
-                    status.setText("已断开");
-                });
+                boolean was = connected;
+                connected = false;
+                if (was) {
+                    log("连接中断: " + t.getMessage());
+                    if (listener != null) listener.onClosed("连接中断: " + t.getMessage());
+                }
             }
         }
 
-        private void sendTouch(MouseEvent e, boolean down) {
+        /* ---------------- 控制指令 ---------------- */
+
+        boolean send(int type, byte[] payload) {
             Link l = link;
-            if (l == null || !running) return;
-            int[] p = video.toRemote(e.getX(), e.getY(), remoteW, remoteH);
+            if (l == null) return false;
+            try {
+                l.send(type, payload);
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        void touch(float x, float y, boolean down) {
             Link.W w = new Link.W();
-            if (!down) {
-                w.i(0);
-            } else {
-                w.i(1).i(0).f(p[0]).f(p[1]);
-            }
-            try {
-                l.send(Proto.T_TOUCH, w.toByteArray());
-            } catch (Exception ex) {
-                log("发送触摸失败: " + ex.getMessage());
-            }
+            if (!down) w.i(0);
+            else w.i(1).i(0).f(x).f(y);
+            send(Proto.T_TOUCH, w.toByteArray());
         }
 
-        private void sendKey(int keyCode) {
-            Link l = link;
-            if (l == null) return;
-            try {
-                l.send(Proto.T_KEY, new Link.W().i(keyCode).i(0).toByteArray());
-                l.send(Proto.T_KEY, new Link.W().i(keyCode).i(1).toByteArray());
-                log("发送按键 " + keyCode);
-            } catch (Exception e) {
-                log("发送按键失败: " + e.getMessage());
-            }
+        void key(int code) {
+            send(Proto.T_KEY, new Link.W().i(code).i(0).toByteArray());
+            send(Proto.T_KEY, new Link.W().i(code).i(1).toByteArray());
         }
 
-        private void sendText(String text) {
-            Link l = link;
-            if (l == null) return;
-            try {
-                l.send(Proto.T_TEXT, new Link.W().utf(text).toByteArray());
-            } catch (Exception e) {
-                log("发送文字失败: " + e.getMessage());
-            }
+        void text(String s) {
+            send(Proto.T_TEXT, new Link.W().utf(s).toByteArray());
         }
 
-        private void sendTextDialog() {
-            String s = JOptionPane.showInputDialog(this, "要输入到手机的文字：");
-            if (s != null && s.length() > 0) sendText(s);
+        void quality(int bitrate, int divisor) {
+            send(Proto.T_QUALITY, new Link.W().i(bitrate).i(divisor).toByteArray());
+            log("画质：" + (bitrate / 1000000) + " Mbps · "
+                    + (divisor == 1 ? "原始分辨率" : "1/" + divisor + " 分辨率"));
         }
 
-        private void readClipboard() {
-            Link l = link;
-            if (l == null) return;
-            try {
-                l.send(Proto.T_CLIP_GET, new byte[0]);
-                log("已请求对端剪贴板");
-            } catch (Exception e) {
-                log("请求失败: " + e.getMessage());
-            }
+        void codec(int codec) {
+            send(Proto.T_CODEC_REQ, new Link.W().i(codec).toByteArray());
+            log("请求编码：" + (codec == Proto.CODEC_HEVC ? "H.265" : "H.264"));
         }
 
-        private void sendFileDialog() {
-            Link l = link;
-            if (l == null) {
-                log("未连接");
-                return;
-            }
-            JFileChooser fc = new JFileChooser();
-            if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
-            final File file = fc.getSelectedFile();
-            if (file == null) return;
+        void audio(boolean on) {
+            send(Proto.T_AUDIO_ON, new Link.W().i(on ? 1 : 0).toByteArray());
+            log(on ? "请求转发声音" : "关闭声音转发");
+        }
+
+        void clipSet(String text) {
+            send(Proto.T_CLIP_SET, new Link.W().utf(text).toByteArray());
+        }
+
+        void clipGet() {
+            send(Proto.T_CLIP_GET, new byte[0]);
+        }
+
+        void listFiles(String path) {
+            send(Proto.T_FILE_LIST_REQ, new Link.W().utf(path == null ? "" : path).toByteArray());
+        }
+
+        void pullFile(String path) {
+            send(Proto.T_FILE_PULL_REQ, new Link.W().utf(path).toByteArray());
+        }
+
+        void pushFile(File file) {
             new Thread(() -> {
                 try {
                     java.io.FileInputStream in = new java.io.FileInputStream(file);
-                    l.send(Proto.T_FILE_BEGIN,
-                            new Link.W().utf(file.getName()).l(file.length()).toByteArray());
+                    send(Proto.T_FILE_BEGIN, new Link.W().utf(file.getName()).l(file.length()).toByteArray());
                     byte[] buf = new byte[48 * 1024];
                     int n;
                     while ((n = in.read(buf)) > 0) {
-                        l.send(Proto.T_FILE_CHUNK,
-                                new Link.W().bytes(Arrays.copyOf(buf, n)).toByteArray());
+                        send(Proto.T_FILE_CHUNK, new Link.W().bytes(Arrays.copyOf(buf, n)).toByteArray());
                     }
                     in.close();
-                    l.send(Proto.T_FILE_END, new byte[0]);
+                    send(Proto.T_FILE_END, new byte[0]);
                     log("已推送 " + file.getName() + "（" + (file.length() / 1024) + " KB）");
                 } catch (Throwable t) {
                     log("推送失败: " + t.getMessage());
                 }
-            }, "vanta-pc-push").start();
-        }
-    }
-
-    /* ============================================================ */
-    /*                      ② 被手机控制                            */
-    /* ============================================================ */
-
-    static final class HostView extends JPanel {
-        private final RoundField portField = new RoundField("9200", 6);
-        private PinCard pinCardRef;
-        private final PillButton startBtn = new PillButton("开始监听", PillButton.Kind.PRIMARY);
-        private final JLabel status = new JLabel("未启动");
-        private final JTextArea logArea = new JTextArea();
-        private final VideoPanel preview = new VideoPanel();
-
-        private volatile boolean running;
-        private volatile String pin = "";
-        private ServerSocketLike server;
-        private volatile Link link;
-        private Thread captureThread;
-        private Robot robot;
-        private volatile int clientVideoW = 1920;
-        private volatile int clientVideoH = 1080;
-
-        HostView() {
-            setLayout(new BorderLayout(0, 10));
-            setOpaque(false);
-
-            PinCard card = new PinCard();
-            JPanel row = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 10, 0));
-            row.setOpaque(false);
-            row.add(label("端口", 12f, new Color(0xD9F3EFE6, true), false));
-            row.add(portField);
-            card.add(row);
-            JPanel btns = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 0));
-            btns.setOpaque(false);
-            btns.add(startBtn);
-            card.add(btns);
-            card.add(gap(8));
-            status.setFont(Theme.font(12.5f));
-            status.setForeground(Theme.WARN);
-            card.add(status);
-
-            Card logCard = new Card();
-            logCard.setLayout(new BorderLayout());
-            logCard.add(label("运行日志", 13f, Theme.TEXT, true), BorderLayout.NORTH);
-            logArea.setEditable(false);
-            logArea.setOpaque(false);
-            logArea.setFont(Theme.font(11.5f));
-            logArea.setForeground(Theme.TEXT_DIM);
-            logArea.setLineWrap(true);
-            JScrollPane ls = new JScrollPane(logArea);
-            ls.setOpaque(false);
-            ls.getViewport().setOpaque(false);
-            ls.setBorder(new EmptyBorder(6, 0, 0, 0));
-            ls.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-            logCard.add(ls, BorderLayout.CENTER);
-
-            JPanel left = new JPanel();
-            left.setOpaque(false);
-            left.setLayout(new javax.swing.BoxLayout(left, javax.swing.BoxLayout.Y_AXIS));
-            left.setPreferredSize(new Dimension(360, 0));
-            left.add(card);
-            left.add(logCard);
-
-            Card previewCard = new Card();
-            previewCard.setLayout(new BorderLayout());
-            previewCard.add(label("本机画面预览（手机看到的就是这个）", 12f, Theme.TEXT_DIM, false),
-                    BorderLayout.NORTH);
-            previewCard.add(preview, BorderLayout.CENTER);
-
-            add(left, BorderLayout.WEST);
-            add(previewCard, BorderLayout.CENTER);
-
-            pinCardRef = card;
-            startBtn.onClick(() -> {
-                if (running) stop();
-                else start();
-            });
-
-            Timer timer = new Timer(1500, e -> {
-                if (running && robot != null) {
-                    try {
-                        Rectangle sc = new Rectangle(Toolkit.getDefaultToolkit().getScreenSize());
-                        BufferedImage shot = robot.createScreenCapture(sc);
-                        preview.setImage(shot);
-                    } catch (Throwable ignored) {
-                    }
-                }
-            });
-            timer.start();
+            }, "vanta-push").start();
         }
 
-        private static JLabel label(String text, float size, Color color, boolean medium) {
-            JLabel l = new JLabel(text);
-            l.setFont(medium ? Theme.fontMedium(size) : Theme.font(size));
-            l.setForeground(color);
-            return l;
-        }
+        /* ---------------- 拉取文件到本机 ---------------- */
 
-        private static JComponent gap(int h) {
-            JPanel p = new JPanel();
-            p.setOpaque(false);
-            p.setPreferredSize(new Dimension(1, h));
-            return p;
-        }
-
-        void onShown() {
-            if (!running) {
-                pin = String.format("%06d", new Random().nextInt(900000) + 100000);
-                if (pinCardRef != null) pinCardRef.setPin(pin);
-            }
-        }
-
-        void log(String msg) {
-            SwingUtilities.invokeLater(() -> {
-                logArea.append("[" + now() + "] " + msg + "\n");
-                logArea.setCaretPosition(logArea.getDocument().getLength());
-            });
-        }
-
-        void start() {
-            final int port;
+        private void startPull(String name) {
             try {
-                port = Integer.parseInt(portField.getText().trim());
-            } catch (Exception e) {
-                log("端口不是数字");
-                return;
+                File dir = new File(System.getProperty("user.home"), "Downloads/VANTA");
+                if (!dir.exists()) dir.mkdirs();
+                File out = new File(dir, name);
+                int i = 1;
+                while (out.exists()) out = new File(dir, "(" + (i++) + ")" + name);
+                pullOut = new java.io.FileOutputStream(out);
+                pullGot = 0;
+            } catch (Throwable t) {
+                pullOut = null;
             }
-            if (pin.length() == 0) onShown();
+        }
+
+        private void writePull(byte[] data) {
+            if (pullOut == null) return;
+            try {
+                pullOut.write(data);
+                pullGot += data.length;
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private void finishPull() {
+            if (pullOut != null) {
+                try {
+                    pullOut.close();
+                } catch (Throwable ignored) {
+                }
+                pullOut = null;
+            }
+        }
+
+        /* ---------------- 被手机控制（PC 作为被控端） ---------------- */
+
+        void startHost(int port) {
+            if (hostRunning) return;
             try {
                 robot = new Robot();
             } catch (Throwable t) {
-                log("无法创建 Robot（需要图形环境）: " + t.getMessage());
+                log("无法创建 Robot：" + t.getMessage());
                 return;
             }
+            hostPin = String.format("%06d", new Random().nextInt(900000) + 100000);
             try {
-                server = new ServerSocketLike(port);
+                hostServer = new java.net.ServerSocket(port);
             } catch (Throwable t) {
                 log("监听失败: " + t.getMessage());
                 return;
             }
-            running = true;
-            startBtn.setText("停止监听");
-            if (pinCardRef != null) pinCardRef.setState("监听中");
-            status.setForeground(Theme.OK);
-            status.setText("监听中 · 端口 " + port + " · PIN " + pin);
-            log("已开始监听 " + port + "，把本机 IP、端口与 PIN 告诉手机控制端");
-
-            new Thread(() -> {
-                while (running) {
+            hostRunning = true;
+            notifyHost("监听中 · 端口 " + port + " · PIN " + hostPin);
+            log("开始监听 " + port + "，PIN " + hostPin);
+            hostThread = new Thread(() -> {
+                while (hostRunning) {
                     try {
-                        java.net.Socket s = server.accept();
+                        java.net.Socket s = hostServer.accept();
                         s.setTcpNoDelay(true);
-                        new Thread(() -> serve(s), "vanta-pc-serve").start();
+                        new Thread(() -> serve(s), "vanta-serve").start();
                     } catch (Throwable t) {
                         return;
                     }
                 }
-            }, "vanta-pc-accept").start();
+            }, "vanta-accept");
+            hostThread.setDaemon(true);
+            hostThread.start();
         }
 
-        private void serve(java.net.Socket s) {
+        void stopHost() {
+            hostRunning = false;
+            stopHostCapture();
+            Link l = hostLink;
+            hostLink = null;
+            if (l != null) l.close();
+            java.net.ServerSocket ss = hostServer;
+            hostServer = null;
+            if (ss != null) {
+                try {
+                    ss.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            notifyHost("已停止");
+        }
+
+        void shutdownHost() {
+            stopHost();
+        }
+
+        String hostPin() {
+            return hostPin;
+        }
+
+        boolean hostRunning() {
+            return hostRunning;
+        }
+
+        private void notifyHost(String msg) {
+            if (hostState != null) hostState.onHostState(msg);
+        }
+
+        private void serve(java.net.Socket sock) {
             Link l = null;
             try {
-                l = new Link(s);
+                l = new Link(sock);
                 l.setTimeout(15000);
                 Link.Frame f = l.read();
                 if (f.type != Proto.T_HELLO) {
-                    s.close();
+                    sock.close();
                     return;
                 }
                 Link.R r = new Link.R(f.data);
-                int ver = r.i();
+                r.i();
                 String name = r.utf();
-                String givenPin = r.utf();
+                String given = r.utf();
                 Link.W resp = new Link.W();
-                if (!pin.equals(givenPin)) {
+                if (!hostPin.equals(given)) {
                     resp.i(Proto.ST_BAD_PIN).utf("").i(0).i(0).i(0).i(0).utf("PIN 错误");
                     l.send(Proto.T_HELLO_RESP, resp.toByteArray());
                     log("拒绝 " + name + "：PIN 错误");
-                    s.close();
+                    sock.close();
                     return;
                 }
                 Dimension sc = Toolkit.getDefaultToolkit().getScreenSize();
@@ -1286,31 +1225,30 @@ public final class VantaPc extends JFrame {
                         .i(0).i(sc.width).i(sc.height).i(0).utf("ok");
                 l.send(Proto.T_HELLO_RESP, resp.toByteArray());
                 l.setTimeout(0);
-                link = l;
-                clientVideoW = sc.width;
-                clientVideoH = sc.height;
-                log("控制端 " + name + " 已接入（" + sc.width + "x" + sc.height + "）");
-                SwingUtilities.invokeLater(() -> status.setText("正在被控制 · " + name));
-                startCapture(l);
-                inputLoop(l);
+                hostLink = l;
+                hostFrameW = sc.width;
+                hostFrameH = sc.height;
+                notifyHost("正在被控制 · " + name);
+                log("控制端 " + name + " 已接入");
+                startHostCapture(l, sc);
+                hostInputLoop(l, sc);
             } catch (Throwable t) {
                 log("会话结束: " + t.getMessage());
             } finally {
-                stopCapture();
+                stopHostCapture();
                 if (l != null) l.close();
-                link = null;
+                hostLink = null;
+                notifyHost(hostRunning ? "监听中 · 等待控制端" : "已停止");
             }
         }
 
-        private void startCapture(final Link l) {
-            stopCapture();
-            captureThread = new Thread(() -> {
-                Dimension sc = Toolkit.getDefaultToolkit().getScreenSize();
+        private void startHostCapture(final Link l, final Dimension sc) {
+            stopHostCapture();
+            hostCapture = new Thread(() -> {
                 int maxW = Math.min(sc.width, 1600);
                 long pts = 0;
-                long interval = 100;
                 try {
-                    while (running && link == l) {
+                    while (hostRunning && hostLink == l) {
                         long t0 = System.currentTimeMillis();
                         BufferedImage shot = robot.createScreenCapture(new Rectangle(0, 0, sc.width, sc.height));
                         BufferedImage scaled = shot;
@@ -1324,33 +1262,33 @@ public final class VantaPc extends JFrame {
                             g.drawImage(shot, 0, 0, w, h, null);
                             g.dispose();
                         }
+                        hostFrameW = scaled.getWidth();
+                        hostFrameH = scaled.getHeight();
                         byte[] jpeg = toJpeg(scaled, 0.55f);
                         if (jpeg != null) {
-                            pts += interval * 1000;
+                            pts += 100000;
                             l.send(Proto.T_JPEG_FRAME, new Link.W()
-                                    .i(scaled.getWidth()).i(scaled.getHeight()).l(pts)
-                                    .bytes(jpeg).toByteArray());
+                                    .i(hostFrameW).i(hostFrameH).l(pts).bytes(jpeg).toByteArray());
                         }
                         long dt = System.currentTimeMillis() - t0;
-                        Thread.sleep(Math.max(0, interval - dt));
+                        Thread.sleep(Math.max(0, 100 - dt));
                     }
-                } catch (Throwable t) {
-                    log("画面推送结束: " + t.getMessage());
+                } catch (Throwable ignored) {
                 }
-            }, "vanta-pc-capture");
-            captureThread.setDaemon(true);
-            captureThread.start();
+            }, "vanta-capture");
+            hostCapture.setDaemon(true);
+            hostCapture.start();
         }
 
-        private void stopCapture() {
-            Thread t = captureThread;
-            captureThread = null;
+        private void stopHostCapture() {
+            Thread t = hostCapture;
+            hostCapture = null;
             if (t != null) t.interrupt();
         }
 
-        private void inputLoop(Link l) {
+        private void hostInputLoop(Link l, Dimension sc) {
             try {
-                while (running && link == l) {
+                while (hostRunning && hostLink == l) {
                     Link.Frame f = l.read();
                     Link.R r = new Link.R(f.data);
                     switch (f.type) {
@@ -1360,14 +1298,12 @@ public final class VantaPc extends JFrame {
                                 robot.mouseRelease(InputEvent.BUTTON1_DOWN_MASK);
                                 break;
                             }
-                            int id = r.i();
+                            r.i();
                             float x = r.f();
                             float y = r.f();
-                            Dimension sc = Toolkit.getDefaultToolkit().getScreenSize();
-                            int px = (int) (x / clientVideoW * sc.width);
-                            int py = (int) (y / clientVideoH * sc.height);
-                            robot.mouseMove(Math.max(0, Math.min(sc.width - 1, px)),
-                                    Math.max(0, Math.min(sc.height - 1, py)));
+                            int px = (int) (x / hostFrameW * sc.width);
+                            int py = (int) (y / hostFrameH * sc.height);
+                            robot.mouseMove(clamp(px, sc.width), clamp(py, sc.height));
                             robot.mousePress(InputEvent.BUTTON1_DOWN_MASK);
                             break;
                         }
@@ -1394,14 +1330,12 @@ public final class VantaPc extends JFrame {
                             break;
                         }
                         case Proto.T_CLIP_SET: {
-                            String text = r.utf();
                             Toolkit.getDefaultToolkit().getSystemClipboard()
-                                    .setContents(new StringSelection(text), null);
-                            log("对端写入剪贴板 (" + text.length() + " 字)");
+                                    .setContents(new StringSelection(r.utf()), null);
+                            log("对端写入剪贴板");
                             break;
                         }
                         case Proto.T_BYE:
-                            log("控制端断开");
                             return;
                         case Proto.T_PING:
                             l.send(Proto.T_PONG, new byte[0]);
@@ -1410,119 +1344,936 @@ public final class VantaPc extends JFrame {
                             break;
                     }
                 }
-            } catch (Throwable t) {
-                if (running) log("指令通道结束: " + t.getMessage());
+            } catch (Throwable ignored) {
             }
         }
 
-        void stop() {
-            running = false;
-            stopCapture();
-            Link l = link;
-            link = null;
-            if (l != null) {
-                try {
-                    l.send(Proto.T_BYE, new byte[0]);
-                } catch (Throwable ignored) {
-                }
-                l.close();
-            }
-            ServerSocketLike ss = server;
-            server = null;
-            if (ss != null) ss.close();
-            startBtn.setText("开始监听");
-            status.setForeground(Theme.WARN);
-            status.setText("已停止");
-            if (pinCardRef != null) pinCardRef.setState("未启动");
-            log("已停止监听");
+        private static int clamp(int v, int max) {
+            return Math.max(0, Math.min(max - 1, v));
         }
     }
 
-    /** 被控端照片卡：bg14 背景 + 本机已就绪 + 大号金色 PIN。 */
-    static final class PinCard extends JComponent {
-        private String pin = "------";
-        private String state = "未启动";
-        private JComponent extra;
+    /* ============================================================ */
+    /*                        连接页                                 */
+    /* ============================================================ */
 
-        PinCard() {
-            setOpaque(false);
-            setPreferredSize(new Dimension(330, 240));
-            setLayout(null);
-        }
+    static final class ConnectView extends JPanel {
+        private final Session session;
+        private final RoundField hostField = new RoundField("192.168.1.23", 16);
+        private final RoundField portField = new RoundField("8899", 6);
+        private final RoundField deviceField = new RoundField("", 8);
+        private final RoundField pinField = new RoundField("", 6);
+        private final Check tlsCheck = new Check("使用 TLS 加密（建议开启）", true);
+        private final PillButton connectBtn = new PillButton("连接", PillButton.Kind.PRIMARY);
+        private final JLabel status = new JLabel("未连接");
+        private final JLabel hint = new JLabel("同网段时填被控端显示的局域网 IP");
+        private final Segmented mode;
+        private final JTextArea logArea = new JTextArea();
 
-        void add(JComponent c) {
-            this.extra = c;
-        }
+        ConnectView(final Session session) {
+            this.session = session;
+            setLayout(new BorderLayout(0, 12));
+            setBackground(Theme.BG);
+            setBorder(new EmptyBorder(22, 24, 16, 24));
 
-        void setPin(String p) {
-            this.pin = p;
-            repaint();
-        }
+            JPanel left = new JPanel();
+            left.setOpaque(false);
+            left.setLayout(new javax.swing.BoxLayout(left, javax.swing.BoxLayout.Y_AXIS));
 
-        void setState(String s) {
-            this.state = s;
-            repaint();
-        }
+            JPanel head = new JPanel();
+            head.setOpaque(false);
+            head.setLayout(new javax.swing.BoxLayout(head, javax.swing.BoxLayout.Y_AXIS));
+            head.add(lbl("连接被控端", 24f, Theme.TEXT, true));
+            head.add(gap(6));
+            head.add(lbl("看另一台手机的屏幕 · 局域网直连，或走公网中继", 12.5f, Theme.TEXT_DIM, false));
+            head.add(gap(16));
+            left.add(head);
 
-        @Override
-        public void doLayout() {
-            if (extra != null) {
-                extra.setBounds(20, 104, getWidth() - 40, 40);
+            mode = new Segmented(new String[]{"局域网直连", "公网中继"}, 0);
+            mode.setPreferredSize(new Dimension(300, 38));
+            mode.onChange(() -> {
+                boolean relay = mode.selected() == 1;
+                deviceField.setEnabled(relay);
+                hint.setText(relay ? "填中继地址、端口与设备码" : "同网段时填被控端显示的局域网 IP");
+            });
+            left.add(mode);
+            left.add(gap(14));
+
+            Card form = new Card();
+            form.setLayout(new javax.swing.BoxLayout(form, javax.swing.BoxLayout.Y_AXIS));
+            JPanel row1 = row();
+            row1.add(field("被控端 IP", hostField, 260));
+            row1.add(hgap(12));
+            row1.add(field("端口", portField, 90));
+            row1.add(hgap(12));
+            row1.add(field("PIN", pinField, 110));
+            form.add(row1);
+            form.add(gap(12));
+            JPanel row2 = row();
+            row2.add(field("设备码（公网中继用）", deviceField, 180));
+            row2.add(hgap(16));
+            row2.add(tlsCheck);
+            form.add(row2);
+            form.add(gap(14));
+            JPanel actions = row();
+            actions.add(connectBtn);
+            actions.add(hgap(12));
+            status.setFont(Theme.font(12f));
+            status.setForeground(Theme.WARN);
+            actions.add(status);
+            form.add(actions);
+            form.add(gap(6));
+            hint.setFont(Theme.font(11.5f));
+            hint.setForeground(Theme.TEXT_FAINT);
+            form.add(hint);
+            left.add(form);
+            left.add(gap(12));
+
+            Card steps = new Card();
+            steps.setLayout(new javax.swing.BoxLayout(steps, javax.swing.BoxLayout.Y_AXIS));
+            steps.add(lbl("怎么开始", 13f, Theme.TEXT, true));
+            for (String s : new String[]{
+                    "被控端启动服务并允许 root",
+                    "控制端填 IP＋PIN，或中继地址＋设备码",
+                    "点「连接」，开始看屏幕"}) {
+                steps.add(gap(6));
+                steps.add(lbl("· " + s, 12f, Theme.TEXT_DIM, false));
             }
+            steps.add(gap(10));
+            steps.add(lbl("被控端需要 root：抓屏编码、触摸注入、系统声音、读取本机文件都依赖它。",
+                    11.5f, Theme.TEXT_FAINT, false));
+            left.add(steps);
+
+            Card logCard = new Card();
+            logCard.setLayout(new BorderLayout());
+            logCard.add(lbl("运行日志", 12.5f, Theme.TEXT, true), BorderLayout.NORTH);
+            logArea.setEditable(false);
+            logArea.setOpaque(false);
+            logArea.setFont(Theme.font(11f));
+            logArea.setForeground(Theme.TEXT_DIM);
+            JScrollPane ls = new JScrollPane(logArea);
+            ls.setOpaque(false);
+            ls.getViewport().setOpaque(false);
+            ls.setBorder(new EmptyBorder(6, 0, 0, 0));
+            logCard.add(ls, BorderLayout.CENTER);
+            left.add(logCard);
+
+            JScrollPane sp = new JScrollPane(left);
+            sp.setOpaque(false);
+            sp.getViewport().setOpaque(false);
+            sp.setBorder(null);
+            sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            add(sp, BorderLayout.CENTER);
+
+            connectBtn.onClick(() -> {
+                if (session.isConnected()) {
+                    session.disconnect("手动断开");
+                    return;
+                }
+                String host = hostField.getText().trim();
+                int port;
+                try {
+                    port = Integer.parseInt(portField.getText().trim());
+                } catch (Exception e) {
+                    status.setText("端口不是数字");
+                    status.setForeground(Theme.DANGER);
+                    return;
+                }
+                String pin = pinField.getText().trim();
+                boolean relay = mode.selected() == 1;
+                String device = deviceField.getText().trim();
+                if (relay && device.isEmpty()) {
+                    status.setText("中继模式需要设备码");
+                    status.setForeground(Theme.DANGER);
+                    return;
+                }
+                doConnect();
+            });
+        }
+
+        /** 命令行直连入口：填好参数并立即连接。 */
+        void autoConnect(String host, String port, String pin, String relayDevice) {
+            hostField.setText(host);
+            portField.setText(port);
+            pinField.setText(pin);
+            boolean relay = relayDevice != null && relayDevice.length() > 0;
+            if (relay) {
+                mode.setSelected(1);
+                deviceField.setText(relayDevice);
+            }
+            SwingUtilities.invokeLater(this::doConnect);
+        }
+
+        private void doConnect() {
+            String host = hostField.getText().trim();
+            int port;
+            try {
+                port = Integer.parseInt(portField.getText().trim());
+            } catch (Exception e) {
+                status.setText("端口不是数字");
+                status.setForeground(Theme.DANGER);
+                return;
+            }
+            String pin = pinField.getText().trim();
+            boolean relay = mode.selected() == 1;
+            String device = deviceField.getText().trim();
+            if (relay && device.isEmpty()) {
+                status.setText("中继模式需要设备码");
+                status.setForeground(Theme.DANGER);
+                return;
+            }
+            status.setText("连接中…");
+            status.setForeground(Theme.WARN);
+            log("连接 " + host + ":" + port + (relay ? "（中继）" : "（局域网）"));
+            session.connect(host, port, pin, relay, device, tlsCheck.isChecked());
+        }
+
+        void onConnected(String dev, int w, int h) {
+            status.setText("已连接 " + dev);
+            status.setForeground(Theme.OK);
+            connectBtn.setText("断开连接");
+        }
+
+        void onClosed(String reason) {
+            status.setText("已断开" + (reason == null ? "" : "：" + reason));
+            status.setForeground(Theme.WARN);
+            connectBtn.setText("连接");
+        }
+
+        void log(String msg) {
+            SwingUtilities.invokeLater(() -> logArea.append("[" + now() + "] " + msg + "\n"));
+        }
+    }
+
+    /* ============================================================ */
+    /*                        最近连接页                             */
+    /* ============================================================ */
+
+    static final class RecentView extends JPanel {
+        private final Session session;
+        private final JPanel list = new JPanel();
+        private final JTextArea logArea = new JTextArea();
+
+        RecentView(final Session session) {
+            this.session = session;
+            setLayout(new BorderLayout(0, 12));
+            setBackground(Theme.BG);
+            setBorder(new EmptyBorder(22, 24, 16, 24));
+
+            JPanel head = new JPanel(new BorderLayout());
+            head.setOpaque(false);
+            JPanel hleft = new JPanel();
+            hleft.setOpaque(false);
+            hleft.setLayout(new javax.swing.BoxLayout(hleft, javax.swing.BoxLayout.Y_AXIS));
+            hleft.add(lbl("最近连接", 24f, Theme.TEXT, true));
+            hleft.add(gap(4));
+            hleft.add(lbl("点击回填参数 · 右键删除单条", 12f, Theme.TEXT_DIM, false));
+            head.add(hleft, BorderLayout.WEST);
+            PillButton clear = new PillButton("清空历史", PillButton.Kind.GHOST);
+            clear.setPreferredSize(new Dimension(100, 32));
+            clear.onClick(() -> {
+                session.clearRecent();
+                refresh();
+            });
+            head.add(clear, BorderLayout.EAST);
+            add(head, BorderLayout.NORTH);
+
+            JPanel body = new JPanel(new BorderLayout(12, 0));
+            body.setOpaque(false);
+
+            Card card = new Card();
+            card.setLayout(new BorderLayout());
+            list.setOpaque(false);
+            list.setLayout(new javax.swing.BoxLayout(list, javax.swing.BoxLayout.Y_AXIS));
+            JScrollPane sp = new JScrollPane(list);
+            sp.setOpaque(false);
+            sp.getViewport().setOpaque(false);
+            sp.setBorder(null);
+            sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            card.add(sp, BorderLayout.CENTER);
+            body.add(card, BorderLayout.CENTER);
+
+            Card logCard = new Card();
+            logCard.setLayout(new BorderLayout());
+            logCard.add(lbl("运行日志", 12.5f, Theme.TEXT, true), BorderLayout.NORTH);
+            logArea.setEditable(false);
+            logArea.setOpaque(false);
+            logArea.setFont(Theme.font(11f));
+            logArea.setForeground(Theme.TEXT_DIM);
+            JScrollPane ls = new JScrollPane(logArea);
+            ls.setOpaque(false);
+            ls.getViewport().setOpaque(false);
+            ls.setBorder(new EmptyBorder(6, 0, 0, 0));
+            logCard.add(ls, BorderLayout.CENTER);
+            logCard.setPreferredSize(new Dimension(320, 0));
+            body.add(logCard, BorderLayout.EAST);
+
+            add(body, BorderLayout.CENTER);
+            refresh();
+        }
+
+        void refresh() {
+            SwingUtilities.invokeLater(() -> {
+                list.removeAll();
+                List<Session.Entry> all = new ArrayList<>(session.recent());
+                if (all.isEmpty()) {
+                    list.add(lbl("还没有记录 · 连过一次就会出现在这里", 12f, Theme.TEXT_FAINT, false));
+                }
+                for (final Session.Entry e : all) {
+                    JPanel row = new JPanel(new BorderLayout());
+                    row.setOpaque(false);
+                    row.setBorder(new EmptyBorder(8, 0, 8, 0));
+                    JPanel col = new JPanel();
+                    col.setOpaque(false);
+                    col.setLayout(new javax.swing.BoxLayout(col, javax.swing.BoxLayout.Y_AXIS));
+                    String title = e.relay ? ("设备码 " + (e.deviceCode == null ? "••••" : e.deviceCode))
+                            : e.host;
+                    col.add(lbl(title, 13f, Theme.TEXT, true));
+                    col.add(lbl((e.relay ? "公网中继 · " : "局域网 · ") + ago(e.at),
+                            11.5f, Theme.TEXT_FAINT, false));
+                    row.add(col, BorderLayout.CENTER);
+                    PillButton del = new PillButton("删除", PillButton.Kind.GHOST);
+                    del.setPreferredSize(new Dimension(64, 28));
+                    del.onClick(() -> {
+                        session.recent().remove(e);
+                        refresh();
+                    });
+                    row.add(del, BorderLayout.EAST);
+                    list.add(row);
+                }
+                list.revalidate();
+                list.repaint();
+            });
+        }
+
+        void log(String msg) {
+            SwingUtilities.invokeLater(() -> logArea.append("[" + now() + "] " + msg + "\n"));
+        }
+
+        private static String ago(long at) {
+            long d = System.currentTimeMillis() - at;
+            if (d < 60000) return "刚刚";
+            if (d < 3600000) return (d / 60000) + " 分钟前";
+            if (d < 86400000) return (d / 3600000) + " 小时前";
+            return (d / 86400000) + " 天前";
+        }
+    }
+
+    /* ============================================================ */
+    /*                        会话页                                 */
+    /* ============================================================ */
+
+    static final class SessionView extends JPanel {
+        private final Session session;
+        private final JLabel title = new JLabel("未连接");
+        private final JLabel info = new JLabel("");
+        private final VideoPanel video = new VideoPanel();
+        private final JLabel stats = new JLabel("");
+        private final JTextArea logArea = new JTextArea();
+        private final Segmented codecSeg = new Segmented(new String[]{"H.264", "H.265"}, 0);
+        private final Check audioCheck = new Check("转发被控端声音（需 root）", false);
+
+        SessionView(final Session session) {
+            this.session = session;
+            setLayout(new BorderLayout(0, 10));
+            setBackground(Theme.BG);
+            setBorder(new EmptyBorder(14, 18, 14, 18));
+
+            Card top = new Card();
+            top.setLayout(new BorderLayout());
+            JPanel left = row();
+            left.add(lbl("VANTA", 13f, Theme.ACCENT, true));
+            left.add(hgap(14));
+            title.setFont(Theme.fontMedium(13f));
+            title.setForeground(Theme.TEXT);
+            left.add(title);
+            left.add(hgap(12));
+            info.setFont(Theme.font(11.5f));
+            info.setForeground(Theme.TEXT_DIM);
+            left.add(info);
+            left.add(hgap(10));
+            stats.setFont(Theme.font(11f));
+            stats.setForeground(Theme.TEXT_FAINT);
+            left.add(stats);
+            top.add(left, BorderLayout.WEST);
+            PillButton dis = new PillButton("断开连接", PillButton.Kind.DANGER);
+            dis.onClick(() -> session.disconnect("手动断开"));
+            top.add(dis, BorderLayout.EAST);
+            add(top, BorderLayout.NORTH);
+
+            JPanel tools = new JPanel();
+            tools.setOpaque(false);
+            tools.setLayout(new javax.swing.BoxLayout(tools, javax.swing.BoxLayout.Y_AXIS));
+            tools.add(tool("返回", () -> session.key(4)));
+            tools.add(tool("主页", () -> session.key(3)));
+            tools.add(tool("多任务", () -> session.key(187)));
+            tools.add(tool("旋转", () -> log("旋转：被控端暂不支持远程旋转")));
+            tools.add(tool("剪贴板", this::openClipboard));
+            tools.add(tool("文件", () -> session.listFiles("")));
+            tools.add(tool("声音", () -> {
+                audioCheck.setChecked(!audioCheck.isChecked());
+                session.audio(audioCheck.isChecked());
+            }));
+            add(tools, BorderLayout.WEST);
+
+            JPanel center = new JPanel(new BorderLayout());
+            center.setOpaque(false);
+            center.add(video, BorderLayout.CENTER);
+            add(center, BorderLayout.CENTER);
+
+            JPanel right = new JPanel();
+            right.setOpaque(false);
+            right.setLayout(new javax.swing.BoxLayout(right, javax.swing.BoxLayout.Y_AXIS));
+            right.setPreferredSize(new Dimension(290, 0));
+
+            Card q = new Card();
+            q.setLayout(new javax.swing.BoxLayout(q, javax.swing.BoxLayout.Y_AXIS));
+            q.add(lbl("画质 / 码率", 13f, Theme.TEXT, true));
+            JPanel qualityBox = new JPanel(new java.awt.GridLayout(2, 3, 6, 6));
+            qualityBox.setOpaque(false);
+            String[][] presets = {
+                    {"极省流", "2000000", "3"},
+                    {"省流", "3000000", "2"},
+                    {"标准", "4000000", "1"},
+                    {"流畅", "6000000", "1"},
+                    {"高清", "8000000", "1"},
+                    {"极高", "16000000", "1"}};
+            for (String[] p : presets) {
+                final int br = Integer.parseInt(p[1]);
+                final int dv = Integer.parseInt(p[2]);
+                PillButton b = new PillButton(p[0], PillButton.Kind.SECONDARY);
+                b.setPreferredSize(new Dimension(80, 30));
+                b.onClick(() -> session.quality(br, dv));
+                qualityBox.add(b);
+            }
+            q.add(gap(10));
+            q.add(qualityBox);
+            q.add(gap(12));
+            q.add(lbl("编码", 12f, Theme.TEXT_DIM, false));
+            codecSeg.setPreferredSize(new Dimension(200, 34));
+            codecSeg.onChange(() -> session.codec(codecSeg.selected() == 1 ? Proto.CODEC_HEVC : Proto.CODEC_AVC));
+            q.add(gap(6));
+            q.add(codecSeg);
+            q.add(gap(8));
+            q.add(lbl("更省带宽，需被控端 root；不支持时自动回退 H.264", 10.5f, Theme.TEXT_FAINT, false));
+            q.add(gap(12));
+            audioCheck.onChange(() -> session.audio(audioCheck.isChecked()));
+            q.add(audioCheck);
+            right.add(q);
+
+            Card logCard = new Card();
+            logCard.setLayout(new BorderLayout());
+            logCard.add(lbl("运行日志", 13f, Theme.TEXT, true), BorderLayout.NORTH);
+            logArea.setEditable(false);
+            logArea.setOpaque(false);
+            logArea.setFont(Theme.font(10.5f));
+            logArea.setForeground(Theme.TEXT_DIM);
+            logArea.setLineWrap(true);
+            JScrollPane ls = new JScrollPane(logArea);
+            ls.setOpaque(false);
+            ls.getViewport().setOpaque(false);
+            ls.setBorder(new EmptyBorder(6, 0, 0, 0));
+            logCard.add(ls, BorderLayout.CENTER);
+            right.add(logCard);
+            add(right, BorderLayout.EAST);
+
+            video.addMouseListener(new MouseAdapter() {
+                @Override
+                public void mousePressed(MouseEvent e) {
+                    video.requestFocusInWindow();
+                    if (e.getButton() == MouseEvent.BUTTON3) {
+                        session.key(4);
+                        return;
+                    }
+                    if (e.getButton() == MouseEvent.BUTTON2) {
+                        session.key(3);
+                        return;
+                    }
+                    int[] p = video.toRemote(e.getX(), e.getY(), session.remoteW(), session.remoteH());
+                    session.touch(p[0], p[1], true);
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent e) {
+                    if (e.getButton() == MouseEvent.BUTTON3 || e.getButton() == MouseEvent.BUTTON2) return;
+                    session.touch(0, 0, false);
+                }
+            });
+            video.addMouseMotionListener(new MouseAdapter() {
+                @Override
+                public void mouseDragged(MouseEvent e) {
+                    int[] p = video.toRemote(e.getX(), e.getY(), session.remoteW(), session.remoteH());
+                    session.touch(p[0], p[1], true);
+                }
+            });
+            video.addMouseWheelListener(e -> {
+                int[] p = video.toRemote(e.getX(), e.getY(), session.remoteW(), session.remoteH());
+                session.touch(p[0], p[1], true);
+                session.touch(p[0], Math.max(0, p[1] - 120), true);
+                session.touch(0, 0, false);
+            });
+            video.setFocusable(true);
+            video.addKeyListener(new KeyAdapter() {
+                @Override
+                public void keyTyped(KeyEvent e) {
+                    char c = e.getKeyChar();
+                    if (c >= 32 && c < 127) session.text(String.valueOf(c));
+                }
+
+                @Override
+                public void keyPressed(KeyEvent e) {
+                    if (e.getKeyCode() == KeyEvent.VK_ESCAPE) session.key(4);
+                }
+            });
+        }
+
+        private JPanel tool(String label, Runnable r) {
+            PillButton b = new PillButton(label, PillButton.Kind.SECONDARY);
+            b.setPreferredSize(new Dimension(92, 32));
+            b.onClick(r);
+            JPanel w = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 4));
+            w.setOpaque(false);
+            w.add(b);
+            return w;
+        }
+
+        void onConnected(String dev, int w, int h) {
+            title.setText(dev);
+            info.setText("● 已连接 · " + w + "x" + h);
+            info.setForeground(Theme.OK);
+            video.setHint("正在被控制");
+            log("已连接 " + dev);
+        }
+
+        void onClosed(String reason) {
+            info.setText("○ 已断开" + (reason == null ? "" : "：" + reason));
+            info.setForeground(Theme.WARN);
+            video.setImage(null);
+            video.setHint("已断开，回到「连接」页重新连接");
+            log("已断开" + (reason == null ? "" : "：" + reason));
+        }
+
+        void onJpeg(BufferedImage img) {
+            SwingUtilities.invokeLater(() -> video.setImage(img));
+        }
+
+        void onStats(int fps, int kbps) {
+            SwingUtilities.invokeLater(() -> stats.setText(fps + " fps · " + kbps + " kbps"));
+        }
+
+        void log(String msg) {
+            SwingUtilities.invokeLater(() -> {
+                logArea.append("[" + now() + "] " + msg + "\n");
+                logArea.setCaretPosition(logArea.getDocument().getLength());
+            });
+        }
+
+        private void openClipboard() {
+            String text = JOptionPane.showInputDialog(this, "要写入被控端剪贴板的文字：");
+            if (text != null) {
+                session.clipSet(text);
+                log("已写入被控端剪贴板 (" + text.length() + " 字)");
+            }
+        }
+    }
+
+    /* ============================================================ */
+    /*                        文件页                                 */
+    /* ============================================================ */
+
+    static final class FilesView extends JPanel {
+        private final Session session;
+        private final JLabel pathLabel = new JLabel("/");
+        private final JPanel list = new JPanel();
+        private final JTextArea logArea = new JTextArea();
+        private final JLabel pullStatus = new JLabel("");
+        private String currentPath = "";
+        private final RoundField clipField = new RoundField("", 20);
+
+        FilesView(final Session session) {
+            this.session = session;
+            setLayout(new BorderLayout(0, 12));
+            setBackground(Theme.BG);
+            setBorder(new EmptyBorder(22, 24, 16, 24));
+
+            JPanel head = new JPanel(new BorderLayout());
+            head.setOpaque(false);
+            JPanel hleft = new JPanel();
+            hleft.setOpaque(false);
+            hleft.setLayout(new javax.swing.BoxLayout(hleft, javax.swing.BoxLayout.Y_AXIS));
+            hleft.add(lbl("文件", 24f, Theme.TEXT, true));
+            hleft.add(gap(4));
+            hleft.add(lbl("浏览被控端目录并下载到本机 · 目录不能直接下载", 12f, Theme.TEXT_DIM, false));
+            head.add(hleft, BorderLayout.WEST);
+            add(head, BorderLayout.NORTH);
+
+            JPanel body = new JPanel(new BorderLayout(12, 0));
+            body.setOpaque(false);
+
+            Card browse = new Card();
+            browse.setLayout(new BorderLayout());
+            JPanel bh = row();
+            PillButton up = new PillButton("‹ 返回上级", PillButton.Kind.GHOST);
+            up.setPreferredSize(new Dimension(104, 30));
+            up.onClick(() -> session.listFiles(parentOf(currentPath)));
+            bh.add(up);
+            bh.add(hgap(10));
+            pathLabel.setFont(Theme.font(12.5f));
+            pathLabel.setForeground(Theme.ACCENT);
+            bh.add(pathLabel);
+            browse.add(bh, BorderLayout.NORTH);
+            list.setOpaque(false);
+            list.setLayout(new javax.swing.BoxLayout(list, javax.swing.BoxLayout.Y_AXIS));
+            JScrollPane sp = new JScrollPane(list);
+            sp.setOpaque(false);
+            sp.getViewport().setOpaque(false);
+            sp.setBorder(new EmptyBorder(8, 0, 0, 0));
+            sp.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+            browse.add(sp, BorderLayout.CENTER);
+            body.add(browse, BorderLayout.CENTER);
+
+            JPanel side = new JPanel();
+            side.setOpaque(false);
+            side.setLayout(new javax.swing.BoxLayout(side, javax.swing.BoxLayout.Y_AXIS));
+            side.setPreferredSize(new Dimension(320, 0));
+
+            Card push = new Card();
+            push.setLayout(new javax.swing.BoxLayout(push, javax.swing.BoxLayout.Y_AXIS));
+            push.add(lbl("发送到被控端", 13f, Theme.TEXT, true));
+            push.add(gap(8));
+            JPanel drop = new JPanel();
+            drop.setOpaque(false);
+            drop.setPreferredSize(new Dimension(280, 104));
+            drop.setLayout(new BorderLayout());
+            JLabel dl = new JLabel("拖放文件到此处，发送到被控端", JLabel.CENTER);
+            dl.setFont(Theme.font(12f));
+            dl.setForeground(Theme.TEXT_DIM);
+            drop.add(dl, BorderLayout.CENTER);
+            drop.setTransferHandler(new javax.swing.TransferHandler() {
+                @Override
+                public boolean canImport(TransferSupport support) {
+                    return support.isDataFlavorSupported(DataFlavor.javaFileListFlavor);
+                }
+
+                @Override
+                public boolean importData(TransferSupport support) {
+                    try {
+                        @SuppressWarnings("unchecked")
+                        List<File> files = (List<File>) support.getTransferable()
+                                .getTransferData(DataFlavor.javaFileListFlavor);
+                        for (File f : files) session.pushFile(f);
+                        return true;
+                    } catch (Throwable ignored) {
+                        return false;
+                    }
+                }
+            });
+            // 虚线框绘制
+            drop.putClientProperty("dash", Boolean.TRUE);
+            push.add(new DashWrap(drop));
+            push.add(gap(10));
+            PillButton sendFile = new PillButton("选择文件发送", PillButton.Kind.SECONDARY);
+            sendFile.onClick(() -> {
+                JFileChooser fc = new JFileChooser();
+                if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION && fc.getSelectedFile() != null) {
+                    session.pushFile(fc.getSelectedFile());
+                }
+            });
+            push.add(sendFile);
+            push.add(gap(8));
+            pullStatus.setFont(Theme.font(11.5f));
+            pullStatus.setForeground(Theme.TEXT_FAINT);
+            pullStatus.setText("未连接");
+            push.add(pullStatus);
+            side.add(push);
+
+            Card clip = new Card();
+            clip.setLayout(new javax.swing.BoxLayout(clip, javax.swing.BoxLayout.Y_AXIS));
+            clip.add(lbl("剪贴板", 13f, Theme.TEXT, true));
+            clip.add(gap(8));
+            clip.add(lbl("要写入被控端的文字", 11.5f, Theme.TEXT_DIM, false));
+            clip.add(gap(6));
+            clip.add(clipField);
+            clip.add(gap(8));
+            JPanel cbtn = row();
+            PillButton writePaste = new PillButton("写入并粘贴", PillButton.Kind.SECONDARY);
+            writePaste.setPreferredSize(new Dimension(110, 30));
+            writePaste.onClick(() -> {
+                String t = clipField.getText();
+                session.clipSet(t);
+                session.text(t);
+                log("已写入并请求粘贴 (" + t.length() + " 字)");
+            });
+            PillButton writeOnly = new PillButton("仅写剪贴板", PillButton.Kind.GHOST);
+            writeOnly.setPreferredSize(new Dimension(100, 30));
+            writeOnly.onClick(() -> {
+                session.clipSet(clipField.getText());
+                log("已写入被控端剪贴板");
+            });
+            cbtn.add(writePaste);
+            cbtn.add(hgap(8));
+            cbtn.add(writeOnly);
+            clip.add(cbtn);
+            clip.add(gap(8));
+            PillButton readClip = new PillButton("读取被控端剪贴板", PillButton.Kind.GHOST);
+            readClip.setPreferredSize(new Dimension(150, 30));
+            readClip.onClick(() -> {
+                session.clipGet();
+                log("已请求读取被控端剪贴板");
+            });
+            clip.add(readClip);
+            side.add(clip);
+
+            Card logCard = new Card();
+            logCard.setLayout(new BorderLayout());
+            logCard.add(lbl("运行日志", 12.5f, Theme.TEXT, true), BorderLayout.NORTH);
+            logArea.setEditable(false);
+            logArea.setOpaque(false);
+            logArea.setFont(Theme.font(10.5f));
+            logArea.setForeground(Theme.TEXT_DIM);
+            logArea.setLineWrap(true);
+            JScrollPane lsp = new JScrollPane(logArea);
+            lsp.setOpaque(false);
+            lsp.getViewport().setOpaque(false);
+            lsp.setBorder(new EmptyBorder(6, 0, 0, 0));
+            logCard.add(lsp, BorderLayout.CENTER);
+            side.add(logCard);
+
+            body.add(side, BorderLayout.EAST);
+            add(body, BorderLayout.CENTER);
+        }
+
+        void refresh() {
+            session.listFiles(currentPath);
+        }
+
+        void onFileList(final String path, final List<String[]> rows) {
+            SwingUtilities.invokeLater(() -> {
+                currentPath = path == null ? "" : path;
+                pathLabel.setText(currentPath.isEmpty() ? "/" : currentPath);
+                list.removeAll();
+                if (rows.isEmpty()) {
+                    list.add(lbl("（目录为空或没有权限）", 12f, Theme.TEXT_FAINT, false));
+                }
+                for (final String[] rowData : rows) {
+                    final String name = rowData[0];
+                    final long size = Long.parseLong(rowData[1]);
+                    final boolean dir = "1".equals(rowData[2]);
+                    JPanel row = new JPanel(new BorderLayout());
+                    row.setOpaque(false);
+                    row.setBorder(new EmptyBorder(6, 0, 6, 0));
+                    JPanel col = new JPanel();
+                    col.setOpaque(false);
+                    col.setLayout(new javax.swing.BoxLayout(col, javax.swing.BoxLayout.Y_AXIS));
+                    col.add(lbl((dir ? "📁 " : "📄 ") + name, 12.5f, Theme.TEXT, !dir));
+                    col.add(lbl(dir ? "目录" : human(size), 11f, Theme.TEXT_FAINT, false));
+                    row.add(col, BorderLayout.CENTER);
+                    if (dir) {
+                        PillButton open = new PillButton("打开", PillButton.Kind.GHOST);
+                        open.setPreferredSize(new Dimension(64, 28));
+                        open.onClick(() -> session.listFiles(join(currentPath, name)));
+                        row.add(open, BorderLayout.EAST);
+                    } else {
+                        PillButton dl = new PillButton("下载", PillButton.Kind.SECONDARY);
+                        dl.setPreferredSize(new Dimension(64, 28));
+                        dl.onClick(() -> {
+                            session.pullFile(join(currentPath, name));
+                            log("开始下载 " + name);
+                        });
+                        row.add(dl, BorderLayout.EAST);
+                    }
+                    list.add(row);
+                }
+                list.revalidate();
+                list.repaint();
+            });
+        }
+
+        void onPullBegin(final String name, final long size) {
+            SwingUtilities.invokeLater(() -> pullStatus.setText("正在接收 " + name + " …"));
+        }
+
+        void onPullEnd() {
+            SwingUtilities.invokeLater(() -> pullStatus.setText("已保存到 ~/Downloads/VANTA"));
+            log("下载完成，已保存到 ~/Downloads/VANTA");
+        }
+
+        void onPullError(final String msg) {
+            SwingUtilities.invokeLater(() -> pullStatus.setText("下载失败：" + msg));
+        }
+
+        void onClipRead(String text) {
+            SwingUtilities.invokeLater(() -> {
+                clipField.setText(text);
+                log("已读取被控端剪贴板（" + text.length() + " 字）");
+            });
+        }
+
+        void onClosed() {
+            SwingUtilities.invokeLater(() -> {
+                list.removeAll();
+                pathLabel.setText("/");
+                pullStatus.setText("未连接");
+            });
+        }
+
+        void log(String msg) {
+            SwingUtilities.invokeLater(() -> logArea.append("[" + now() + "] " + msg + "\n"));
+        }
+
+        private static String join(String base, String name) {
+            if (base == null || base.isEmpty()) return name;
+            return base.endsWith("/") ? base + name : base + "/" + name;
+        }
+
+        private static String parentOf(String path) {
+            if (path == null || path.isEmpty()) return "";
+            int i = path.lastIndexOf('/');
+            return i <= 0 ? "" : path.substring(0, i);
+        }
+
+        private static String human(long size) {
+            if (size < 1024) return size + " B";
+            if (size < 1024 * 1024) return (size / 1024) + " KB";
+            if (size < 1024L * 1024 * 1024) return (size / 1024 / 1024) + " MB";
+            return (size / 1024 / 1024 / 1024) + " GB";
+        }
+    }
+
+    /** 给拖放区画虚线边框的小包装。 */
+    static final class DashWrap extends JPanel {
+        private final JPanel inner;
+
+        DashWrap(JPanel inner) {
+            this.inner = inner;
+            setOpaque(false);
+            setLayout(new BorderLayout());
+            add(inner, BorderLayout.CENTER);
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
-            Theme.applyAntialias(g2);
-            int w = getWidth();
-            int h = getHeight();
-            RoundRectangle2D clip = new RoundRectangle2D.Float(0, 0, w, h, Theme.CARD_RADIUS, Theme.CARD_RADIUS);
-            g2.setClip(clip);
-            BufferedImage bg = Theme.cover(Theme.image("bg14.jpg"), w, h);
-            if (bg != null) {
-                g2.drawImage(bg, 0, 0, null);
-            } else {
-                g2.setColor(new Color(0x14181F));
-                g2.fillRect(0, 0, w, h);
-            }
-            g2.setColor(new Color(0, 0, 0, 140));
-            g2.fillRect(0, 0, w, h);
-            g2.setClip(null);
-
-            g2.setFont(Theme.fontMedium(12f));
-            g2.setColor(Theme.ACCENT);
-            g2.drawString("本机已就绪 · " + state, 20, 30);
-
-            g2.setFont(Theme.fontMedium(34f));
-            g2.setColor(Theme.ACCENT);
-            g2.drawString(pin, 20, 82);
-
-            g2.setFont(Theme.font(11.5f));
-            g2.setColor(new Color(0xB3F3EFE6, true));
-            g2.drawString("把 IP、端口与这串 PIN 给手机控制端", 20, 100);
-
-            Theme.strokeRound(g2, new Color(0x40F3EFE6, true), 0, 0, w, h, Theme.CARD_RADIUS);
+            Theme.aa(g2);
+            Theme.fill(g2, new Color(0x14181F), 0, 0, getWidth(), getHeight(), 12);
+            g2.setColor(Theme.STROKE);
+            g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
+                    0, new float[]{6, 4}, 0));
+            g2.drawRoundRect(1, 1, getWidth() - 2, getHeight() - 2, 12, 12);
             g2.dispose();
+            super.paintComponent(g);
         }
     }
-    /** 包一层 ServerSocket，避免 HostView 里到处 import。 */
-    static final class ServerSocketLike {
-        private final java.net.ServerSocket ss;
 
-        ServerSocketLike(int port) throws java.io.IOException {
-            ss = new java.net.ServerSocket(port);
+    /* ============================================================ */
+    /*                        设置页                                 */
+    /* ============================================================ */
+
+    static final class SettingsView extends JPanel {
+        private final RoundField portField = new RoundField("9200", 6);
+        private final JLabel hostState = new JLabel("未启动");
+        private final JLabel pinLabel = new JLabel("------");
+        private final PillButton startBtn = new PillButton("开始监听", PillButton.Kind.PRIMARY);
+        private final JTextArea logArea = new JTextArea();
+
+        SettingsView(final Session session) {
+            setLayout(new BorderLayout(0, 12));
+            setBackground(Theme.BG);
+            setBorder(new EmptyBorder(22, 24, 16, 24));
+
+            JPanel head = new JPanel();
+            head.setOpaque(false);
+            head.setLayout(new javax.swing.BoxLayout(head, javax.swing.BoxLayout.Y_AXIS));
+            head.add(lbl("设置", 24f, Theme.TEXT, true));
+            head.add(gap(4));
+            head.add(lbl("被手机控制 · 本机作为被控端", 12f, Theme.TEXT_DIM, false));
+            add(head, BorderLayout.NORTH);
+
+            JPanel body = new JPanel(new BorderLayout(12, 0));
+            body.setOpaque(false);
+
+            Card host = new Card();
+            host.setLayout(new javax.swing.BoxLayout(host, javax.swing.BoxLayout.Y_AXIS));
+            host.add(lbl("本机作为被控端", 13f, Theme.TEXT, true));
+            host.add(gap(6));
+            host.add(lbl("手机控制端连过来即可看到这台电脑的画面并操作鼠标键盘", 11.5f, Theme.TEXT_DIM, false));
+            host.add(gap(12));
+            JPanel prow = row();
+            prow.add(lbl("监听端口", 12f, Theme.TEXT_DIM, false));
+            prow.add(hgap(8));
+            prow.add(portField);
+            host.add(prow);
+            host.add(gap(10));
+            JPanel pinRow = row();
+            pinRow.add(lbl("PIN", 12f, Theme.TEXT_DIM, false));
+            pinRow.add(hgap(10));
+            pinLabel.setFont(Theme.fontMedium(26f));
+            pinLabel.setForeground(Theme.ACCENT);
+            pinRow.add(pinLabel);
+            host.add(pinRow);
+            host.add(gap(12));
+            host.add(startBtn);
+            host.add(gap(8));
+            hostState.setFont(Theme.font(12f));
+            hostState.setForeground(Theme.WARN);
+            host.add(hostState);
+            host.add(gap(10));
+            host.add(lbl("提示：手机控制端在「连接」页填本机 IP、端口与上面的 PIN。", 11f, Theme.TEXT_FAINT, false));
+            body.add(host, BorderLayout.CENTER);
+
+            Card logCard = new Card();
+            logCard.setLayout(new BorderLayout());
+            logCard.add(lbl("运行日志", 12.5f, Theme.TEXT, true), BorderLayout.NORTH);
+            logArea.setEditable(false);
+            logArea.setOpaque(false);
+            logArea.setFont(Theme.font(11f));
+            logArea.setForeground(Theme.TEXT_DIM);
+            logArea.setLineWrap(true);
+            JScrollPane ls = new JScrollPane(logArea);
+            ls.setOpaque(false);
+            ls.getViewport().setOpaque(false);
+            ls.setBorder(new EmptyBorder(6, 0, 0, 0));
+            logCard.add(ls, BorderLayout.CENTER);
+            logCard.setPreferredSize(new Dimension(360, 0));
+            body.add(logCard, BorderLayout.EAST);
+
+            add(body, BorderLayout.CENTER);
+
+            startBtn.onClick(() -> {
+                if (session.hostRunning()) {
+                    session.stopHost();
+                    startBtn.setText("开始监听");
+                    hostState.setText("已停止");
+                    hostState.setForeground(Theme.WARN);
+                    pinLabel.setText("------");
+                } else {
+                    int port;
+                    try {
+                        port = Integer.parseInt(portField.getText().trim());
+                    } catch (Exception e) {
+                        hostState.setText("端口不是数字");
+                        hostState.setForeground(Theme.DANGER);
+                        return;
+                    }
+                    session.startHost(port);
+                    startBtn.setText("停止监听");
+                    hostState.setText("监听中 · 端口 " + port);
+                    hostState.setForeground(Theme.OK);
+                    pinLabel.setText(session.hostPin());
+                }
+            });
+
+            session.setHostState(msg -> SwingUtilities.invokeLater(() -> {
+                hostState.setText(msg);
+                hostState.setForeground(msg.startsWith("正在被控制") ? Theme.ACCENT : Theme.OK);
+                if (session.hostPin() != null && !session.hostPin().isEmpty()) {
+                    pinLabel.setText(session.hostPin());
+                }
+            }));
         }
 
-        java.net.Socket accept() throws java.io.IOException {
-            return ss.accept();
-        }
-
-        void close() {
-            try {
-                ss.close();
-            } catch (Throwable ignored) {
-            }
+        void log(String msg) {
+            SwingUtilities.invokeLater(() -> logArea.append("[" + now() + "] " + msg + "\n"));
         }
     }
 
@@ -1552,5 +2303,43 @@ public final class VantaPc extends JFrame {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    static JLabel lbl(String text, float size, Color color, boolean medium) {
+        JLabel l = new JLabel(text);
+        l.setFont(medium ? Theme.fontMedium(size) : Theme.font(size));
+        l.setForeground(color);
+        return l;
+    }
+
+    static JPanel row() {
+        JPanel p = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        p.setOpaque(false);
+        return p;
+    }
+
+    static JComponent gap(int h) {
+        JPanel p = new JPanel();
+        p.setOpaque(false);
+        p.setPreferredSize(new Dimension(1, h));
+        return p;
+    }
+
+    static JComponent hgap(int w) {
+        JPanel p = new JPanel();
+        p.setOpaque(false);
+        p.setPreferredSize(new Dimension(w, 1));
+        return p;
+    }
+
+    static JPanel field(String label, JComponent input, int width) {
+        JPanel p = new JPanel();
+        p.setOpaque(false);
+        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
+        p.add(lbl(label, 11.5f, Theme.TEXT_DIM, false));
+        p.add(gap(5));
+        input.setPreferredSize(new Dimension(width, 36));
+        p.add(input);
+        return p;
     }
 }

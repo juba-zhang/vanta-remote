@@ -51,7 +51,7 @@ $ResZip = Join-Path $Out 'res.zip'
 $Unsigned = Join-Path $Out 'app-unsigned.apk'
 $Aligned = Join-Path $Out 'app-aligned.apk'
 $Keystore = Join-Path $Root 'tools\debug.keystore'
-$FinalApk = Join-Path $Out 'vanta-v1.5.apk'
+$FinalApk = Join-Path $Out 'vanta-v1.6.apk'
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 
@@ -75,8 +75,8 @@ Step '2/7 aapt2 链接生成 APK 壳 + R.java'
     --java $Gen `
     --min-sdk-version 24 `
     --target-sdk-version 34 `
-    --version-code 6 `
-    --version-name 1.5 `
+    --version-code 7 `
+    --version-name 1.6 `
     --auto-add-overlay `
     -A (Join-Path $Root 'assets') `
     $ResZip
