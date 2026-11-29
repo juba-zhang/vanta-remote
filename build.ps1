@@ -232,7 +232,7 @@ if ($Pc) {
 
     $pcJar = Join-Path $Out 'vanta-pc.jar'
     if (Test-Path $pcJar) { Remove-Item $pcJar -Force }
-    & jar cfe $pcJar com.vanta.pc.VantaPc -C "$pcOut\classes" . 2>&1 | ForEach-Object { Write-Host $_ }
+    & jar cfe $pcJar com.vanta.pc.VantaPc -C "$pcOut\classes" . -C (Join-Path $Root 'pc\resources') . 2>&1 | ForEach-Object { Write-Host $_ }
     if ($LASTEXITCODE -ne 0) { throw "PC jar 打包失败: $pcJar" }
     Write-Host "PC 客户端: $pcJar" -ForegroundColor Green
     Write-Host '运行: java -jar "' -NoNewline -ForegroundColor Gray; Write-Host $pcJar -NoNewline; Write-Host '"'
