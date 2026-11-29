@@ -3,6 +3,7 @@
     [switch]$Probe,
     [switch]$Relay,
     [switch]$Pc,
+    [switch]$Installer,
     [string]$SdkRoot = '',
     [string]$JdkHome = ''
 )
@@ -236,4 +237,10 @@ if ($Pc) {
     if ($LASTEXITCODE -ne 0) { throw "PC jar 打包失败: $pcJar" }
     Write-Host "PC 客户端: $pcJar" -ForegroundColor Green
     Write-Host '运行: java -jar "' -NoNewline -ForegroundColor Gray; Write-Host $pcJar -NoNewline; Write-Host '"'
+}
+# ---------------------------------------------------------------- 可选：Windows 单文件安装器
+if ($Installer) {
+    Step '附加：打包 Windows 安装器 (.exe)'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'tools\pc-installer\build-installer.ps1') -Root $Root -Out $Out
+    if ($LASTEXITCODE -ne 0) { throw '安装器打包失败' }
 }
