@@ -24,7 +24,7 @@
 
 ## 快速开始
 
-1. 下载 [`dist/vanta-v1.4.apk`](dist/vanta-v1.4.apk)，两台手机都安装（Android 7.0+）。
+1. 下载 APK：[**Releases → vanta-v1.4.apk**](https://github.com/juba-zhang/vanta-remote/releases/latest)（或仓库内 `dist/vanta-v1.4.apk`），两台手机都安装（Android 7.0+）。
 2. **被控端**：打开 App → 切到「被控端」→ 允许 root 授权（KernelSU / Magisk）→ 点「启动被控」，记下屏幕上的 6 位 PIN。
 3. **控制端**：切到「主控端」→ 填被控端局域网 IP + PIN → 点「连接」。
 
@@ -32,7 +32,7 @@
 
 ## 部署中继（可选）
 
-单文件 Java 服务，只需 JDK 8+：
+单文件 Java 服务，只需 JDK 8+（Release 里也附了 `vanta-relay.jar`）：
 
 ```bash
 java -jar dist/vanta-relay.jar --port 9000 --tls-auto   # 首次自动生成自签证书
