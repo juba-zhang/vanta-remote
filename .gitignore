@@ -30,3 +30,6 @@ grok-workspace.zip
 *.iml
 .DS_Store
 Thumbs.db
+account.tsv
+account.key
+*.tmp
