@@ -109,6 +109,7 @@ public final class Injector {
     public boolean start(Context ctx) {
         ServerSocket ss = null;
         try {
+            killStaleAgents();
             String apk = ctx.getPackageCodePath();
             ss = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
             ss.setSoTimeout(25000);
@@ -461,5 +462,26 @@ public final class Injector {
         } catch (Throwable ignored) {
         }
         bg.shutdownNow();
+        killStaleAgents();
+    }
+
+    /**
+     * 清理上一次会话残留的根代理进程。
+     *
+     * <p>不清理的话，旧的 app_process 会继续持有虚拟屏镜像：新会话虽然连上了，
+     * 但采集到的是旧镜像，控制端画面就"卡住不动"。这也是长时间反复连接后
+     * 出现一堆 app_process 的原因。
+     */
+    private void killStaleAgents() {
+        String cmd = "ps -A -o PID,ARGS 2>/dev/null"
+                + " | grep 'vanta[.]remote[.]root[.]RootAgent' | grep -v grep"
+                + " | awk '{print $1}' | xargs -r kill -9";
+        try {
+            Process p = RootShell.get().exec(cmd);
+            drainErr(p);
+            p.waitFor();
+            Thread.sleep(400);
+        } catch (Throwable ignored) {
+        }
     }
 }

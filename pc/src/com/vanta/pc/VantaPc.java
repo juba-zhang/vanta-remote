@@ -69,7 +69,7 @@ import java.util.concurrent.Executors;
  */
 public final class VantaPc extends JFrame {
 
-    static final String VERSION = "2.1";
+    static final String VERSION = "2.2";
 
     private final UuUi.UuShell shell;
 
@@ -525,6 +525,7 @@ public final class VantaPc extends JFrame {
                     }
                     log(useFfmpeg ? "画面模式：H.264/H.265 → ffmpeg 解码" : "画面模式：JPEG 直传");
                     l.send(Proto.T_VIDEO_FMT, new Link.W().i(useFfmpeg ? 0 : 2).toByteArray());
+                    startKeepAlive(l);
                     readLoop(l);
                 } catch (Throwable t) {
                     log("连接失败: " + t.getMessage());
@@ -586,6 +587,35 @@ public final class VantaPc extends JFrame {
             } catch (Throwable t) {
                 return "auto";
             }
+        }
+
+        /**
+         * 心跳保活：被控端要求控制端 30 秒内必须有消息，否则判定"控制端无响应"并停止采集，
+         * 控制端画面就卡在最后一帧。空闲时每 8 秒发一次 PING（被控端回 PONG）。
+         */
+        private void startKeepAlive(final Link l) {
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    while (connected && link == l) {
+                        try {
+                            Thread.sleep(8000);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                        if (!connected || link != l) {
+                            return;
+                        }
+                        try {
+                            l.send(Proto.T_PING, new byte[0]);
+                        } catch (Throwable e) {
+                            return;
+                        }
+                    }
+                }
+            }, "vanta-keepalive");
+            t.setDaemon(true);
+            t.start();
         }
 
         private void readLoop(Link l) {

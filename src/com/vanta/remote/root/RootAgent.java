@@ -62,6 +62,20 @@ public final class RootAgent {
                         android.os.Looper.getMainLooper().quit();
                     } catch (Throwable ignored) {
                     }
+                    // 兜底：即使 stopMedia() 卡在 MediaCodec 释放里，也必须让进程真的退出，
+                    // 否则残留的根代理会一直占着虚拟屏，下一次会话画面就卡住不动。
+                    Thread kill = new Thread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                Thread.sleep(1500);
+                            } catch (Throwable ignored) {
+                            }
+                            Runtime.getRuntime().halt(0);
+                        }
+                    }, "vanta-agent-exit");
+                    kill.setDaemon(true);
+                    kill.start();
                 }
             }
         }, "vanta-agent");

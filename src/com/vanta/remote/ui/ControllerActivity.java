@@ -1103,7 +1103,35 @@ public final class ControllerActivity extends Activity {
             }
         });
         applyQuality();
+        startKeepAlive(l);
         readLoop(l);
+    }
+
+    /**
+     * 心跳保活：被控端要求控制端 30 秒内必须有消息，否则判定"无响应"并停止采集，
+     * 控制端画面就卡在最后一帧。空闲时每 8 秒发一次 PING。
+     */
+    private void startKeepAlive(final Link l) {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (connected && link == l) {
+                    try {
+                        Thread.sleep(8000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (!connected || link != l) return;
+                    try {
+                        l.send(Proto.T_PING, new byte[0]);
+                    } catch (Throwable e) {
+                        return;
+                    }
+                }
+            }
+        }, "vanta-keepalive");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void hideConnectPanel() {
