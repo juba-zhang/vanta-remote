@@ -89,6 +89,7 @@ npx tauri build      # 产物在 src-tauri/target/release/
 Tauri 版需要 Windows 10+（Rust 1.78 起不再支持 Win7，WebView2 也已停止支持 Win7）。
 跑 Win7 请用纯 Java 桌面端：解压 `VANTA-PC-2.5-win7-full.zip`（自带 Java 8 运行时和 ffmpeg）
 或 `-lite.zip`（不带 ffmpeg，回退 JPEG），双击 `VANTA PC.bat` 启动，不用装 Java。
+2.5 起该版本也接了账号体系（登录 / 账号设备列表 / lookup 校验 / 连接）。
 
 构建方法与已验证项见 `docs/win7.md`。
 

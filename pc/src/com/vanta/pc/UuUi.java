@@ -51,9 +51,12 @@ import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.text.SimpleDateFormat;
+import com.vanta.remote.net.MiniJson;
+
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * UU 远程风格的界面层：浅色底 + 蓝色主色，自绘标题栏、左侧导航、卡片与开关。
@@ -1305,6 +1308,22 @@ final class UuUi {
             assistPage.autoConnect(host, port, pin, relayDevice);
         }
 
+        String assistRelayHost() {
+            return assistPage.hostText();
+        }
+
+        int assistRelayPort() {
+            try {
+                return Integer.parseInt(assistPage.portText());
+            } catch (Exception e) {
+                return 9000;
+            }
+        }
+
+        boolean assistRelayTls() {
+            return assistPage.tlsChecked();
+        }
+
         void shutdown() {
             session.disconnect("退出");
             session.shutdownHost();
@@ -1357,27 +1376,287 @@ final class UuUi {
 
     /* ============================ 全部设备 ============================ */
 
+    /* ============================ 全部设备 ============================ */
+
+    /** 密码输入框：跟 UField 同样式，但字符打码 */
+    static final class UPassField extends javax.swing.JPasswordField {
+        UPassField(String placeholder, int width) {
+            setToolTipText(placeholder);
+            setFont(T.f(13f));
+            setForeground(T.TEXT);
+            setCaretColor(T.ACCENT);
+            setBackground(Color.WHITE);
+            setBorder(javax.swing.BorderFactory.createCompoundBorder(
+                    javax.swing.BorderFactory.createLineBorder(T.STROKE, 1, true),
+                    new EmptyBorder(8, 12, 8, 12)));
+            setPreferredSize(new Dimension(width, 34));
+            setAlignmentX(Component.LEFT_ALIGNMENT);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return getPreferredSize();
+        }
+    }
+
     static final class DevicesPage extends Page {
         private final VantaPc.Session session;
+        private final JPanel acctHolder = new VBox();
+        private final JPanel acctList = new VBox();
+        private final JLabel acctStatus = lbl("", 12f, T.TEXT_SUB, false);
+        private final UField userField = new UField("用户名", 150);
+        private final UPassField passField = new UPassField("密码", 150);
         private final JPanel list = new VBox();
         private final JLabel empty = lbl("暂无设备记录 · 用「开始协助」连一次就会出现在这里", 12.5f,
                 T.TEXT_SUB, false);
+        private String lastDeviceKey = "";
 
         DevicesPage(final VantaPc.Session session) {
             this.session = session;
-            add(head("我的设备", new UButton("清空记录", UButton.Kind.GHOST).onClick(() -> {
-                session.clearRecent();
+            AccountStore.load();
+            add(head("我的设备", new UButton("刷新", UButton.Kind.GHOST).onClick(() -> {
                 refresh();
+                refreshAccount();
             })), BorderLayout.NORTH);
 
+            JPanel body = new VBox();
+            body.setOpaque(false);
+
+            UCard acct = new UCard();
+            acct.setLayout(new javax.swing.BoxLayout(acct, javax.swing.BoxLayout.Y_AXIS));
+            acct.add(lbl("账号", 13.5f, T.TEXT, true));
+            acct.add(gap(8));
+            acct.add(acctHolder);
+            acct.add(gap(6));
+            acct.add(acctStatus);
+            body.add(acct);
+            body.add(gap(14));
+
+            body.add(lbl("账号设备", 12f, T.TEXT_SUB, false));
+            body.add(gap(6));
+            acctList.setOpaque(false);
+            body.add(acctList);
+            body.add(gap(14));
+
+            body.add(lbl("最近连接", 12f, T.TEXT_SUB, false));
+            body.add(gap(6));
+            body.add(empty);
             list.setOpaque(false);
-            JPanel wrap = new JPanel(new BorderLayout());
-            wrap.setOpaque(false);
-            wrap.add(empty, BorderLayout.NORTH);
-            wrap.add(list, BorderLayout.CENTER);
-            add(scroll(wrap), BorderLayout.CENTER);
+            body.add(list);
+
+            add(scroll(body), BorderLayout.CENTER);
             refresh();
+            refreshAccount();
         }
+
+        /* ---------------- 账号区 ---------------- */
+
+        void refreshAccount() {
+            SwingUtilities.invokeLater(() -> {
+                acctHolder.removeAll();
+                if (AccountStore.loggedIn()) {
+                    JPanel info = row();
+                    info.add(lbl(AccountStore.username, 14f, T.TEXT, true));
+                    info.add(hgap(10));
+                    info.add(lbl("uid " + AccountStore.uid + " · 剩余 " + AccountStore.remainDays() + " 天",
+                            11.5f, T.TEXT_SUB, false));
+                    info.add(hgap(14));
+                    info.add(new UButton("刷新设备", UButton.Kind.TEXT).onClick(this::loadDevices));
+                    info.add(hgap(6));
+                    info.add(new UButton("退出登录", UButton.Kind.TEXT).onClick(() -> {
+                        AccountStore.clearLogin();
+                        acctList.removeAll();
+                        acctList.revalidate();
+                        acctList.repaint();
+                        setAcctStatus("已退出登录", T.TEXT_SUB);
+                        refreshAccount();
+                    }));
+                    acctHolder.add(info);
+                    loadDevices();
+                } else {
+                    JPanel form = row();
+                    form.add(userField);
+                    form.add(hgap(10));
+                    form.add(passField);
+                    form.add(hgap(10));
+                    form.add(new UButton("登录", UButton.Kind.PRIMARY).onClick(() -> doLogin(false)));
+                    form.add(hgap(8));
+                    form.add(new UButton("注册", UButton.Kind.SOFT).onClick(() -> doLogin(true)));
+                    acctHolder.add(form);
+                }
+                acctHolder.revalidate();
+                acctHolder.repaint();
+            });
+        }
+
+        private void setAcctStatus(String text, Color color) {
+            acctStatus.setText(text);
+            acctStatus.setForeground(color);
+        }
+
+        private void doLogin(final boolean register) {
+            final String user = userField.getText().trim();
+            final String pass = new String(passField.getPassword());
+            if (user.isEmpty()) {
+                setAcctStatus("请填用户名", T.DANGER);
+                return;
+            }
+            if (pass.length() < 6) {
+                setAcctStatus("密码至少 6 位", T.DANGER);
+                return;
+            }
+            setAcctStatus(register ? "注册中…" : "登录中…", T.TEXT_SUB);
+            new Thread(() -> {
+                try {
+                    Map<String, Object> m = register
+                            ? AccountApi.register(user, pass)
+                            : AccountApi.login(user, pass);
+                    String token = MiniJson.str(m, "token");
+                    long uid = MiniJson.lng(m, "uid", 0);
+                    if (token == null || token.isEmpty()) {
+                        throw new AccountApi.ApiException("服务没有返回 token");
+                    }
+                    AccountStore.setLogin(token, uid, user);
+                    SwingUtilities.invokeLater(() -> {
+                        passField.setText("");
+                        setAcctStatus((register ? "注册并登录成功：" : "登录成功：") + user, T.OK);
+                        refreshAccount();
+                    });
+                } catch (final Exception e) {
+                    SwingUtilities.invokeLater(() -> setAcctStatus(msg(e), T.DANGER));
+                }
+            }, "acct-login").start();
+        }
+
+        private void loadDevices() {
+            if (!AccountStore.loggedIn()) {
+                return;
+            }
+            final String token = AccountStore.token;
+            new Thread(() -> {
+                try {
+                    final List<AccountApi.Device> devices = AccountApi.devices(token);
+                    SwingUtilities.invokeLater(() -> renderDevices(devices));
+                } catch (final Exception e) {
+                    SwingUtilities.invokeLater(() -> setAcctStatus("拉取设备失败：" + msg(e), T.DANGER));
+                }
+            }, "acct-devices").start();
+        }
+
+        private void renderDevices(List<AccountApi.Device> devices) {
+            acctList.removeAll();
+            if (devices.isEmpty()) {
+                acctList.add(lbl("这个账号还没有设备 · 在被控电脑上打开 VANTA 点「设为被控」", 12f,
+                        T.TEXT_MUTE, false));
+            }
+            for (final AccountApi.Device d : devices) {
+                acctList.add(acctRow(d));
+            }
+            acctList.revalidate();
+            acctList.repaint();
+        }
+
+        private JPanel acctRow(final AccountApi.Device d) {
+            JPanel r = new ListRow();
+            r.setLayout(new BorderLayout());
+            r.setBorder(new EmptyBorder(0, 4, 0, 4));
+            r.setPreferredSize(new Dimension(100, 60));
+
+            JPanel left = row();
+            String name = d.name.isEmpty() ? d.deviceId : d.name;
+            left.add(new UAvatar(name, d.online ? T.ACCENT : T.TEXT_MUTE));
+            left.add(hgap(14));
+            JPanel col = new VBox();
+            col.add(lbl(name, 13.5f, T.TEXT, true));
+            col.add(gap(2));
+            String sub = (d.online ? "在线" : "离线") + " · " + d.deviceId
+                    + (d.verifyCode.isEmpty() ? "" : " · 验证码 " + d.verifyCode);
+            col.add(lbl(sub, 11.5f, T.TEXT_SUB, false));
+            left.add(col);
+            r.add(left, BorderLayout.WEST);
+
+            JPanel right = row();
+            right.add(new UButton("连接", UButton.Kind.TEXT).onClick(() -> connectDevice(d)));
+            right.add(hgap(6));
+            right.add(new UButton("验证码", UButton.Kind.TEXT).onClick(
+                    () -> setAcctStatus("验证码：" + d.verifyCode, T.TEXT_SUB)));
+            r.add(bar(right), BorderLayout.EAST);
+            return r;
+        }
+
+        /* ---------------- 连接：lookup 校验后走原来的连接流程 ---------------- */
+
+        private void connectDevice(final AccountApi.Device d) {
+            if (!AccountStore.loggedIn()) {
+                setAcctStatus("请先登录", T.DANGER);
+                return;
+            }
+            setAcctStatus("校验 " + (d.name.isEmpty() ? d.deviceId : d.name) + " …", T.TEXT_SUB);
+            final String token = AccountStore.token;
+            new Thread(() -> {
+                String code = "";
+                try {
+                    AccountApi.lookup(token, d.deviceId, "");
+                } catch (Exception e) {
+                    SwingUtilities.invokeLater(() -> {
+                        String v = javax.swing.JOptionPane.showInputDialog(this,
+                                "校验失败：" + msg(e) + "\n请输入对方 6 位验证码：",
+                                (d.verifyCode == null || d.verifyCode.isEmpty()) ? "验证码" : d.verifyCode);
+                        if (v == null) {
+                            setAcctStatus("已取消", T.TEXT_SUB);
+                            return;
+                        }
+                        String c = v.replaceAll("\\D", "");
+                        if (c.length() != 6) {
+                            setAcctStatus("验证码要 6 位数字", T.DANGER);
+                            return;
+                        }
+                        lookupThenConnect(d, c);
+                    });
+                    return;
+                }
+                SwingUtilities.invokeLater(() -> doConnect(d, ""));
+            }, "acct-lookup").start();
+        }
+
+        private void lookupThenConnect(final AccountApi.Device d, final String code) {
+            final String token = AccountStore.token;
+            new Thread(() -> {
+                try {
+                    AccountApi.lookup(token, d.deviceId, code);
+                    SwingUtilities.invokeLater(() -> doConnect(d, code));
+                } catch (final Exception e) {
+                    SwingUtilities.invokeLater(() -> setAcctStatus("校验失败：" + msg(e), T.DANGER));
+                }
+            }, "acct-lookup2").start();
+        }
+
+        private void doConnect(final AccountApi.Device d, String code) {
+            UuShell shell = (UuShell) SwingUtilities.getAncestorOfClass(UuShell.class, this);
+            if (shell == null) {
+                return;
+            }
+            String host = shell.assistRelayHost();
+            if (host.isEmpty()) {
+                host = AccountStore.relayHost;
+            }
+            if (host == null || host.isEmpty()) {
+                setAcctStatus("还没配中继服务器：去「开始协助」里填一下中继地址", T.WARN);
+                shell.show(1);
+                return;
+            }
+            int port = shell.assistRelayPort();
+            if (port <= 0 || port > 65535) {
+                port = 9000;
+            }
+            boolean tls = shell.assistRelayTls();
+            String pin = (code == null || code.isEmpty()) ? d.verifyCode : code;
+            AccountStore.rememberRelay(host, port, tls);
+            setAcctStatus("已校验，正在连接 " + (d.name.isEmpty() ? d.deviceId : d.name), T.OK);
+            shell.autoConnect(host, String.valueOf(port), pin == null ? "" : pin, d.deviceId);
+        }
+
+        /* ---------------- 最近连接 ---------------- */
 
         void refresh() {
             SwingUtilities.invokeLater(() -> {
@@ -1430,6 +1709,11 @@ final class UuUi {
             }));
             r.add(bar(right), BorderLayout.EAST);
             return r;
+        }
+
+        private static String msg(Exception e) {
+            String m = e.getMessage();
+            return (m == null || m.isEmpty()) ? e.getClass().getSimpleName() : m;
         }
     }
 
@@ -1678,6 +1962,21 @@ final class UuUi {
             log("连接 " + host + ":" + port + (relay ? "（中继）" : "（局域网）"));
             session.connect(host, port, pinField.getText().trim(), relay,
                     deviceField.getText().trim(), tls.isChecked());
+            if (relay) {
+                AccountStore.rememberRelay(host, port, tls.isChecked());
+            }
+        }
+
+        String hostText() {
+            return hostField.getText().trim();
+        }
+
+        String portText() {
+            return portField.getText().trim();
+        }
+
+        boolean tlsChecked() {
+            return tls.isChecked();
         }
 
         void autoConnect(String host, String port, String pin, String relayDevice) {
