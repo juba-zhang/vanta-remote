@@ -10,6 +10,10 @@ tools/sdk/
 *.p12
 tools/debug.keystore
 
+# ffmpeg 二进制（105 MB，按需下载：见 tools\pc-installer\README）
+tools/ffmpeg/
+out/ffmpeg.exe
+
 # 大体积外部资源 / 设计稿工作区
 grok-workspace.zip
 *.zip

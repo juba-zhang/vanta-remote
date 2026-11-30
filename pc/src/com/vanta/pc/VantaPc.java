@@ -530,6 +530,214 @@ public final class VantaPc extends JFrame {
     }
 
     /* ============================================================ */
+    /*                ffmpeg 解码（H.264 / H.265 → JPEG）            */
+    /* ============================================================ */
+
+    /**
+     * 用本机 ffmpeg 把手机发来的 H.264/H.265 码流解成 JPEG 帧。
+     *
+     * 为什么这么绕：纯 Java 没有可靠的硬件解码器，但 ffmpeg 有。
+     * 手机仍然只发 H.264（4-8 Mbps / 30fps），PC 本地用 ffmpeg 转 MJPEG，
+     * Java 侧只负责画图 —— 带宽比 JPEG 直传低一个数量级，帧率还更高。
+     *
+     * ffmpeg 参数：-f h264/hevc 从 stdin 读 Annex-B → image2pipe 输出连续 JPEG 帧。
+     */
+    static final class FfmpegDecoder {
+        interface Sink {
+            void onFrame(BufferedImage img);
+
+            void onLog(String msg);
+        }
+
+        private final Sink sink;
+        private final String ffmpegPath;
+        private Process proc;
+        private java.io.OutputStream stdin;
+        private Thread reader;
+        private volatile boolean running;
+        private volatile String codec = "h264";
+        private final ExecutorService decode = Executors.newSingleThreadExecutor();
+
+        FfmpegDecoder(String ffmpegPath, Sink sink) {
+            this.ffmpegPath = ffmpegPath;
+            this.sink = sink;
+        }
+
+        boolean start() {
+            stop();
+            try {
+                java.util.List<String> cmd = new java.util.ArrayList<>();
+                cmd.add(ffmpegPath);
+                cmd.add("-hide_banner");
+                cmd.add("-loglevel");
+                cmd.add("error");
+                cmd.add("-fflags");
+                cmd.add("nobuffer");
+                cmd.add("-flags");
+                cmd.add("low_delay");
+                cmd.add("-f");
+                cmd.add(codec);
+                cmd.add("-i");
+                cmd.add("pipe:0");
+                cmd.add("-f");
+                cmd.add("image2pipe");
+                cmd.add("-c:v");
+                cmd.add("mjpeg");
+                cmd.add("-q:v");
+                cmd.add("6");
+                cmd.add("pipe:1");
+                ProcessBuilder pb = new ProcessBuilder(cmd);
+                pb.redirectErrorStream(false);
+                proc = pb.start();
+                stdin = proc.getOutputStream();
+                running = true;
+                startReader(proc.getInputStream());
+                startErrReader(proc.getErrorStream());
+                sink.onLog("ffmpeg 解码已启动（" + ffmpegPath + "）");
+                return true;
+            } catch (Throwable t) {
+                sink.onLog("ffmpeg 启动失败: " + t.getMessage());
+                stop();
+                return false;
+            }
+        }
+
+        void setCodec(String c) {
+            if (c == null || c.equals(codec)) return;
+            codec = c;
+            if (running) start(); // 换编码要重启管道
+        }
+
+        void feed(byte[] data) {
+            if (!running || stdin == null || data == null || data.length == 0) return;
+            try {
+                stdin.write(data);
+                stdin.flush();
+            } catch (Throwable t) {
+                stop();
+            }
+        }
+
+        boolean isRunning() {
+            return running;
+        }
+
+        void stop() {
+            running = false;
+            try {
+                if (stdin != null) stdin.close();
+            } catch (Throwable ignored) {
+            }
+            stdin = null;
+            Process p = proc;
+            proc = null;
+            if (p != null) {
+                try {
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+            Thread t = reader;
+            reader = null;
+            if (t != null) t.interrupt();
+        }
+
+        private void startReader(final java.io.InputStream in) {
+            reader = new Thread(() -> {
+                byte[] buf = new byte[64 * 1024];
+                java.io.ByteArrayOutputStream frame = new java.io.ByteArrayOutputStream(200 * 1024);
+                boolean inFrame = false;
+                try {
+                    int n;
+                    while (running && (n = in.read(buf)) > 0) {
+                        for (int i = 0; i < n; i++) {
+                            int b = buf[i] & 0xFF;
+                            if (!inFrame) {
+                                if (b == 0xFF) {
+                                    frame.write(b);
+                                    inFrame = true;
+                                }
+                            } else {
+                                frame.write(b);
+                                int len = frame.size();
+                                if (b == 0xD9 && len >= 2) {
+                                    byte[] prev = frame.toByteArray();
+                                    if (prev[len - 2] == (byte) 0xFF) {
+                                        final byte[] jpeg = prev;
+                                        frame.reset();
+                                        inFrame = false;
+                                        decode.execute(() -> {
+                                            try {
+                                                BufferedImage img = ImageIO.read(
+                                                        new ByteArrayInputStream(jpeg));
+                                                if (img != null && sink != null) sink.onFrame(img);
+                                            } catch (Throwable ignored) {
+                                            }
+                                        });
+                                    }
+                                }
+                                if (frame.size() > 4 * 1024 * 1024) {
+                                    frame.reset();
+                                    inFrame = false;
+                                }
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }, "vanta-ffmpeg-out");
+            reader.setDaemon(true);
+            reader.start();
+        }
+
+        private void startErrReader(final java.io.InputStream err) {
+            Thread t = new Thread(() -> {
+                try {
+                    java.io.BufferedReader r = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(err, "UTF-8"));
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        if (line.trim().length() > 0 && sink != null) sink.onLog("ffmpeg: " + line.trim());
+                    }
+                } catch (Throwable ignored) {
+                }
+            }, "vanta-ffmpeg-err");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    /** 找一个可用的 ffmpeg：程序目录 → 工作目录 → tools\ffmpeg → PATH。 */
+    static String findFfmpeg() {
+        String exe = System.getProperty("os.name", "").toLowerCase().contains("win") ? "ffmpeg.exe" : "ffmpeg";
+        java.util.List<String> candidates = new java.util.ArrayList<>();
+        try {
+            String appHome = System.getProperty("jpackage.app-path");
+            if (appHome != null) {
+                File appDir = new File(appHome).getParentFile();
+                if (appDir != null) {
+                    candidates.add(new File(appDir, exe).getAbsolutePath());
+                    candidates.add(new File(appDir, "app/" + exe).getAbsolutePath());
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        candidates.add(new File(exe).getAbsolutePath());
+        candidates.add(new File("tools/ffmpeg/bin/" + exe).getAbsolutePath());
+        candidates.add(new File("tools/ffmpeg/" + exe).getAbsolutePath());
+        for (String c : candidates) {
+            if (new File(c).isFile()) return c;
+        }
+        // PATH 里找
+        try {
+            Process p = new ProcessBuilder(exe, "-version").redirectErrorStream(true).start();
+            p.getInputStream().close();
+            if (p.waitFor() == 0) return exe;
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+    /* ============================================================ */
     /*                         外壳 / 导航                          */
     /* ============================================================ */
 
@@ -788,6 +996,11 @@ public final class VantaPc extends JFrame {
 
         private java.io.FileOutputStream pullOut;
         private long pullGot;
+        /** 画面解码：ffmpeg 解 H.264/H.265，失败自动回退 JPEG 直传 */
+        private FfmpegDecoder ffmpeg;
+        private volatile boolean useFfmpeg;
+        private volatile String decodeMode = decodePreference();
+        private volatile String ffmpegPath = findFfmpeg();
 
         void setListener(Listener l) {
             listener = l;
@@ -895,7 +1108,31 @@ public final class VantaPc extends JFrame {
                     if (relay) rememberRelay(host, deviceCode, pin);
                     else rememberLan(host, pin);
                     if (listener != null) listener.onConnected(dev, w, h);
-                    l.send(Proto.T_VIDEO_FMT, new Link.W().i(2).toByteArray());
+                    // 选画面模式：能拿到 ffmpeg 就解 H.264/H.265，否则 JPEG 直传
+                    boolean wantFfmpeg = !"jpeg".equals(decodeMode) && ffmpegPath != null;
+                    useFfmpeg = false;
+                    if (wantFfmpeg) {
+                        ffmpeg = new FfmpegDecoder(ffmpegPath, new FfmpegDecoder.Sink() {
+                            @Override
+                            public void onFrame(BufferedImage img) {
+                                if (listener != null) listener.onJpeg(img);
+                            }
+
+                            @Override
+                            public void onLog(String msg) {
+                                log(msg);
+                            }
+                        });
+                        useFfmpeg = ffmpeg.start();
+                        if (!useFfmpeg) {
+                            log("ffmpeg 不可用，回退 JPEG 直传");
+                            ffmpeg = null;
+                        }
+                    } else if (ffmpegPath == null) {
+                        log("没找到 ffmpeg（可放到程序目录或 PATH），使用 JPEG 直传");
+                    }
+                    log(useFfmpeg ? "画面模式：H.264/H.265 → ffmpeg 解码" : "画面模式：JPEG 直传");
+                    l.send(Proto.T_VIDEO_FMT, new Link.W().i(useFfmpeg ? 0 : 2).toByteArray());
                     readLoop(l);
                 } catch (Throwable t) {
                     log("连接失败: " + t.getMessage());
@@ -921,7 +1158,42 @@ public final class VantaPc extends JFrame {
                 }
                 l.close();
             }
+            stopFfmpeg();
             if (was && listener != null) listener.onClosed(reason == null ? "已断开" : reason);
+        }
+
+        private void stopFfmpeg() {
+            useFfmpeg = false;
+            FfmpegDecoder d = ffmpeg;
+            ffmpeg = null;
+            if (d != null) d.stop();
+        }
+
+        String decodeMode() {
+            return decodeMode;
+        }
+
+        void setDecodeMode(String mode) {
+            decodeMode = mode;
+            java.util.prefs.Preferences.userNodeForPackage(VantaPc.class)
+                    .put("decodeMode", mode);
+        }
+
+        String ffmpegPath() {
+            return ffmpegPath;
+        }
+
+        void rescanFfmpeg() {
+            ffmpegPath = findFfmpeg();
+        }
+
+        static String decodePreference() {
+            try {
+                return java.util.prefs.Preferences.userNodeForPackage(VantaPc.class)
+                        .get("decodeMode", "auto");
+            } catch (Throwable t) {
+                return "auto";
+            }
         }
 
         private void readLoop(Link l) {
@@ -946,10 +1218,34 @@ public final class VantaPc extends JFrame {
                             });
                             break;
                         }
-                        case Proto.T_VIDEO_CONFIG:
-                            log("对端在发编码流画面，PC 无法解码，已再次请求 JPEG");
-                            l.send(Proto.T_VIDEO_FMT, new Link.W().i(2).toByteArray());
+                        case Proto.T_VIDEO_CONFIG: {
+                            int codec = r.i();
+                            int vw = r.i();
+                            int vh = r.i();
+                            r.i();
+                            byte[] csd0 = r.bytes();
+                            byte[] csd1 = r.bytes();
+                            remoteW = vw;
+                            remoteH = vh;
+                            if (useFfmpeg && ffmpeg != null) {
+                                ffmpeg.setCodec(codec == Proto.CODEC_HEVC ? "hevc" : "h264");
+                                ffmpeg.feed(csd0);
+                                ffmpeg.feed(csd1);
+                            } else {
+                                log("对端在发编码流画面，PC 无解码器，已再次请求 JPEG");
+                                l.send(Proto.T_VIDEO_FMT, new Link.W().i(2).toByteArray());
+                            }
                             break;
+                        }
+                        case Proto.T_VIDEO_DATA: {
+                            long pts = r.l();
+                            r.i();
+                            byte[] au = r.bytes();
+                            if (useFfmpeg && ffmpeg != null) {
+                                ffmpeg.feed(au);
+                            }
+                            break;
+                        }
                         case Proto.T_STATS: {
                             int fps = r.i();
                             int kbps = r.i();
@@ -1008,6 +1304,7 @@ public final class VantaPc extends JFrame {
             } catch (Throwable t) {
                 boolean was = connected;
                 connected = false;
+                stopFfmpeg();
                 if (was) {
                     log("连接中断: " + t.getMessage());
                     if (listener != null) listener.onClosed("连接中断: " + t.getMessage());
@@ -2221,6 +2518,43 @@ public final class VantaPc extends JFrame {
             host.add(lbl("提示：手机控制端在「连接」页填本机 IP、端口与上面的 PIN。", 11f, Theme.TEXT_FAINT, false));
             body.add(host, BorderLayout.CENTER);
 
+            Card decode = new Card();
+            decode.setLayout(new javax.swing.BoxLayout(decode, javax.swing.BoxLayout.Y_AXIS));
+            decode.add(lbl("画面解码", 13f, Theme.TEXT, true));
+            decode.add(gap(6));
+            decode.add(lbl("有 ffmpeg 时用 H.264/H.265（带宽低、帧率高）；没有就 JPEG 直传。改完下次连接生效。",
+                    11.5f, Theme.TEXT_DIM, false));
+            decode.add(gap(10));
+            final Segmented decoderSeg = new Segmented(new String[]{"自动", "ffmpeg", "JPEG"}, 
+                    "jpeg".equals(session.decodeMode()) ? 2 : ("ffmpeg".equals(session.decodeMode()) ? 1 : 0));
+            decoderSeg.setPreferredSize(new Dimension(220, 34));
+            decoderSeg.onChange(() -> session.setDecodeMode(
+                    decoderSeg.selected() == 2 ? "jpeg" : (decoderSeg.selected() == 1 ? "ffmpeg" : "auto")));
+            decode.add(decoderSeg);
+            decode.add(gap(10));
+            final JLabel ffPath = lbl(session.ffmpegPath() == null
+                    ? "未找到 ffmpeg（可放到程序目录或加入 PATH）"
+                    : "ffmpeg: " + session.ffmpegPath(), 11f,
+                    session.ffmpegPath() == null ? Theme.WARN : Theme.TEXT_FAINT, false);
+            decode.add(ffPath);
+            decode.add(gap(8));
+            PillButton rescan = new PillButton("重新查找 ffmpeg", PillButton.Kind.GHOST);
+            rescan.setPreferredSize(new Dimension(150, 30));
+            rescan.onClick(() -> {
+                session.rescanFfmpeg();
+                ffPath.setText(session.ffmpegPath() == null
+                        ? "未找到 ffmpeg（可放到程序目录或加入 PATH）"
+                        : "ffmpeg: " + session.ffmpegPath());
+                ffPath.setForeground(session.ffmpegPath() == null ? Theme.WARN : Theme.TEXT_FAINT);
+            });
+            decode.add(rescan);
+
+            JPanel rightCol = new JPanel();
+            rightCol.setOpaque(false);
+            rightCol.setLayout(new javax.swing.BoxLayout(rightCol, javax.swing.BoxLayout.Y_AXIS));
+            rightCol.setPreferredSize(new Dimension(380, 0));
+            rightCol.add(decode);
+
             Card logCard = new Card();
             logCard.setLayout(new BorderLayout());
             logCard.add(lbl("运行日志", 12.5f, Theme.TEXT, true), BorderLayout.NORTH);
@@ -2234,8 +2568,8 @@ public final class VantaPc extends JFrame {
             ls.getViewport().setOpaque(false);
             ls.setBorder(new EmptyBorder(6, 0, 0, 0));
             logCard.add(ls, BorderLayout.CENTER);
-            logCard.setPreferredSize(new Dimension(360, 0));
-            body.add(logCard, BorderLayout.EAST);
+            rightCol.add(logCard);
+            body.add(rightCol, BorderLayout.EAST);
 
             add(body, BorderLayout.CENTER);
 

@@ -57,6 +57,15 @@ Write-Host '== 2/5 jlink 精简运行时' -ForegroundColor Cyan
     --output (Join-Path $pkg 'runtime')
 if ($LASTEXITCODE -ne 0) { throw 'jlink 失败' }
 
+# 可选：把 ffmpeg.exe 一起打进去（有的话），没有则 PC 端自动回退 JPEG 直传
+$ffSrc = Join-Path $Root 'tools\ffmpeg\ffmpeg.exe'
+if (Test-Path $ffSrc) {
+    Copy-Item $ffSrc (Join-Path $pkg 'input\ffmpeg.exe') -Force
+    $ffSize = [math]::Round((Get-Item $ffSrc).Length / 1MB, 1)
+    Write-Host "  含 ffmpeg.exe（$ffSize MB）：桌面端可解 H.264/H.265" -ForegroundColor DarkGray
+} else {
+    Write-Host "  未找到 tools\ffmpeg\ffmpeg.exe：安装包不含解码器，PC 端走 JPEG 直传" -ForegroundColor DarkYellow
+}
 Write-Host '== 3/5 jpackage 生成原生启动器' -ForegroundColor Cyan
 & $jpackage --type app-image --name 'VANTA PC' --app-version $Version --vendor 'VANTA' `
     --description 'VANTA 远程控制 PC 客户端' `
