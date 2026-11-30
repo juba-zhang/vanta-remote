@@ -51,7 +51,7 @@ import java.util.concurrent.Executors;
  *   POST /api/device/bind        (Bearer) {name}                   → {deviceId,deviceSecret}
  *   GET  /api/device/list        (Bearer)                          → {devices:[{id,name,online,lastSeen,relayCode}]}
  *   POST /api/device/unbind      (Bearer) {deviceId}               → {ok}
- *   POST /api/device/hb          {deviceId,deviceSecret,relayCode}  → {ok}（被控端心跳）
+ *   POST /api/device/hb          {deviceId,deviceSecret,relayCode,relayHost,relayPort} → {ok}（被控端心跳）
  *   GET  /api/device/find        (Bearer) ?deviceId=xxx            → {id,name,online,relayCode,lastSeen}
  *   GET  /api/health                                               → {ok,time,users,devices}
  */
@@ -283,6 +283,20 @@ public final class VantaAccount {
         if (!relayCode.isEmpty()) {
             d.relayCode = relayCode;
         }
+        String relayHost = norm(req.getOrDefault("relayHost", ""));
+        if (!relayHost.isEmpty()) {
+            d.relayHost = relayHost;
+        }
+        String relayPort = norm(req.getOrDefault("relayPort", ""));
+        if (!relayPort.isEmpty()) {
+            try {
+                int p = Integer.parseInt(relayPort);
+                if (p > 0 && p < 65536) {
+                    d.relayPort = p;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
         heartbeat.put(id, d.lastSeen);
         saveThrottled();
         json(ex, 200, "{\"ok\":true}");
@@ -388,6 +402,13 @@ public final class VantaAccount {
                     d.createdAt = Long.parseLong(f[5]);
                     d.lastSeen = Long.parseLong(f[6]);
                     d.relayCode = f[7];
+                    if (f.length >= 10) {
+                        d.relayHost = f[8];
+                        try {
+                            d.relayPort = Integer.parseInt(f[9]);
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
                     devices.put(d.id, d);
                 }
             } catch (Throwable ignored) {
@@ -408,7 +429,8 @@ public final class VantaAccount {
             sb.append("D\t").append(d.id).append('\t').append(d.secret).append('\t')
                     .append(d.account).append('\t').append(sanitize(d.name)).append('\t')
                     .append(d.createdAt).append('\t').append(d.lastSeen).append('\t')
-                    .append(sanitize(d.relayCode)).append('\n');
+                    .append(sanitize(d.relayCode)).append('\t')
+                    .append(sanitize(d.relayHost)).append('\t').append(d.relayPort).append('\n');
         }
         try {
             Files.createDirectories(dataFile.toAbsolutePath().getParent());
@@ -531,7 +553,9 @@ public final class VantaAccount {
         sb.append("\"name\":").append(quote(d.name)).append(',');
         sb.append("\"online\":").append(online).append(',');
         sb.append("\"lastSeen\":").append(d.lastSeen).append(',');
-        sb.append("\"relayCode\":").append(quote(d.relayCode == null ? "" : d.relayCode));
+        sb.append("\"relayCode\":").append(quote(d.relayCode == null ? "" : d.relayCode)).append(',');
+        sb.append("\"relayHost\":").append(quote(d.relayHost == null ? "" : d.relayHost)).append(',');
+        sb.append("\"relayPort\":").append(d.relayPort);
         if (!withId) {
             sb.append(",\"createdAt\":").append(d.createdAt);
         }
@@ -685,6 +709,8 @@ public final class VantaAccount {
         long createdAt;
         long lastSeen;
         String relayCode = "";
+        String relayHost = "";
+        int relayPort = 0;
     }
 
     @SuppressWarnings("unused")

@@ -52,15 +52,27 @@
       <div class="item" data-page="files"><i class="ico ico-file"></i>文件传输</div>
       <div class="item" data-page="settings"><i class="ico ico-gear"></i>设置</div>
     </div>
+
+    <div class="side-account" id="sideAccount">
+      <div class="avatar" id="sideAvatar">登</div>
+      <div class="side-meta">
+        <div class="name" id="sideName">未登录</div>
+        <div class="sub" id="sideSub">登录后同步设备列表</div>
+      </div>
+      <button class="btn text" id="sideAcctBtn">登录</button>
+    </div>
   </nav>
 
   <main class="content">
 
     <!-- 全部设备 -->
     <section class="page active" id="page-devices">
-      <div class="page-head"><h1>全部设备</h1></div>
+      <div class="page-head">
+        <h1>全部设备</h1>
+        <button class="btn ghost" id="deviceRefresh">刷新</button>
+      </div>
       <div class="list" id="deviceList"></div>
-      <div class="empty" id="deviceEmpty">暂无设备 · 用「开始协助」连一次就会出现在这里</div>
+      <div class="empty" id="deviceEmpty">暂无设备 · 登录账号后这里会列出你的设备</div>
       <div class="stats-bar">
         <span class="stat"><span class="k">延迟</span><span class="v" id="statDelay">--</span></span>
         <span class="stat"><span class="k">帧率</span><span class="v" id="statFps">--</span></span>
@@ -181,6 +193,58 @@
       <div class="card grow log-card">
         <div class="card-title small">运行日志</div>
         <pre class="log" id="logArea2"></pre>
+      </div>
+    </section>
+
+    <!-- 账号 -->
+    <section class="page" id="page-account">
+      <div class="page-head"><h1>账号</h1></div>
+
+      <div class="card" id="acctLoginPane">
+        <div class="seg" id="acctSeg">
+          <button class="seg-item active" data-mode="login">登录</button>
+          <button class="seg-item" data-mode="register">注册</button>
+        </div>
+        <label class="field">
+          <span>账号服务地址</span>
+          <input id="acctServer" placeholder="http://127.0.0.1:9100" />
+        </label>
+        <div class="fields">
+          <label class="field"><span>账号</span><input id="acctAccount" placeholder="3-20 位字母数字" /></label>
+          <label class="field"><span>密码</span><input id="acctPassword" type="password" placeholder="至少 6 位" /></label>
+          <label class="field" id="acctNickField" hidden><span>昵称</span><input id="acctNickname" placeholder="显示名" /></label>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="acctSubmit">登录</button>
+          <span class="status" id="acctStatus"></span>
+        </div>
+        <div class="hint mute">令牌保存在 %APPDATA%\VANTA\account.json，密码只在登录时用一次（服务端存 PBKDF2 摘要）</div>
+      </div>
+
+      <div id="acctHome" hidden>
+        <div class="card">
+          <div class="self-card-inner">
+            <div class="self-left">
+              <div class="section-title" id="acctHomeName">—</div>
+              <div class="kv"><span class="k">账号</span><span class="v" id="acctHomeId">—</span></div>
+              <div class="kv"><span class="k">服务</span><span class="v" id="acctHomeServer">—</span></div>
+              <div class="kv"><span class="k">本机设备</span><span class="v" id="acctHomeDevice">未绑定</span></div>
+              <div class="kv"><span class="k">中继设备码</span><span class="v mono" id="acctHomeRelay">—</span></div>
+            </div>
+            <div class="acct-ops">
+              <button class="btn soft" id="acctBind">绑定本机为账号设备</button>
+              <button class="btn ghost" id="acctHeartbeat">立即上报在线</button>
+              <button class="btn danger" id="acctLogout">退出登录</button>
+            </div>
+          </div>
+          <div class="hint mute" id="acctHomeHint">登录后本机作为被控端会每 20 秒上报一次在线状态</div>
+        </div>
+
+        <div class="card">
+          <div class="section-title">本账号设备</div>
+          <div class="list" id="acctDeviceList"></div>
+          <div class="empty" id="acctDeviceEmpty">还没有设备 · 在被控的那台机器上点「绑定本机」</div>
+        </div>
       </div>
     </section>
 

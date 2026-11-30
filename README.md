@@ -82,6 +82,21 @@ npx tauri build      # 产物在 src-tauri/target/release/
 调试：`VANTA_DEBUG=1` 打印解码帧统计；`VANTA_AUTOCONNECT=host:port:pin` 或 `VANTA_AUTOCONNECT=relay:host:port:pin:device:1` 可直接连。
 
 旧版纯 Java 客户端仍在 `pc/`，功能等价，保留用于对照。
+## 账号服务（可选）
+
+想让「全部设备」跟着账号走、不用两台机器互抄设备码，就跑一个账号服务：
+
+```bash
+java -jar vanta-account.jar --port 9100
+```
+
+零依赖单文件（JDK 17+，`com.sun.net.httpserver`）。注册 / 登录 / 绑定设备 / 在线心跳 / 中继设备码都在里面，
+口令存 PBKDF2 摘要，令牌是 HMAC-SHA256。桌面端侧栏和安卓首页都有账号入口，
+被控端每 20 秒上报一次「在线 + 中继设备码 + 中继地址」，控制端在设备列表里点一下就把中继参数填好，
+只剩识别码（PIN）要问被控端。
+
+接口与部署细节见 `docs/account-design.md`；公开部署请在前面挂 HTTPS 反向代理。
+
 ## 部署中继（可选）
 
 单文件 Java 服务，只需 JDK 8+（Release 里也附了 `vanta-relay.jar`）：

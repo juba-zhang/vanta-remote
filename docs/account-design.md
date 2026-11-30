@@ -23,7 +23,7 @@ java -jar vanta-account.jar --port 9100 --data D:\vanta\account.tsv --secret D:\
 
 ```
 U  账号  salt(base64)  pbkdf2摘要(base64)  昵称  创建时间
-D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  中继设备码
+D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  中继设备码  中继服务器  中继端口
 ```
 
 口令使用 **PBKDF2WithHmacSHA256（12 万次迭代 + 16 字节随机盐）**，文件里没有明文口令。
@@ -39,10 +39,10 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 | POST | `/api/login` | `{account,password}` | `{token,user:{account,nickname}}` |
 | GET | `/api/me` | — | `{account,nickname,devices}` |
 | POST | `/api/device/bind` | `{name}` | `{deviceId,deviceSecret}` |
-| GET | `/api/device/list` | — | `{devices:[{id,name,online,lastSeen,relayCode}]}` |
+| GET | `/api/device/list` | — | `{devices:[{id,name,online,lastSeen,relayCode,relayHost,relayPort}]}` |
 | POST | `/api/device/unbind` | `{deviceId}` | `{ok}` |
-| POST | `/api/device/hb` | `{deviceId,deviceSecret,relayCode}` | `{ok}`（被控端心跳，同时上报中继设备码） |
-| GET | `/api/device/find?deviceId=xxx` | — | `{id,name,online,lastSeen,relayCode,createdAt}` |
+| POST | `/api/device/hb` | `{deviceId,deviceSecret,relayCode,relayHost,relayPort}` | `{ok}`（被控端心跳） |
+| GET | `/api/device/find?deviceId=xxx` | — | `{id,name,online,lastSeen,relayCode,relayHost,relayPort,createdAt}` |
 | GET | `/api/health` | — | `{ok,time,users,devices}` |
 
 约定：
@@ -50,27 +50,90 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 - 账号 3–32 字符，允许字母数字与 `_ - @ .`；密码至少 6 位
 - 注册重名 → `409`；登录失败 → `401`（不区分账号不存在与密码错误）
 - 设备密钥只用于设备侧心跳校验；控制端查设备时用账号令牌 + 归属校验
-- `relayCode` 由被控端心跳上报，控制端据此走公网中继，无需手抄设备码
+- `relayCode` / `relayHost` / `relayPort` 由被控端心跳上报；控制端点一下设备就能把
+  中继地址、端口、设备码全部填好，**只剩识别码（PIN）要问被控端** —— PIN 是鉴权边界，故意不进账号
 
 ## 已验证
 
-用 PowerShell 跑了一遍完整流程（`out/account-run` 下为运行数据）：
+服务端（PowerShell + Rust 客户端 `examples/acctest.rs`，`out/acct-run` 为运行数据）：
 
 | 用例 | 结果 |
 |---|---|
-| 注册「zhang / vanta123 / 张天淼」 | 返回 token，昵称中文正常 |
-| 重复注册 | `409` |
+| 注册 / 重复注册 | `200` / `409` |
 | 登录 / 错误密码 / 无令牌 | `200` / `401` / `401` |
-| `/api/me` | `{account,nickname,devices}` |
-| 绑定设备「R7000P」 | 返回 9 位设备 ID + 24 位设备密钥 |
-| 心跳 + 设备列表 | `online:true`，`relayCode:"TEST123"` |
+| 绑定设备 | 9 位设备 ID + 24 位设备密钥 |
+| 心跳 + 列表 | `online:true`，`relayCode` + `relayHost` + `relayPort` 全带上 |
 | 伪造设备密钥心跳 | `401` |
 | 重启服务后登录 | 账号仍在（TSV 持久化） |
 | 心跳 TTL=3 秒 | 4 秒后 `online:false` |
 | 数据文件 | 只有 PBKDF2 摘要与盐，无明文口令 |
 
-## 客户端接入（进行中）
+桌面端（Tauri，用 WebView2 CDP 驱动真实界面跑完整流程）：
 
-- 桌面端（Tauri）：登录/注册页 → 保存 token → 「全部设备」改为账号设备列表（在线状态、设备码）
-- 桌面端作为被控端时：绑定设备后按 `hb-ttl` 周期上报心跳与中继设备码
-- 安卓端：同一套接口，登录后同样显示账号设备
+| 用例 | 结果 |
+|---|---|
+| 未登录 → 侧栏「未登录 / 登录」 | 通过 |
+| 注册 → 切到已登录卡片，侧栏显示昵称 | 通过 |
+| 被控服务启动后绑定本机 | 设备 ID 回显，按钮变「本机已绑定」 |
+| 「立即上报在线」 | 中继码显示为 `PIN（在线）` |
+| 「全部设备」列出账号设备 | 在线徽标 + 设备码 + 中继码 + 连接/解绑 |
+| 界面上的「解绑」按钮 | 列表清空，本机设备复位 |
+| 退出登录 | 回到登录表单 |
+
+安卓端（MuMu 模拟器 + `adb reverse tcp:9100`，实测）：
+
+| 用例 | 结果 |
+|---|---|
+| 首页账号行 | 未登录 → 显示「登录后设备列表跟着账号走」 |
+| 注册并登录 | 账号页切到已登录卡片，昵称/账号/服务正确 |
+| 绑定本机 | 设备 ID 回显，列表出现「型号（本机）· 离线」 |
+| 启动被控服务后刷新 | 变「在线」，说明 HostService 心跳线程在跑 |
+| 点设备 | 把中继服务器/端口/设备码填进控制端（PIN 需手填） |
+
+## 部署
+
+本机 / 局域网试用直接跑 jar 即可（客户端默认连 `http://127.0.0.1:9100`）。
+
+公网建议：
+
+1. 跑在一台有固定地址的机器上（1 核 256 MB 足够，Java 17+）
+2. 前面挂一层 HTTPS 反向代理（Nginx / Caddy），只暴露 443，jar 只监听内网
+3. 客户端里把「账号服务地址」填 `https://acct.example.com`（桌面端与安卓端都支持）
+4. 定期备份 `--data` 与 `--secret` 两个文件；丢了 secret 只影响已签发令牌（全员重新登录）
+
+```bash
+# Linux 上用 systemd 常驻
+sudo tee /etc/systemd/system/vanta-account.service >/dev/null <<'EOF'
+[Unit]
+Description=VANTA account service
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/java -jar /opt/vanta/vanta-account.jar --port 9100 \
+  --data /var/lib/vanta/account.tsv --secret /var/lib/vanta/account.key --hb-ttl 60
+Restart=always
+DynamicUser=yes
+StateDirectory=vanta
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl enable --now vanta-account
+```
+
+Windows 上可以用 `nssm` 或任务计划程序把 `java -jar vanta-account.jar ...` 注册成服务。
+
+安卓端连接本机试验的账号服务时，`127.0.0.1` 指向手机自己，需要先做端口映射：
+
+```powershell
+adb reverse tcp:9100 tcp:9100
+```
+
+## 客户端接入
+
+- 桌面端（Tauri 0.2.0）：侧栏账号块 + 账号页 + 「全部设备」账号设备列表；
+  `acct_*` 一组 Tauri 命令，令牌存 `%APPDATA%\VANTA\account.json`
+- 桌面端作为被控端：绑定后每 20 秒 `POST /api/device/hb`，上报本机 PIN 与中继信息；
+  中继服务器来自环境变量 `VANTA_RELAY_HOST` / `VANTA_RELAY_PORT`（也可以 `VANTA_RELAY_DEVICE` 指定设备码）
+- 安卓端（1.7）：首页账号入口 + 账号页（注册/登录/绑定/设备列表），
+  `HostService` 后台线程每 20 秒上报心跳与中继信息

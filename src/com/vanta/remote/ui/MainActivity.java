@@ -28,6 +28,8 @@ public final class MainActivity extends Activity {
     private LinearLayout ipBox;
     private LinearLayout historyBox;
     private TextView rootText;
+    private TextView acctTitle;
+    private TextView acctSub;
     private View rootDot;
     private final BackTwice backTwice = new BackTwice();
 
@@ -64,6 +66,42 @@ public final class MainActivity extends Activity {
         sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 18));
         head.addView(sub);
         root.addView(head);
+
+        /* ---------------- 账号入口 ---------------- */
+        LinearLayout acctCard = Ui.card(this);
+        LinearLayout acctRow = Ui.row(this);
+        acctRow.setClickable(true);
+        acctRow.setFocusable(true);
+        acctRow.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+        acctRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, AccountActivity.class));
+            }
+        });
+        View acctDot = Ui.dot(this, Ui.ACCENT, 8);
+        LinearLayout.LayoutParams dotLp = (LinearLayout.LayoutParams) acctDot.getLayoutParams();
+        dotLp.gravity = Gravity.CENTER_VERTICAL;
+        dotLp.rightMargin = Ui.dp(this, 10);
+        acctRow.addView(acctDot);
+        LinearLayout acctCol = Ui.column(this);
+        acctCol.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        acctTitle = Ui.text(this, "未登录", 14.5f, Ui.TEXT);
+        acctTitle.setTypeface(Ui.SANS_MED);
+        acctCol.addView(acctTitle);
+        acctSub = Ui.text(this, "登录后设备列表跟着账号走", 11.5f, Ui.TEXT_DIM);
+        acctSub.setPadding(0, Ui.dp(this, 3), 0, 0);
+        acctCol.addView(acctSub);
+        acctRow.addView(acctCol);
+        TextView acctGo = Ui.text(this, "管理 ›", 13f, Ui.ACCENT);
+        acctGo.setTypeface(Ui.SANS_MED);
+        acctGo.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        acctRow.addView(acctGo);
+        acctCard.addView(acctRow);
+        root.addView(acctCard);
+        LinearLayout.LayoutParams acctCardLp = (LinearLayout.LayoutParams) acctCard.getLayoutParams();
+        acctCardLp.bottomMargin = Ui.dp(this, 12);
 
         /* ---------------- 两张大卡片 ---------------- */
         root.addView(Ui.bigCard(this, "主控端", "看另一台手机的屏幕", "免 root", Ui.OK,
@@ -148,7 +186,7 @@ public final class MainActivity extends Activity {
         info.addView(rowRoot);
         root.addView(info);
 
-        TextView ver = Ui.faint(this, "VANTA v1.6 · 局域网直连 / TLS 中继");
+        TextView ver = Ui.faint(this, "VANTA v1.8 · 局域网直连 / TLS 中继 / 账号");
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
         root.addView(ver);
@@ -267,6 +305,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshHistory();
+        refreshAccount();
         ipBox.removeAllViews();
         java.util.List<String> ips = Util.localIps();
         if (ips.isEmpty()) {
@@ -278,6 +317,22 @@ public final class MainActivity extends Activity {
                 lp.leftMargin = i == 0 ? 0 : Ui.dp(this, 6);
                 ipBox.addView(chip, lp);
             }
+        }
+    }
+
+    /** 首页账号行：显示登录状态与本机绑定情况。 */
+    private void refreshAccount() {
+        if (acctTitle == null || acctSub == null) return;
+        com.vanta.remote.util.AccountStore.Snapshot s =
+                com.vanta.remote.util.AccountStore.load(this);
+        if (s.loggedIn()) {
+            acctTitle.setText(s.displayName());
+            acctSub.setText(s.hasDevice()
+                    ? "本机已绑定 " + s.deviceId
+                    : "已登录 · 本机未绑定账号设备");
+        } else {
+            acctTitle.setText("未登录");
+            acctSub.setText("登录后设备列表跟着账号走");
         }
     }
 

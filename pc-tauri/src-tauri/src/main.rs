@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod account;
 mod ffmpeg;
 mod host;
 mod link;
@@ -227,6 +228,151 @@ fn is_connected(state: State<'_, AppState>) -> bool {
     state.session.lock().map(|s| s.is_connected()).unwrap_or(false)
 }
 
+/* ------------------------------ 账号 ------------------------------ */
+
+fn acct_json(a: &account::Account) -> serde_json::Value {
+    serde_json::json!({
+        "loggedIn": a.logged_in(),
+        "server": a.server,
+        "account": a.account,
+        "nickname": a.nickname,
+        "deviceId": a.device_id,
+        "hasDevice": !a.device_id.is_empty() && !a.device_secret.is_empty(),
+    })
+}
+
+#[tauri::command]
+fn acct_status() -> serde_json::Value {
+    let mut a = account::load();
+    if a.server.is_empty() {
+        a.server = account::default_server();
+    }
+    acct_json(&a)
+}
+
+#[tauri::command]
+fn host_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "我的电脑".to_string())
+}
+
+#[tauri::command]
+fn acct_register(server: String, account: String, password: String, nickname: String) -> Result<serde_json::Value, String> {
+    let server = if server.trim().is_empty() { account::default_server() } else { server.trim().to_string() };
+    let a = account::register(&server, account.trim(), &password, nickname.trim())?;
+    Ok(acct_json(&a))
+}
+
+#[tauri::command]
+fn acct_login(server: String, account: String, password: String) -> Result<serde_json::Value, String> {
+    let server = if server.trim().is_empty() { account::default_server() } else { server.trim().to_string() };
+    let a = account::login(&server, account.trim(), &password)?;
+    Ok(acct_json(&a))
+}
+
+#[tauri::command]
+fn acct_logout() -> Result<serde_json::Value, String> {
+    account::clear()?;
+    Ok(acct_json(&account::Account::default()))
+}
+
+#[tauri::command]
+fn acct_bind_device(name: String) -> Result<serde_json::Value, String> {
+    let mut a = account::load();
+    if !a.logged_in() {
+        return Err("请先登录账号".into());
+    }
+    let name = if name.trim().is_empty() { "我的电脑".to_string() } else { name.trim().to_string() };
+    account::bind_device(&mut a, &name)?;
+    Ok(acct_json(&a))
+}
+
+#[tauri::command]
+fn acct_devices() -> Result<serde_json::Value, String> {
+    let mut a = account::load();
+    if !a.logged_in() {
+        return Ok(serde_json::json!({ "devices": [], "loggedIn": false }));
+    }
+    let v = account::list_devices(&a)?;
+    let mut list = v.get("devices").cloned().unwrap_or(serde_json::json!([]));
+    // 服务端返回的设备列表里，标出哪个是本机
+    if let Some(arr) = list.as_array_mut() {
+        for d in arr.iter_mut() {
+            let id = d
+                .get("deviceId")
+                .or_else(|| d.get("id"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string();
+            if let Some(obj) = d.as_object_mut() {
+                obj.insert("self".into(), serde_json::json!(id == a.device_id));
+            }
+        }
+    }
+    a.server = if a.server.is_empty() { account::default_server() } else { a.server };
+    Ok(serde_json::json!({ "devices": list, "loggedIn": true, "account": a.account, "nickname": a.nickname }))
+}
+
+#[tauri::command]
+fn acct_unbind(device_id: String) -> Result<serde_json::Value, String> {
+    let mut a = account::load();
+    if !a.logged_in() {
+        return Err("请先登录账号".into());
+    }
+    account::unbind(&a, &device_id)?;
+    if a.device_id == device_id {
+        a.device_id.clear();
+        a.device_secret.clear();
+        let _ = account::save(&a);
+    }
+    Ok(acct_json(&a))
+}
+
+#[tauri::command]
+fn acct_find(device_id: String) -> Result<serde_json::Value, String> {
+    let mut a = account::load();
+    if !a.logged_in() {
+        return Err("请先登录账号".into());
+    }
+    if a.server.is_empty() {
+        a.server = account::default_server();
+    }
+    account::find_device(&a, &device_id)
+}
+
+#[tauri::command]
+fn acct_heartbeat_now(state: State<'_, AppState>) -> Result<(), String> {
+    let mut a = account::load();
+    if !a.logged_in() || a.device_id.is_empty() {
+        return Ok(());
+    }
+    if a.server.is_empty() {
+        a.server = account::default_server();
+    }
+    let relay_code = relay_code_now(&state.host);
+    let (rh, rp) = relay_server_now();
+    account::heartbeat(&a, &relay_code, &rh, rp)
+}
+
+/// 上报给账号服务的中继设备码：优先环境变量，其次用本机被控识别码
+fn relay_code_now(host: &Arc<Mutex<host::Host>>) -> String {
+    if let Ok(v) = std::env::var("VANTA_RELAY_DEVICE") {
+        if !v.trim().is_empty() {
+            return v.trim().to_string();
+        }
+    }
+    host.lock().map(|h| h.pin()).unwrap_or_default()
+}
+
+/// 中继服务器地址（VANTA_RELAY_HOST / VANTA_RELAY_PORT），没配置就上报空
+fn relay_server_now() -> (String, u16) {
+    let host = std::env::var("VANTA_RELAY_HOST").unwrap_or_default();
+    let port = std::env::var("VANTA_RELAY_PORT")
+        .ok()
+        .and_then(|p| p.trim().parse::<u16>().ok())
+        .unwrap_or(0);
+    (host.trim().to_string(), port)
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(AppState {
@@ -327,6 +473,23 @@ fn main() {
                     );
                 });
             }
+            // 账号心跳：登录且已绑定设备时每 20 秒上报一次在线状态与中继码
+            {
+                let host = app.state::<AppState>().host.clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    let mut a = account::load();
+                    if !a.logged_in() || a.device_id.is_empty() || a.device_secret.is_empty() {
+                        continue;
+                    }
+                    if a.server.is_empty() {
+                        a.server = account::default_server();
+                    }
+                    let code = relay_code_now(&host);
+                    let (rh, rp) = relay_server_now();
+                    let _ = account::heartbeat(&a, &code, &rh, rp);
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -352,7 +515,17 @@ fn main() {
             file_push,
             pick_file,
             decode_info,
-            is_connected
+            is_connected,
+            acct_status,
+            acct_register,
+            acct_login,
+            acct_logout,
+            acct_bind_device,
+            acct_devices,
+            acct_unbind,
+            acct_find,
+            acct_heartbeat_now,
+            host_name
         ])
         .run(tauri::generate_context!())
         .expect("VANTA 启动失败");

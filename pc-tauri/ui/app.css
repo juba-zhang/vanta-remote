@@ -71,8 +71,10 @@ html, body {
   flex: 0 0 240px;
   background: var(--side-bg);
   border-right: 1px solid var(--divider);
-  padding: 14px 0;
+  padding: 14px 0 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
 .group { margin-bottom: 10px; }
 .group-title { color: var(--text-sub); font-size: 11px; padding: 4px 22px 6px; }
@@ -221,6 +223,39 @@ input:disabled { background: #f7f9fb; color: var(--text-mute); }
   color: var(--text-sub); overflow: auto; white-space: pre-wrap; word-break: break-all;
   background: transparent; min-height: 60px;
 }
+
+/* ---------------- 侧栏账号块 ---------------- */
+.side-account {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--divider);
+  cursor: pointer;
+}
+.side-account:hover { background: #e9eef2; }
+.side-account.active { background: var(--side-sel); }
+.side-account .avatar {
+  width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%;
+  background: var(--accent); color: #fff; display: flex; align-items: center;
+  justify-content: center; font-weight: 700; font-size: 13px;
+}
+.side-account .side-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.side-account .name { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-account .sub { font-size: 11px; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------------- 账号页 ---------------- */
+.mono { font-family: "Cascadia Mono", Consolas, monospace; }
+.self-card-inner { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.acct-ops { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.acct-ops .btn { min-width: 150px; }
+#acctHome .card + .card { margin-top: 14px; }
+.badge {
+  display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 11px;
+  background: #eef1f4; color: var(--text-sub);
+}
+.badge.on { background: #e6f7f0; color: var(--ok); }
 
 /* ---------------- 底部统计条 ---------------- */
 .stats-bar {

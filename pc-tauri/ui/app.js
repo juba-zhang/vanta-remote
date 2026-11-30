@@ -10,6 +10,9 @@ const state = {
   relay: false,
   remoteW: 1600,
   remoteH: 900,
+  acct: null,
+  acctMode: 'login',
+  acctDevices: [],
 };
 
 /* ---------------- 窗口控制 ---------------- */
@@ -25,6 +28,7 @@ const pages = {
   fav: 'page-fav',
   files: 'page-files',
   settings: 'page-settings',
+  account: 'page-account',
   session: 'page-session',
 };
 
@@ -36,9 +40,11 @@ function showPage(name) {
   document.querySelectorAll('.sidebar .item').forEach((el) => {
     el.classList.toggle('active', el.dataset.page === name);
   });
+  $('sideAccount').classList.toggle('active', name === 'account');
   if (name === 'devices') renderDevices();
   if (name === 'fav') renderFav();
   if (name === 'files') refreshFiles();
+  if (name === 'account') renderAccount();
 }
 
 document.querySelectorAll('.sidebar .item').forEach((el) => {
@@ -80,15 +86,98 @@ const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------------- 全部设备 ---------------- */
-function renderDevices() {
-  const list = loadList(LS_RECENT);
+async function refreshAcctDevices() {
+  if (!state.acct || !state.acct.loggedIn) { state.acctDevices = []; return []; }
+  try {
+    const r = await invoke('acct_devices');
+    state.acctDevices = (r && r.devices) || [];
+  } catch (e) {
+    state.acctDevices = [];
+    log('拉取账号设备失败: ' + e);
+  }
+  return state.acctDevices;
+}
+
+function acctDeviceRow(d, opts = {}) {
+  const name = d.name || '未命名设备';
+  const id = d.id || d.deviceId || '';
+  const online = !!d.online;
+  const relay = d.relayCode || '';
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `
+    <div class="avatar" style="background:${online ? 'var(--accent)' : '#b7c0cc'}">${escapeHtml(name.slice(0, 1))}</div>
+    <div class="meta">
+      <div class="name">${escapeHtml(name)}${d.self ? ' <span class="badge">本机</span>' : ''}</div>
+      <div class="sub"><span class="badge ${online ? 'on' : ''}">${online ? '在线' : '离线'}</span>
+        设备码 ${escapeHtml(id)}${relay ? ' · 中继 ' + escapeHtml(relay) : (online ? ' · 未上报中继码' : '')}</div>
+    </div>
+    <div class="ops">
+      <button class="btn text" data-act="use">连接</button>
+      <button class="btn text" data-act="unbind">解绑</button>
+    </div>`;
+  row.querySelector('[data-act="use"]').onclick = () => {
+    if (!d.relayCode) { log(`${name} 还没上报中继码，先在对方机器上启动被控服务`); return; }
+    setMode('relay');
+    $('peerDevice').value = d.relayCode;
+    if (d.relayHost) {
+      $('peerId').value = d.relayHost;
+      $('peerPort').value = d.relayPort || 9443;
+      log(`已填入 ${name} 的中继参数（${d.relayHost}:${d.relayPort || 9443} · 设备码 ${d.relayCode}），补上识别码后连接`);
+    } else {
+      log(`已填入 ${name} 的中继设备码 ${d.relayCode}，中继服务器地址请手填`);
+    }
+    showPage('assist');
+    $('peerPin').focus();
+  };
+  row.querySelector('[data-act="unbind"]').onclick = async () => {
+    try {
+      await invoke('acct_unbind', { deviceId: id });
+      log('已解绑设备 ' + id);
+      await loadAcct();
+      renderAccount();
+      renderDevices();
+    } catch (e) { log('解绑失败: ' + e); }
+  };
+  if (opts.noUnbind) row.querySelector('[data-act="unbind"]').remove();
+  return row;
+}
+
+async function renderDevices() {
+  const local = loadList(LS_RECENT);
   const box = $('deviceList');
   box.innerHTML = '';
-  $('deviceEmpty').classList.toggle('show', list.length === 0);
-  list.forEach((e, i) => {
+  const acct = state.acct && state.acct.loggedIn ? await refreshAcctDevices() : [];
+  const loggedIn = !!(state.acct && state.acct.loggedIn);
+
+  if (loggedIn) {
+    const head = document.createElement('div');
+    head.className = 'section-title';
+    head.style.cssText = 'font-size:12px;color:var(--text-sub);padding:4px 4px 6px';
+    head.textContent = '账号设备';
+    box.appendChild(head);
+    if (!acct.length) {
+      const hint = document.createElement('div');
+      hint.className = 'empty show';
+      hint.textContent = '这个账号还没有设备 · 在被控机器上绑定后自动出现';
+      box.appendChild(hint);
+    } else {
+      acct.forEach((d) => box.appendChild(acctDeviceRow(d)));
+    }
+  }
+
+  if (local.length) {
+    const head = document.createElement('div');
+    head.className = 'section-title';
+    head.style.cssText = 'font-size:12px;color:var(--text-sub);padding:12px 4px 6px';
+    head.textContent = '本机连接记录';
+    box.appendChild(head);
+  }
+
+  local.forEach((e, i) => {
     const name = e.relay ? `设备码 ${e.deviceCode || '••••'}` : e.host;
     const row = document.createElement('div');
-    row.className = 'row';
+    row.className = 'row local';
     row.innerHTML = `
       <div class="avatar">${escapeHtml((name || '?').slice(0, 1))}</div>
       <div class="meta">
@@ -101,7 +190,8 @@ function renderDevices() {
       </div>`;
     box.appendChild(row);
   });
-  box.querySelectorAll('button[data-act]').forEach((b) => {
+  // 只给本机记录行绑事件，不要覆盖账号设备行的按钮
+  box.querySelectorAll('.row.local button[data-act]').forEach((b) => {
     b.onclick = () => {
       const l = loadList(LS_RECENT);
       const e = l[+b.dataset.i];
@@ -117,6 +207,11 @@ function renderDevices() {
       doConnect();
     };
   });
+
+  $('deviceEmpty').classList.toggle('show', !local.length && !acct.length);
+  $('deviceEmpty').textContent = loggedIn
+    ? '账号里没有设备，本机也没有连接记录'
+    : '暂无设备 · 登录账号后这里会列出你的设备';
 }
 
 function fillPeer(e) {
@@ -252,7 +347,144 @@ $('copyShare').onclick = async () => {
   } catch { log('复制失败'); }
 };
 
-/* ---------------- 会话页交互 ---------------- */
+/* ---------------- 账号 ---------------- */
+async function loadAcct() {
+  try { state.acct = await invoke('acct_status'); } catch { state.acct = null; }
+  return state.acct;
+}
+
+function renderAccount() {
+  const a = state.acct;
+  const logged = !!(a && a.loggedIn);
+  $('sideAvatar').textContent = logged ? (a.nickname || a.account || '?').slice(0, 1) : '登';
+  $('sideName').textContent = logged ? (a.nickname || a.account) : '未登录';
+  $('sideSub').textContent = logged
+    ? (a.hasDevice ? '本机已绑定账号设备' : '本机未绑定账号设备')
+    : '登录后同步设备列表';
+  $('sideAcctBtn').textContent = logged ? '管理' : '登录';
+
+  $('acctLoginPane').hidden = logged;
+  $('acctHome').hidden = !logged;
+  if (!logged) {
+    if (!$('acctServer').value) $('acctServer').value = (a && a.server) || 'http://127.0.0.1:9100';
+    return;
+  }
+  $('acctHomeName').textContent = a.nickname || a.account;
+  $('acctHomeId').textContent = a.account;
+  $('acctHomeServer').textContent = a.server || '—';
+  $('acctHomeDevice').textContent = a.deviceId || '未绑定';
+  $('acctBind').disabled = !!a.hasDevice;
+  $('acctBind').textContent = a.hasDevice ? '本机已绑定' : '绑定本机为账号设备';
+  refreshAcctSelf();
+  renderAcctDeviceList();
+}
+
+async function refreshAcctSelf() {
+  const a = state.acct;
+  if (!a || !a.loggedIn || !a.hasDevice) { $('acctHomeRelay').textContent = '—'; return; }
+  try {
+    const d = await invoke('acct_find', { deviceId: a.deviceId });
+    $('acctHomeRelay').textContent = d.relayCode
+      ? `${d.relayCode}（${d.online ? '在线' : '离线'}）`
+      : (d.online ? '未上报（被控服务没开）' : '—');
+    $('acctHomeHint').textContent = d.online
+      ? `最近上报 ${new Date(d.lastSeen).toLocaleTimeString('zh-CN', { hour12: false })}`
+      : '账号服务还没收到心跳，启动被控服务后每 20 秒上报一次';
+  } catch (e) {
+    $('acctHomeRelay').textContent = '—';
+    $('acctHomeHint').textContent = '查询失败: ' + e;
+  }
+}
+
+async function renderAcctDeviceList() {
+  const box = $('acctDeviceList');
+  box.innerHTML = '';
+  if (!state.acct || !state.acct.loggedIn) { $('acctDeviceEmpty').classList.add('show'); return; }
+  const list = await refreshAcctDevices();
+  $('acctDeviceEmpty').classList.toggle('show', list.length === 0);
+  list.forEach((d) => box.appendChild(acctDeviceRow(d)));
+  setTimeout(refreshAcctSelf, 300);
+}
+
+/* 登录 / 注册切换 */
+document.querySelectorAll('#acctSeg .seg-item').forEach((b) => {
+  b.onclick = () => {
+    state.acctMode = b.dataset.mode;
+    document.querySelectorAll('#acctSeg .seg-item').forEach((x) => x.classList.toggle('active', x === b));
+    const reg = state.acctMode === 'register';
+    $('acctNickField').hidden = !reg;
+    $('acctSubmit').textContent = reg ? '注册' : '登录';
+  };
+});
+
+$('acctSubmit').onclick = async () => {
+  const server = $('acctServer').value.trim();
+  const account = $('acctAccount').value.trim();
+  const password = $('acctPassword').value;
+  const nickname = $('acctNickname').value.trim();
+  const setSt = (t, c) => { $('acctStatus').textContent = t; $('acctStatus').style.color = c || 'var(--text-sub)'; };
+  if (!account) { setSt('请填账号', 'var(--danger)'); return; }
+  if (password.length < 6) { setSt('密码至少 6 位', 'var(--danger)'); return; }
+  setSt(state.acctMode === 'register' ? '注册中…' : '登录中…');
+  $('acctSubmit').disabled = true;
+  try {
+    const r = state.acctMode === 'register'
+      ? await invoke('acct_register', { server, account, password, nickname })
+      : await invoke('acct_login', { server, account, password });
+    state.acct = r;
+    setSt('');
+    $('acctPassword').value = '';
+    log((state.acctMode === 'register' ? '注册并登录成功：' : '登录成功：') + (r.nickname || r.account));
+    renderAccount();
+    renderDevices();
+  } catch (e) {
+    setSt(String(e), 'var(--danger)');
+  } finally {
+    $('acctSubmit').disabled = false;
+  }
+};
+
+$('acctBind').onclick = async () => {
+  $('acctBind').disabled = true;
+  try {
+    const name = await invoke('host_name');
+    state.acct = await invoke('acct_bind_device', { name });
+    log('已绑定本机为账号设备 ' + state.acct.deviceId);
+    await invoke('acct_heartbeat_now').catch(() => {});
+    renderAccount();
+    renderDevices();
+  } catch (e) {
+    log('绑定失败: ' + e);
+    $('acctBind').disabled = false;
+  }
+};
+
+$('acctHeartbeat').onclick = async () => {
+  try {
+    await invoke('acct_heartbeat_now');
+    log('已上报在线状态');
+    refreshAcctSelf();
+  } catch (e) { log('上报失败: ' + e); }
+};
+
+$('acctLogout').onclick = async () => {
+  try {
+    await invoke('acct_logout');
+    await loadAcct();
+    state.acctDevices = [];
+    log('已退出账号');
+    renderAccount();
+    renderDevices();
+  } catch (e) { log('退出失败: ' + e); }
+};
+
+$('sideAccount').onclick = (ev) => {
+  if (ev.target.id === 'sideAcctBtn') ev.stopPropagation();
+  showPage('account');
+};
+$('sideAcctBtn').onclick = (ev) => { ev.stopPropagation(); showPage('account'); };
+
+
 document.querySelectorAll('#qualityGrid .q').forEach((b) => {
   b.onclick = () => {
     invoke('set_quality', { bitrate: +b.dataset.br, drop: +b.dataset.div })
@@ -507,12 +739,23 @@ async function boot() {
     $('aboutInfo').textContent = 'VANTA 桌面端 · Tauri 版 ' + ver;
   } catch { }
 
+  // 账号状态
+  await loadAcct();
+  renderAccount();
+  // 账号设备每 30 秒刷新一次在线状态
+  setInterval(() => {
+    if (state.acct && state.acct.loggedIn && state.page === 'devices') renderDevices();
+    if (state.acct && state.acct.loggedIn && state.page === 'account') renderAcctDeviceList();
+  }, 30000);
+
   renderDevices();
   renderChips();
   renderFav();
   showPage('devices');
   log('VANTA 桌面端已启动（Tauri 版）');
 }
+
+$('deviceRefresh').onclick = () => renderDevices();
 
 /* 被控计时 */
 let ctrlTimerId = null;

@@ -10,7 +10,9 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
 
+import com.vanta.remote.net.AccountClient;
 import com.vanta.remote.ui.HostActivity;
+import com.vanta.remote.util.AccountStore;
 
 /**
  * 被控端前台服务。
@@ -64,6 +66,7 @@ public final class HostService extends Service implements PinGate {
     private String mode = "lan";
     private int bitrate;
     private Thread notifThread;
+    private Thread acctThread;
 
     public static boolean isRunning() {
         return server != null || relay != null;
@@ -137,6 +140,7 @@ public final class HostService extends Service implements PinGate {
         }
         startNotificationLoop();
         startTtlWatcher();
+        startAccountHeartbeat();
         if (HostCore.pinTtlMin > 0) {
             HostCore.log("PIN 有效期 " + HostCore.pinTtlMin + " 分钟"
                     + (HostCore.pinExpired ? "（当前已过期）" : ""));
@@ -297,6 +301,10 @@ public final class HostService extends Service implements PinGate {
     }
 
     private void stopAll() {
+        if (acctThread != null) {
+            acctThread.interrupt();
+            acctThread = null;
+        }
         if (server != null) {
             server.stop();
             server = null;
@@ -309,6 +317,39 @@ public final class HostService extends Service implements PinGate {
         HostCore.running = false;
         HostCore.clientConnected = false;
         HostCore.notifyChanged();
+    }
+
+    /**
+     * 账号心跳：本机作为被控端在线时，每 20 秒向账号服务上报一次，
+     * 同时把中继设备码与中继服务器地址带上去，控制端就不用互抄了。
+     * 没登录 / 没绑定设备时这个线程什么都不做。
+     */
+    private void startAccountHeartbeat() {
+        if (acctThread != null) return;
+        acctThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (isRunning()) {
+                    try {
+                        AccountStore.Snapshot s = AccountStore.load(HostService.this);
+                        if (s.loggedIn() && s.hasDevice()) {
+                            String code = HostCore.deviceCode != null && HostCore.deviceCode.length() > 0
+                                    ? HostCore.deviceCode : pin;
+                            AccountClient.heartbeat(s.server, s.deviceId, s.deviceSecret,
+                                    code, relayHostCached, relayPortCached);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Thread.sleep(20000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }
+        }, "vanta-acct-hb");
+        acctThread.setDaemon(true);
+        acctThread.start();
     }
 
     @Override
