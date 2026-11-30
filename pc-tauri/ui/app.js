@@ -103,33 +103,49 @@ function acctDeviceRow(d, opts = {}) {
   const id = d.id || d.deviceId || '';
   const online = !!d.online;
   const relay = d.relayCode || '';
+  const lanIp = d.lanIp || '';
+  const lanPort = d.lanPort || 0;
   const row = document.createElement('div');
   row.className = 'row';
+  const lanText = lanIp ? ` · 局域网 ${lanIp}${lanPort ? ':' + lanPort : ''}` : '';
   row.innerHTML = `
     <div class="avatar" style="background:${online ? 'var(--accent)' : '#b7c0cc'}">${escapeHtml(name.slice(0, 1))}</div>
     <div class="meta">
       <div class="name">${escapeHtml(name)}${d.self ? ' <span class="badge">本机</span>' : ''}</div>
       <div class="sub"><span class="badge ${online ? 'on' : ''}">${online ? '在线' : '离线'}</span>
-        设备码 ${escapeHtml(id)}${relay ? ' · 中继 ' + escapeHtml(relay) : (online ? ' · 未上报中继码' : '')}</div>
+        设备码 ${escapeHtml(id)}${relay ? ' · 中继 ' + escapeHtml(relay) : ''}${lanText}</div>
     </div>
     <div class="ops">
-      <button class="btn text" data-act="use">连接</button>
+      <button class="btn text" data-act="lan"${lanIp ? '' : ' disabled'}>直连</button>
+      <button class="btn text" data-act="relay"${relay ? '' : ' disabled'}>中继</button>
       <button class="btn text" data-act="unbind">解绑</button>
     </div>`;
-  row.querySelector('[data-act="use"]').onclick = () => {
-    if (!d.relayCode) { log(`${name} 还没上报中继码，先在对方机器上启动被控服务`); return; }
+
+  // 局域网直连：填 IP + 端口
+  row.querySelector('[data-act="lan"]').onclick = () => {
+    setMode('lan');
+    $('peerId').value = lanIp;
+    $('peerPort').value = lanPort || 8899;
+    showPage('assist');
+    $('peerPin').focus();
+    log(`已填入 ${name} 的局域网地址 ${lanIp}:${lanPort || 8899}，补上识别码后连接`);
+  };
+
+  // 公网中继：填中继服务器 + 端口 + 设备码
+  row.querySelector('[data-act="relay"]').onclick = () => {
     setMode('relay');
-    $('peerDevice').value = d.relayCode;
+    $('peerDevice').value = relay;
     if (d.relayHost) {
       $('peerId').value = d.relayHost;
       $('peerPort').value = d.relayPort || 9443;
-      log(`已填入 ${name} 的中继参数（${d.relayHost}:${d.relayPort || 9443} · 设备码 ${d.relayCode}），补上识别码后连接`);
+      log(`已填入 ${name} 的中继参数（${d.relayHost}:${d.relayPort || 9443} · 设备码 ${relay}），补上识别码后连接`);
     } else {
-      log(`已填入 ${name} 的中继设备码 ${d.relayCode}，中继服务器地址请手填`);
+      log(`已填入 ${name} 的中继设备码 ${relay}，中继服务器地址请手填`);
     }
     showPage('assist');
     $('peerPin').focus();
   };
+
   row.querySelector('[data-act="unbind"]').onclick = async () => {
     try {
       await invoke('acct_unbind', { deviceId: id });
@@ -140,6 +156,10 @@ function acctDeviceRow(d, opts = {}) {
     } catch (e) { log('解绑失败: ' + e); }
   };
   if (opts.noUnbind) row.querySelector('[data-act="unbind"]').remove();
+  if (opts.selfOnly) {
+    row.querySelector('[data-act="lan"]').remove();
+    row.querySelector('[data-act="relay"]').remove();
+  }
   return row;
 }
 
@@ -162,7 +182,7 @@ async function renderDevices() {
       hint.textContent = '这个账号还没有设备 · 在被控机器上绑定后自动出现';
       box.appendChild(hint);
     } else {
-      acct.forEach((d) => box.appendChild(acctDeviceRow(d)));
+      acct.forEach((d) => box.appendChild(acctDeviceRow(d, { selfOnly: d.self })));
     }
   }
 
@@ -402,7 +422,7 @@ async function renderAcctDeviceList() {
   if (!state.acct || !state.acct.loggedIn) { $('acctDeviceEmpty').classList.add('show'); return; }
   const list = await refreshAcctDevices();
   $('acctDeviceEmpty').classList.toggle('show', list.length === 0);
-  list.forEach((d) => box.appendChild(acctDeviceRow(d)));
+  list.forEach((d) => box.appendChild(acctDeviceRow(d, { selfOnly: d.self })));
   setTimeout(refreshAcctSelf, 300);
 }
 

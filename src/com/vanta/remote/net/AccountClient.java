@@ -93,11 +93,12 @@ public final class AccountClient {
     }
 
     /**
-     * 被控端心跳：上报在线状态、中继设备码与中继服务器地址。
-     * relayCode 为空时服务端保留上次的值。
+     * 被控端心跳：上报在线状态、中继设备码、中继服务器与局域网地址。
+     * 空值不发送，服务端保留上次的值。
      */
     public static Resp heartbeat(String server, String deviceId, String deviceSecret,
-                                 String relayCode, String relayHost, int relayPort)
+                                 String relayCode, String relayHost, int relayPort,
+                                 String lanIp, int lanPort)
             throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("deviceId", deviceId);
@@ -105,6 +106,8 @@ public final class AccountClient {
         if (relayCode != null && relayCode.length() > 0) body.put("relayCode", relayCode);
         if (relayHost != null && relayHost.length() > 0) body.put("relayHost", relayHost);
         if (relayPort > 0) body.put("relayPort", relayPort);
+        if (lanIp != null && lanIp.length() > 0) body.put("lanIp", lanIp);
+        if (lanPort > 0) body.put("lanPort", lanPort);
         return post(server, "/api/device/hb", body, null);
     }
 

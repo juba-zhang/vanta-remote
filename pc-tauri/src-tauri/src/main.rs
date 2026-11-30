@@ -350,7 +350,15 @@ fn acct_heartbeat_now(state: State<'_, AppState>) -> Result<(), String> {
     }
     let relay_code = relay_code_now(&state.host);
     let (rh, rp) = relay_server_now();
-    account::heartbeat(&a, &relay_code, &rh, rp)
+    let (lip, lport) = lan_now(&state.host);
+    account::heartbeat(&a, &relay_code, &rh, rp, &lip, lport)
+}
+
+/// 本机被控服务监听端口 + 局域网地址（没开被控服务就只报地址）
+fn lan_now(host: &Arc<Mutex<host::Host>>) -> (String, u16) {
+    let ip = account::local_lan_ip();
+    let port = host.lock().map(|h| if h.is_running() { h.port() } else { 0 }).unwrap_or(0);
+    (ip, port)
 }
 
 /// 上报给账号服务的中继设备码：优先环境变量，其次用本机被控识别码
@@ -487,7 +495,8 @@ fn main() {
                     }
                     let code = relay_code_now(&host);
                     let (rh, rp) = relay_server_now();
-                    let _ = account::heartbeat(&a, &code, &rh, rp);
+                    let (lip, lport) = lan_now(&host);
+                    let _ = account::heartbeat(&a, &code, &rh, rp, &lip, lport);
                 });
             }
             Ok(())

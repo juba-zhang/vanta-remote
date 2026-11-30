@@ -39,7 +39,8 @@ fn main() {
     println!("deviceId={id} secret={}…", &secret[..8.min(secret.len())]);
 
     println!("== 心跳（带中继码） ==");
-    account::heartbeat(&a, "RELAY99", "relay.example.com", 9443).expect("心跳失败");
+    account::heartbeat(&a, "RELAY99", "relay.example.com", 9443, "192.168.1.50", 8899)
+        .expect("心跳失败");
     println!("心跳成功");
 
     println!("== 设备列表 ==");

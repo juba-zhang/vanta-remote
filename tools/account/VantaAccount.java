@@ -49,9 +49,9 @@ import java.util.concurrent.Executors;
  *   POST /api/login              {account,password}                → {token,user:{account,nickname}}
  *   GET  /api/me                 (Bearer)                          → {account,nickname,devices}
  *   POST /api/device/bind        (Bearer) {name}                   → {deviceId,deviceSecret}
- *   GET  /api/device/list        (Bearer)                          → {devices:[{id,name,online,lastSeen,relayCode}]}
+ *   GET  /api/device/list        (Bearer)                          → {devices:[{id,name,online,lastSeen,relayCode,relayHost,relayPort,lanIp,lanPort}]}
  *   POST /api/device/unbind      (Bearer) {deviceId}               → {ok}
- *   POST /api/device/hb          {deviceId,deviceSecret,relayCode,relayHost,relayPort} → {ok}（被控端心跳）
+ *   POST /api/device/hb          {deviceId,deviceSecret,relayCode,relayHost,relayPort,lanIp,lanPort} → {ok}（被控端心跳）
  *   GET  /api/device/find        (Bearer) ?deviceId=xxx            → {id,name,online,relayCode,lastSeen}
  *   GET  /api/health                                               → {ok,time,users,devices}
  */
@@ -297,6 +297,20 @@ public final class VantaAccount {
             } catch (NumberFormatException ignored) {
             }
         }
+        String lanIp = norm(req.getOrDefault("lanIp", ""));
+        if (!lanIp.isEmpty() && lanIp.length() <= 64) {
+            d.lanIp = lanIp;
+        }
+        String lanPort = norm(req.getOrDefault("lanPort", ""));
+        if (!lanPort.isEmpty()) {
+            try {
+                int p = Integer.parseInt(lanPort);
+                if (p > 0 && p < 65536) {
+                    d.lanPort = p;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
         heartbeat.put(id, d.lastSeen);
         saveThrottled();
         json(ex, 200, "{\"ok\":true}");
@@ -409,6 +423,17 @@ public final class VantaAccount {
                         } catch (NumberFormatException ignored) {
                         }
                     }
+                    if (f.length >= 12) {
+                        d.lanIp = f[10];
+                        try {
+                            d.lanPort = Integer.parseInt(f[11]);
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                    // 服务刚重启时按上次心跳续上在线状态，避免所有设备瞬间变离线
+                    if (System.currentTimeMillis() - d.lastSeen < hbTtlSec * 1000L) {
+                        heartbeat.put(d.id, d.lastSeen);
+                    }
                     devices.put(d.id, d);
                 }
             } catch (Throwable ignored) {
@@ -430,7 +455,8 @@ public final class VantaAccount {
                     .append(d.account).append('\t').append(sanitize(d.name)).append('\t')
                     .append(d.createdAt).append('\t').append(d.lastSeen).append('\t')
                     .append(sanitize(d.relayCode)).append('\t')
-                    .append(sanitize(d.relayHost)).append('\t').append(d.relayPort).append('\n');
+                    .append(sanitize(d.relayHost)).append('\t').append(d.relayPort).append('\t')
+                    .append(sanitize(d.lanIp)).append('\t').append(d.lanPort).append('\n');
         }
         try {
             Files.createDirectories(dataFile.toAbsolutePath().getParent());
@@ -555,7 +581,9 @@ public final class VantaAccount {
         sb.append("\"lastSeen\":").append(d.lastSeen).append(',');
         sb.append("\"relayCode\":").append(quote(d.relayCode == null ? "" : d.relayCode)).append(',');
         sb.append("\"relayHost\":").append(quote(d.relayHost == null ? "" : d.relayHost)).append(',');
-        sb.append("\"relayPort\":").append(d.relayPort);
+        sb.append("\"relayPort\":").append(d.relayPort).append(',');
+        sb.append("\"lanIp\":").append(quote(d.lanIp == null ? "" : d.lanIp)).append(',');
+        sb.append("\"lanPort\":").append(d.lanPort);
         if (!withId) {
             sb.append(",\"createdAt\":").append(d.createdAt);
         }
@@ -711,6 +739,8 @@ public final class VantaAccount {
         String relayCode = "";
         String relayHost = "";
         int relayPort = 0;
+        String lanIp = "";
+        int lanPort = 0;
     }
 
     @SuppressWarnings("unused")

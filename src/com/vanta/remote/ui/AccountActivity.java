@@ -370,6 +370,8 @@ public final class AccountActivity extends Activity {
             String relayCode = MiniJson.str(d, "relayCode");
             String relayHost = MiniJson.str(d, "relayHost");
             int relayPort = MiniJson.num(d, "relayPort", 0);
+            String lanIp = MiniJson.str(d, "lanIp");
+            int lanPort = MiniJson.num(d, "lanPort", 0);
             boolean self = id.equals(me.deviceId);
 
             LinearLayout row = Ui.row(this);
@@ -395,14 +397,17 @@ public final class AccountActivity extends Activity {
             col.addView(t);
             StringBuilder sub = new StringBuilder(online ? "在线" : "离线");
             sub.append(" · ").append(id);
+            if (lanIp.length() > 0) sub.append(" · 局域网 ").append(lanIp);
             if (relayCode.length() > 0) sub.append(" · 中继 ").append(relayCode);
             TextView s2 = Ui.text(this, sub.toString(), 11.5f, Ui.TEXT_DIM);
             s2.setPadding(0, Ui.dp(this, 3), 0, 0);
             col.addView(s2);
             row.addView(col);
 
-            final boolean canConnect = relayCode.length() > 0 && !self;
-            TextView open = Ui.text(this, self ? "—" : (canConnect ? "连接 ›" : "离线"),
+            final boolean hasLan = lanIp.length() > 0;
+            final boolean hasRelay = relayCode.length() > 0;
+            final boolean canConnect = !self && (hasLan || hasRelay);
+            TextView open = Ui.text(this, self ? "—" : (canConnect ? (hasLan ? "直连 ›" : "中继 ›") : "离线"),
                     13f, canConnect ? Ui.ACCENT : Ui.TEXT_FAINT);
             open.setTypeface(Ui.SANS_MED);
             open.setPadding(Ui.dp(this, 10), 0, 0, 0);
@@ -411,15 +416,28 @@ public final class AccountActivity extends Activity {
                 row.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        openController(relayHost, relayPort, relayCode);
+                        if (hasLan) {
+                            openControllerLan(lanIp, lanPort);
+                        } else {
+                            openController(relayHost, relayPort, relayCode);
+                        }
                     }
                 });
             }
             deviceBox.addView(row);
         }
-        TextView tip = Ui.text(this, "点设备会把中继参数填进控制端，识别码（PIN）还是要问被控端", 11.5f, Ui.TEXT_FAINT);
+        TextView tip = Ui.text(this, "点设备会把地址参数填进控制端，识别码（PIN）还是要问被控端", 11.5f, Ui.TEXT_FAINT);
         tip.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), 0, 0);
         deviceBox.addView(tip);
+    }
+
+    /** 局域网直连：把 IP + 端口填进控制端。 */
+    private void openControllerLan(String lanIp, int lanPort) {
+        Intent i = new Intent(this, ControllerActivity.class);
+        i.putExtra("prefill", true);
+        i.putExtra("ip", lanIp);
+        i.putExtra("port", lanPort > 0 ? lanPort : 8899);
+        startActivity(i);
     }
 
     private void openController(String relayHost, int relayPort, String relayCode) {

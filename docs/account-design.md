@@ -23,7 +23,7 @@ java -jar vanta-account.jar --port 9100 --data D:\vanta\account.tsv --secret D:\
 
 ```
 U  账号  salt(base64)  pbkdf2摘要(base64)  昵称  创建时间
-D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  中继设备码  中继服务器  中继端口
+D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  中继设备码  中继服务器  中继端口  局域网地址  局域网端口
 ```
 
 口令使用 **PBKDF2WithHmacSHA256（12 万次迭代 + 16 字节随机盐）**，文件里没有明文口令。
@@ -39,10 +39,10 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 | POST | `/api/login` | `{account,password}` | `{token,user:{account,nickname}}` |
 | GET | `/api/me` | — | `{account,nickname,devices}` |
 | POST | `/api/device/bind` | `{name}` | `{deviceId,deviceSecret}` |
-| GET | `/api/device/list` | — | `{devices:[{id,name,online,lastSeen,relayCode,relayHost,relayPort}]}` |
+| GET | `/api/device/list` | — | `{devices:[{id,name,online,lastSeen,relayCode,relayHost,relayPort,lanIp,lanPort}]}` |
 | POST | `/api/device/unbind` | `{deviceId}` | `{ok}` |
-| POST | `/api/device/hb` | `{deviceId,deviceSecret,relayCode,relayHost,relayPort}` | `{ok}`（被控端心跳） |
-| GET | `/api/device/find?deviceId=xxx` | — | `{id,name,online,lastSeen,relayCode,relayHost,relayPort,createdAt}` |
+| POST | `/api/device/hb` | `{deviceId,deviceSecret,relayCode,relayHost,relayPort,lanIp,lanPort}` | `{ok}`（被控端心跳） |
+| GET | `/api/device/find?deviceId=xxx` | — | `{id,name,online,lastSeen,relayCode,relayHost,relayPort,lanIp,lanPort,createdAt}` |
 | GET | `/api/health` | — | `{ok,time,users,devices}` |
 
 约定：
@@ -50,8 +50,10 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 - 账号 3–32 字符，允许字母数字与 `_ - @ .`；密码至少 6 位
 - 注册重名 → `409`；登录失败 → `401`（不区分账号不存在与密码错误）
 - 设备密钥只用于设备侧心跳校验；控制端查设备时用账号令牌 + 归属校验
-- `relayCode` / `relayHost` / `relayPort` 由被控端心跳上报；控制端点一下设备就能把
-  中继地址、端口、设备码全部填好，**只剩识别码（PIN）要问被控端** —— PIN 是鉴权边界，故意不进账号
+- `relayCode` / `relayHost` / `relayPort` / `lanIp` / `lanPort` 都由被控端心跳上报；
+  控制端的设备行给了「直连」「中继」两个按钮，点一下就把地址、端口、设备码全部填好，
+  **只剩识别码（PIN）要问被控端** —— PIN 是鉴权边界，故意不进账号
+- 服务重启后按上次心跳续上在线状态（心跳时间还在 TTL 内就仍算在线）
 
 ## 已验证
 
@@ -62,9 +64,9 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 | 注册 / 重复注册 | `200` / `409` |
 | 登录 / 错误密码 / 无令牌 | `200` / `401` / `401` |
 | 绑定设备 | 9 位设备 ID + 24 位设备密钥 |
-| 心跳 + 列表 | `online:true`，`relayCode` + `relayHost` + `relayPort` 全带上 |
+| 心跳 + 列表 | `online:true`，中继设备码/中继地址/局域网地址全部带上 |
 | 伪造设备密钥心跳 | `401` |
-| 重启服务后登录 | 账号仍在（TSV 持久化） |
+| 重启服务后登录 | 账号仍在（TSV 持久化），TTL 内的设备仍算在线 |
 | 心跳 TTL=3 秒 | 4 秒后 `online:false` |
 | 数据文件 | 只有 PBKDF2 摘要与盐，无明文口令 |
 
@@ -76,9 +78,10 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 | 注册 → 切到已登录卡片，侧栏显示昵称 | 通过 |
 | 被控服务启动后绑定本机 | 设备 ID 回显，按钮变「本机已绑定」 |
 | 「立即上报在线」 | 中继码显示为 `PIN（在线）` |
-| 「全部设备」列出账号设备 | 在线徽标 + 设备码 + 中继码 + 连接/解绑 |
+| 「全部设备」列出账号设备 | 在线徽标 + 设备码 + 中继码 + 局域网地址 |
 | 界面上的「解绑」按钮 | 列表清空，本机设备复位 |
 | 退出登录 | 回到登录表单 |
+| **端到端：账号 → 局域网直连 → 真画面** | 点「直连」自动填 `10.124.138.143:9200`，补 PIN 后连上：3.5 秒 40 帧、2400×1080、12 fps · 13.6 Mbps |
 
 安卓端（MuMu 模拟器 + `adb reverse tcp:9100`，实测）：
 
@@ -87,8 +90,8 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 | 首页账号行 | 未登录 → 显示「登录后设备列表跟着账号走」 |
 | 注册并登录 | 账号页切到已登录卡片，昵称/账号/服务正确 |
 | 绑定本机 | 设备 ID 回显，列表出现「型号（本机）· 离线」 |
-| 启动被控服务后刷新 | 变「在线」，说明 HostService 心跳线程在跑 |
-| 点设备 | 把中继服务器/端口/设备码填进控制端（PIN 需手填） |
+| 启动被控服务后刷新 | 变「在线 · 设备码 · 局域网 10.0.2.15」，HostService 心跳线程在跑 |
+| 点设备 | 优先把局域网 IP/端口、其次中继参数填进控制端（PIN 需手填） |
 
 ## 部署
 
@@ -131,9 +134,10 @@ adb reverse tcp:9100 tcp:9100
 
 ## 客户端接入
 
-- 桌面端（Tauri 0.2.0）：侧栏账号块 + 账号页 + 「全部设备」账号设备列表；
+- 桌面端（Tauri 0.2.0）：侧栏账号块 + 账号页 + 「全部设备」账号设备列表（直连/中继两个按钮）；
   `acct_*` 一组 Tauri 命令，令牌存 `%APPDATA%\VANTA\account.json`
-- 桌面端作为被控端：绑定后每 20 秒 `POST /api/device/hb`，上报本机 PIN 与中继信息；
-  中继服务器来自环境变量 `VANTA_RELAY_HOST` / `VANTA_RELAY_PORT`（也可以 `VANTA_RELAY_DEVICE` 指定设备码）
-- 安卓端（1.7）：首页账号入口 + 账号页（注册/登录/绑定/设备列表），
-  `HostService` 后台线程每 20 秒上报心跳与中继信息
+- 桌面端作为被控端：绑定后每 20 秒 `POST /api/device/hb`，上报本机 PIN、局域网地址与监听端口；
+  中继服务器来自环境变量 `VANTA_RELAY_HOST` / `VANTA_RELAY_PORT`（也可 `VANTA_RELAY_DEVICE` 指定设备码）
+- 安卓端（1.8）：首页账号入口 + 账号页（注册/登录/绑定/设备列表），
+  `HostService` 后台线程每 20 秒上报心跳、中继信息与局域网地址
+- 连接时的鉴权仍然走原来的 PIN 握手：账号只负责「找到设备 + 填好地址」，不放行任何鉴权

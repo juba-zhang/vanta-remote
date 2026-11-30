@@ -34,6 +34,20 @@ pub fn default_server() -> String {
     std::env::var("VANTA_ACCOUNT_SERVER").unwrap_or_else(|_| "http://127.0.0.1:9100".to_string())
 }
 
+/// 本机局域网地址：连一个公网地址看内核选了哪个源地址（不真发包）。
+pub fn local_lan_ip() -> String {
+    match std::net::UdpSocket::bind("0.0.0.0:0") {
+        Ok(s) => match s.connect("8.8.8.8:80") {
+            Ok(_) => s
+                .local_addr()
+                .map(|a| a.ip().to_string())
+                .unwrap_or_default(),
+            Err(_) => String::new(),
+        },
+        Err(_) => String::new(),
+    }
+}
+
 fn store_path() -> PathBuf {
     let base = std::env::var("APPDATA")
         .or_else(|_| std::env::var("HOME"))
@@ -266,8 +280,16 @@ pub fn unbind(a: &Account, device_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 设备心跳：同时把中继设备码与中继服务器地址上报给账号服务，控制端就不用再手抄。
-pub fn heartbeat(a: &Account, relay_code: &str, relay_host: &str, relay_port: u16) -> Result<(), String> {
+/// 设备心跳：同时上报中继设备码/中继服务器与局域网地址，
+/// 控制端在账号设备列表里点一下就能把参数填好，只剩识别码要问。
+pub fn heartbeat(
+    a: &Account,
+    relay_code: &str,
+    relay_host: &str,
+    relay_port: u16,
+    lan_ip: &str,
+    lan_port: u16,
+) -> Result<(), String> {
     if a.device_id.is_empty() || a.device_secret.is_empty() {
         return Err("本机还没绑定为账号设备".into());
     }
@@ -277,6 +299,8 @@ pub fn heartbeat(a: &Account, relay_code: &str, relay_host: &str, relay_port: u1
         "relayCode": relay_code,
         "relayHost": relay_host,
         "relayPort": relay_port,
+        "lanIp": lan_ip,
+        "lanPort": lan_port,
     })
     .to_string();
     let (st, resp) = request(&a.server, "POST", "/api/device/hb", Some(&body), None)?;

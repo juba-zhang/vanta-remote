@@ -335,8 +335,10 @@ public final class HostService extends Service implements PinGate {
                         if (s.loggedIn() && s.hasDevice()) {
                             String code = HostCore.deviceCode != null && HostCore.deviceCode.length() > 0
                                     ? HostCore.deviceCode : pin;
+                            String lanIp = firstLanIp();
+                            int lanPort = "lan".equals(mode) ? HostCore.port : 0;
                             AccountClient.heartbeat(s.server, s.deviceId, s.deviceSecret,
-                                    code, relayHostCached, relayPortCached);
+                                    code, relayHostCached, relayPortCached, lanIp, lanPort);
                         }
                     } catch (Throwable ignored) {
                     }
@@ -350,6 +352,26 @@ public final class HostService extends Service implements PinGate {
         }, "vanta-acct-hb");
         acctThread.setDaemon(true);
         acctThread.start();
+    }
+
+    /** 上报给账号服务的局域网地址：优先 192.168 / 10 / 172 段，跳过回环。 */
+    private static String firstLanIp() {
+        try {
+            for (String ip : com.vanta.remote.util.Util.localIps()) {
+                if (ip == null) continue;
+                if (ip.startsWith("127.") || ip.contains(":")) continue;
+                if (ip.startsWith("192.168.") || ip.startsWith("10.")
+                        || ip.startsWith("172.")) {
+                    return ip;
+                }
+            }
+            java.util.List<String> all = com.vanta.remote.util.Util.localIps();
+            for (String ip : all) {
+                if (ip != null && !ip.startsWith("127.") && !ip.contains(":")) return ip;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
     }
 
     @Override
