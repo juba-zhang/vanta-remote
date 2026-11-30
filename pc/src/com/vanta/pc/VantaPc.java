@@ -69,7 +69,7 @@ import java.util.concurrent.Executors;
  */
 public final class VantaPc extends JFrame {
 
-    static final String VERSION = "2.2";
+    static final String VERSION = "2.3";
 
     private final UuUi.UuShell shell;
 
@@ -100,6 +100,10 @@ public final class VantaPc extends JFrame {
     /** 命令行直连：java -jar vanta-pc.jar <host> <port> <pin> [relayDeviceCode] */
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
+            if (System.getProperty("vanta.debug") != null) {
+                System.out.println("[dbg] debug on");
+                System.out.flush();
+            }
             VantaPc app = new VantaPc();
             app.setVisible(true);
             String check = System.getenv("VANTA_UI_CHECK");
@@ -140,10 +144,55 @@ public final class VantaPc extends JFrame {
         private volatile boolean running;
         private volatile String codec = "h264";
         private final ExecutorService decode = Executors.newSingleThreadExecutor();
+        private final java.util.concurrent.atomic.AtomicLong frames =
+                new java.util.concurrent.atomic.AtomicLong();
+        private final java.util.concurrent.atomic.AtomicLong feeds =
+                new java.util.concurrent.atomic.AtomicLong();
+        private final java.util.concurrent.atomic.AtomicLong fedBytes =
+                new java.util.concurrent.atomic.AtomicLong();
+        private final java.util.concurrent.atomic.AtomicLong outBytes =
+                new java.util.concurrent.atomic.AtomicLong();
+        private static final boolean DBG = System.getenv("VANTA_DEBUG") != null
+                || System.getProperty("vanta.debug") != null;
+
+        private static void dbg(String msg) {
+            if (DBG) {
+                System.out.println("[ffmpeg] " + msg);
+                System.out.flush();
+            }
+        }
 
         FfmpegDecoder(String ffmpegPath, Sink sink) {
             this.ffmpegPath = ffmpegPath;
             this.sink = sink;
+        }
+
+        private volatile int major;
+        private boolean majorParsed;
+
+        /** ffmpeg 主版本号；-fps_mode 需要 5.1+，老版本就不加这个参数。 */
+        private int major() {
+            if (!majorParsed) {
+                majorParsed = true;
+                major = 99;
+                try {
+                    Process p = new ProcessBuilder(ffmpegPath, "-version").redirectErrorStream(true).start();
+                    try (java.io.BufferedReader r = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(p.getInputStream()))) {
+                        String line = r.readLine();
+                        if (line != null) {
+                            java.util.regex.Matcher m = java.util.regex.Pattern
+                                    .compile("version\\s+(\\d+)").matcher(line);
+                            if (m.find()) {
+                                major = Integer.parseInt(m.group(1));
+                            }
+                        }
+                    }
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
+            return major;
         }
 
         boolean start() {
@@ -154,10 +203,13 @@ public final class VantaPc extends JFrame {
                 cmd.add("-hide_banner");
                 cmd.add("-loglevel");
                 cmd.add("error");
-                cmd.add("-fflags");
-                cmd.add("nobuffer");
-                cmd.add("-flags");
-                cmd.add("low_delay");
+                // 注意：不要加 -fflags nobuffer / -flags low_delay，实测会让 ffmpeg 一帧都不输出
+                // （只有首个关键帧之后彻底停住，画面就"定格在第一帧"）。
+                // 低延迟改用下面这组：probesize/analyzeduration 压到最小 + passthrough 不补帧。
+                cmd.add("-probesize");
+                cmd.add("32");
+                cmd.add("-analyzeduration");
+                cmd.add("0");
                 cmd.add("-f");
                 cmd.add(codec);
                 cmd.add("-i");
@@ -168,6 +220,12 @@ public final class VantaPc extends JFrame {
                 cmd.add("mjpeg");
                 cmd.add("-q:v");
                 cmd.add("6");
+                cmd.add("-pix_fmt");
+                cmd.add("yuvj420p");
+                if (major() >= 5) {
+                    cmd.add("-fps_mode");
+                    cmd.add("passthrough");
+                }
                 cmd.add("pipe:1");
                 ProcessBuilder pb = new ProcessBuilder(cmd);
                 pb.redirectErrorStream(false);
@@ -177,6 +235,7 @@ public final class VantaPc extends JFrame {
                 startReader(proc.getInputStream());
                 startErrReader(proc.getErrorStream());
                 sink.onLog("ffmpeg 解码已启动（" + ffmpegPath + "）");
+                dbg("start codec=" + codec + " major=" + major() + " path=" + ffmpegPath);
                 return true;
             } catch (Throwable t) {
                 sink.onLog("ffmpeg 启动失败: " + t.getMessage());
@@ -196,7 +255,13 @@ public final class VantaPc extends JFrame {
             try {
                 stdin.write(data);
                 stdin.flush();
+                long k = feeds.incrementAndGet();
+                long total = fedBytes.addAndGet(data.length);
+                if (k <= 12 || k % 90 == 0) {
+                    dbg("送入 ffmpeg #" + k + " " + data.length + "B，累计 " + total + "B");
+                }
             } catch (Throwable t) {
+                dbg("feed 失败 → 停止解码: " + t);
                 stop();
             }
         }
@@ -233,6 +298,10 @@ public final class VantaPc extends JFrame {
                 try {
                     int n;
                     while (running && (n = in.read(buf)) > 0) {
+                        long total = outBytes.addAndGet(n);
+                        if (total % (256 * 1024) < n) {
+                            dbg("ffmpeg 输出累计 " + total + " 字节，已解 " + frames.get() + " 帧");
+                        }
                         for (int i = 0; i < n; i++) {
                             int b = buf[i] & 0xFF;
                             if (!inFrame) {
@@ -254,7 +323,12 @@ public final class VantaPc extends JFrame {
                                                 BufferedImage img = ImageIO.read(
                                                         new ByteArrayInputStream(jpeg));
                                                 if (img != null && sink != null) sink.onFrame(img);
-                                            } catch (Throwable ignored) {
+                                                long done = frames.incrementAndGet();
+                                                if (done <= 5 || done % 30 == 0) {
+                                                    dbg("解出帧 #" + done + " " + jpeg.length + "B");
+                                                }
+                                            } catch (Throwable t) {
+                                                dbg("jpeg 解码失败: " + t);
                                             }
                                         });
                                     }
@@ -266,8 +340,11 @@ public final class VantaPc extends JFrame {
                             }
                         }
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable t) {
+                    dbg("读线程异常退出: " + t);
                 }
+                dbg("读线程结束：running=" + running + " 已解 " + frames.get() + " 帧，输出 "
+                        + outBytes.get() + "B");
             }, "vanta-ffmpeg-out");
             reader.setDaemon(true);
             reader.start();
@@ -280,7 +357,10 @@ public final class VantaPc extends JFrame {
                             new java.io.InputStreamReader(err, "UTF-8"));
                     String line;
                     while ((line = r.readLine()) != null) {
-                        if (line.trim().length() > 0 && sink != null) sink.onLog("ffmpeg: " + line.trim());
+                        if (line.trim().length() > 0) {
+                            dbg("stderr: " + line.trim());
+                            if (sink != null) sink.onLog("ffmpeg: " + line.trim());
+                        }
                     }
                 } catch (Throwable ignored) {
                 }

@@ -2345,20 +2345,7 @@ final class UuUi {
             video.setHint("已断开，回到「开始协助」重新连接");
         }
 
-        private int dbgN;
-
         void onJpeg(BufferedImage img) {
-            String dir = System.getenv("VANTA_DUMP_FRAMES");
-            if (dir != null && img != null && (++dbgN % 60) == 0) {
-                try {
-                    java.io.File f = new java.io.File(dir, "frame-" + System.currentTimeMillis() + ".png");
-                    ImageIO.write(img, "png", f);
-                    System.out.println("[dbg] saved " + f.getName() + " " + img.getWidth() + "x"
-                            + img.getHeight());
-                    System.out.flush();
-                } catch (Throwable ignored) {
-                }
-            }
             SwingUtilities.invokeLater(() -> video.setImage(img));
         }
 

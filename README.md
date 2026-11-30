@@ -44,7 +44,7 @@
 
 两种方式任选：
 
-- **安装包（推荐）**：双击 `out/VANTA-PC-2.2-Setup.exe`，按提示安装。会装到 `%LOCALAPPDATA%\Programs\VANTA PC`，自动创建桌面与开始菜单快捷方式，可从「应用和功能」卸载（也可用安装目录里的 `uninstall.cmd`）。无需单独装 JDK。
+- **安装包（推荐）**：双击 `out/VANTA-PC-2.3-Setup.exe`，按提示安装。会装到 `%LOCALAPPDATA%\Programs\VANTA PC`，自动创建桌面与开始菜单快捷方式，可从「应用和功能」卸载（也可用安装目录里的 `uninstall.cmd`）。无需单独装 JDK。
 - **便携版**：`java -jar dist/vanta-pc.jar`（需 JDK 17+）；也可命令行直连：`java -jar vanta-pc.jar 192.168.1.23 8899 123456`。
 
 - **控制手机**：左侧「开始协助」页填对方地址 / 端口 / 识别码，点「连接」；鼠标点击拖拽即触摸，键盘直接输入。
