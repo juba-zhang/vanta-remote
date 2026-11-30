@@ -1,0 +1,134 @@
+//! VANTA 桌面端 Tauri 版入口。
+//!
+//! 第一阶段：局域网直连 + JPEG 帧直传（被控端本来就支持 JPEG 模式），
+//! 界面用 Web 技术还原网易 UU 远程的风格。
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod proto;
+mod session;
+
+use session::Session;
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, Manager, State};
+
+struct AppState {
+    session: Arc<Mutex<Session>>,
+}
+
+#[tauri::command]
+fn vanta_version() -> String {
+    format!("{} · Tauri", env!("CARGO_PKG_VERSION"))
+}
+
+#[tauri::command]
+fn connect(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    host: String,
+    port: u16,
+    pin: String,
+    relay: bool,
+    device_code: String,
+    tls: bool,
+) -> Result<(), String> {
+    let mut s = state.session.lock().map_err(|e| e.to_string())?;
+    s.connect(app, host, port, pin, relay, device_code, tls)
+}
+
+#[tauri::command]
+fn disconnect(state: State<'_, AppState>, reason: String) -> Result<(), String> {
+    let mut s = state.session.lock().map_err(|e| e.to_string())?;
+    s.disconnect(reason);
+    Ok(())
+}
+
+#[tauri::command]
+fn send_touch(state: State<'_, AppState>, x: i32, y: i32, action: u8) -> Result<(), String> {
+    let s = state.session.lock().map_err(|e| e.to_string())?;
+    s.send_touch(x, y, action)
+}
+
+#[tauri::command]
+fn send_key(state: State<'_, AppState>, code: i32) -> Result<(), String> {
+    let s = state.session.lock().map_err(|e| e.to_string())?;
+    s.send_key(code)
+}
+
+#[tauri::command]
+fn send_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
+    let s = state.session.lock().map_err(|e| e.to_string())?;
+    s.send_text(&text)
+}
+
+#[tauri::command]
+fn set_quality(state: State<'_, AppState>, bitrate: i32, drop: i32) -> Result<(), String> {
+    let s = state.session.lock().map_err(|e| e.to_string())?;
+    s.set_quality(bitrate, drop)
+}
+
+#[tauri::command]
+fn set_codec(state: State<'_, AppState>, codec: i32) -> Result<(), String> {
+    let s = state.session.lock().map_err(|e| e.to_string())?;
+    s.set_codec(codec)
+}
+
+#[tauri::command]
+fn set_audio(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    let s = state.session.lock().map_err(|e| e.to_string())?;
+    s.set_audio(on)
+}
+
+#[tauri::command]
+fn is_connected(state: State<'_, AppState>) -> bool {
+    state.session.lock().map(|s| s.is_connected()).unwrap_or(false)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .manage(AppState {
+            session: Arc::new(Mutex::new(Session::new())),
+        })
+        .setup(|app| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+            }
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let _ = handle.emit("ui-ready", ());
+            });
+            // 冒烟测试入口：VANTA_AUTOCONNECT=host:port:pin
+            if let Ok(spec) = std::env::var("VANTA_AUTOCONNECT") {
+                let parts: Vec<&str> = spec.split(':').collect();
+                if parts.len() >= 3 {
+                    let host = parts[0].to_string();
+                    let port: u16 = parts[1].parse().unwrap_or(8899);
+                    let pin = parts[2].to_string();
+                    let app2 = app.handle().clone();
+                    let sess = app.state::<AppState>().session.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(1500));
+                        if let Ok(mut s) = sess.lock() {
+                            let _ = s.connect(app2, host, port, pin, false, String::new(), false);
+                        }
+                    });
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            vanta_version,
+            connect,
+            disconnect,
+            send_touch,
+            send_key,
+            send_text,
+            set_quality,
+            set_codec,
+            set_audio,
+            is_connected
+        ])
+        .run(tauri::generate_context!())
+        .expect("VANTA 启动失败");
+}

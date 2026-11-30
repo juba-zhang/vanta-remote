@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>VANTA 远程桌面</title>
+<link rel="stylesheet" href="app.css" />
+</head>
+<body>
+
+<!-- 自绘标题栏 -->
+<header class="titlebar" data-tauri-drag-region>
+  <div class="titlebar-left" data-tauri-drag-region>
+    <span class="logo" data-tauri-drag-region></span>
+    <span class="app-name" data-tauri-drag-region>VANTA 远程桌面</span>
+    <span class="app-ver" id="appVer" data-tauri-drag-region>0.1.0 · Tauri</span>
+  </div>
+  <div class="titlebar-right">
+    <button class="winbtn" id="btnMin" title="最小化">&#x2013;</button>
+    <button class="winbtn" id="btnMax" title="最大化">&#x25A1;</button>
+    <button class="winbtn close" id="btnClose" title="关闭">&#x2715;</button>
+  </div>
+</header>
+
+<div class="body">
+  <!-- 左侧导航 -->
+  <nav class="sidebar">
+    <div class="group">
+      <div class="group-title">我的设备</div>
+      <div class="item" data-page="devices"><i class="ico ico-device"></i>全部设备</div>
+    </div>
+    <div class="group">
+      <div class="group-title">远程协助</div>
+      <div class="item active" data-page="assist"><i class="ico ico-assist"></i>开始协助</div>
+      <div class="item" data-page="fav"><i class="ico ico-star"></i>收藏设备</div>
+    </div>
+    <div class="group">
+      <div class="group-title">更多</div>
+      <div class="item" data-page="settings"><i class="ico ico-gear"></i>设置</div>
+    </div>
+  </nav>
+
+  <!-- 内容区 -->
+  <main class="content">
+
+    <!-- 全部设备 -->
+    <section class="page" id="page-devices">
+      <div class="page-head">
+        <h1>我的设备</h1>
+        <button class="btn ghost" id="clearRecent">清空记录</button>
+      </div>
+      <div class="list" id="deviceList"></div>
+      <div class="empty" id="deviceEmpty">暂无设备记录 · 用「开始协助」连一次就会出现在这里</div>
+    </section>
+
+    <!-- 开始协助 -->
+    <section class="page active" id="page-assist">
+      <div class="page-head"><h1>远程协助</h1></div>
+
+      <div class="card self">
+        <div class="self-left">
+          <div class="card-title">本设备 · 允许他人控制</div>
+          <div class="kv"><span class="k">本机识别码</span><span class="idcode" id="selfPin">------</span></div>
+          <div class="hint" id="selfAddr">未启动 · 打开右侧开关后手机即可连接</div>
+        </div>
+        <div class="self-right">
+          <button class="btn soft" id="copyShare">复制并分享</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">远控伙伴设备</div>
+        <div class="hint">通过对方的地址、端口与识别码启动远程控制</div>
+        <div class="seg" id="modeSeg">
+          <button class="seg-item active" data-mode="lan">局域网直连</button>
+          <button class="seg-item" data-mode="relay">公网中继</button>
+        </div>
+        <div class="fields">
+          <label class="field"><span>伙伴的地址</span><input id="hostInput" placeholder="被控端 IP 或中继地址" value="127.0.0.1" /></label>
+          <label class="field narrow"><span>端口</span><input id="portInput" placeholder="8899" value="8899" /></label>
+          <label class="field"><span>识别码</span><input id="pinInput" placeholder="验证码" /></label>
+          <label class="field"><span>设备码（中继）</span><input id="deviceInput" placeholder="设备码" disabled /></label>
+        </div>
+        <div class="actions">
+          <label class="check"><input type="checkbox" id="tlsCheck" checked /><span>使用 TLS 加密</span></label>
+          <button class="btn primary" id="connectBtn">连接</button>
+          <span class="status" id="connStatus">未连接</span>
+        </div>
+        <div class="recent-head">
+          <span class="hint">最近连接</span>
+          <button class="btn text" id="clearRecent2">清空记录</button>
+        </div>
+        <div class="chips" id="recentChips"><span class="hint">还没有记录</span></div>
+      </div>
+
+      <div class="card grow">
+        <div class="card-title small">运行日志</div>
+        <pre class="log" id="logArea"></pre>
+      </div>
+    </section>
+
+    <!-- 收藏设备 -->
+    <section class="page" id="page-fav">
+      <div class="page-head">
+        <h1>收藏设备</h1>
+        <button class="btn soft" id="addFav">添加收藏设备</button>
+      </div>
+      <div class="list" id="favList"></div>
+      <div class="empty" id="favEmpty">暂无收藏设备</div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="page" id="page-settings">
+      <div class="page-head"><h1>设置</h1></div>
+      <div class="card">
+        <div class="card-title">画面解码</div>
+        <div class="hint">当前版本走 JPEG 直传（被控端原生支持）；H.264/ffmpeg 解码在下一个里程碑接入</div>
+        <div class="seg" id="decodeSeg">
+          <button class="seg-item active" data-decode="jpeg">JPEG 直传</button>
+          <button class="seg-item disabled" data-decode="ffmpeg" disabled>ffmpeg（TODO）</button>
+        </div>
+      </div>
+      <div class="card grow">
+        <div class="card-title small">运行日志</div>
+        <pre class="log" id="logArea2"></pre>
+      </div>
+    </section>
+
+    <!-- 远程会话 -->
+    <section class="page session" id="page-session">
+      <div class="session-top">
+        <button class="btn text" id="btnBack">‹ 返回</button>
+        <span class="dev-name" id="sessionDev">未连接</span>
+        <span class="stats" id="sessionStats"></span>
+        <span class="spacer"></span>
+        <button class="btn danger" id="btnDisconnect">断开连接</button>
+      </div>
+      <div class="session-main">
+        <div class="screen" id="screen">
+          <canvas id="canvas"></canvas>
+          <div class="screen-hint" id="screenHint">等待画面…</div>
+        </div>
+        <aside class="drawer">
+          <div class="drawer-title">画质 / 码率</div>
+          <div class="quality-grid" id="qualityGrid">
+            <button class="btn ghost q" data-br="2000000" data-div="3">极省流</button>
+            <button class="btn ghost q" data-br="3000000" data-div="2">省流</button>
+            <button class="btn ghost q" data-br="4000000" data-div="1">标准</button>
+            <button class="btn ghost q" data-br="6000000" data-div="1">流畅</button>
+            <button class="btn ghost q" data-br="8000000" data-div="1">高清</button>
+            <button class="btn ghost q" data-br="16000000" data-div="1">极高</button>
+          </div>
+          <div class="drawer-title small">编码</div>
+          <div class="seg" id="codecSeg">
+            <button class="seg-item active" data-codec="0">H.264</button>
+            <button class="seg-item" data-codec="1">H.265</button>
+          </div>
+          <label class="check"><input type="checkbox" id="audioCheck" /><span>转发被控端声音</span></label>
+          <div class="drawer-title small">运行日志</div>
+          <pre class="log" id="logArea3"></pre>
+        </aside>
+      </div>
+      <div class="toolbar">
+        <button class="btn ghost" data-key="4">返回</button>
+        <button class="btn ghost" data-key="3">主页</button>
+        <button class="btn ghost" data-key="187">多任务</button>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
