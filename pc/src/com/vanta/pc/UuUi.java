@@ -32,6 +32,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.datatransfer.DataFlavor;
@@ -249,6 +250,76 @@ final class UuUi {
         p.add(c);
         p.add(Box.createVerticalGlue());
         return p;
+    }
+
+    /** 无边框窗口的边缘拖拽缩放：贴着窗口外圈 5px 的位置拖动即可改写尺寸。 */
+    static void installResizer(final JFrame frame, final JComponent zone) {
+        final int margin = 5;
+        final Point press = new Point();
+        final Rectangle start = new Rectangle();
+        final int[] dir = new int[]{0, 0};
+        MouseAdapter h = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                press.setLocation(e.getXOnScreen(), e.getYOnScreen());
+                start.setBounds(frame.getBounds());
+                dir[0] = e.getX() < margin ? -1 : (e.getX() > zone.getWidth() - margin ? 1 : 0);
+                dir[1] = e.getY() < margin ? -1 : (e.getY() > zone.getHeight() - margin ? 1 : 0);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                dir[0] = 0;
+                dir[1] = 0;
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (dir[0] == 0 && dir[1] == 0) {
+                    return;
+                }
+                int dx = e.getXOnScreen() - press.x;
+                int dy = e.getYOnScreen() - press.y;
+                int x = start.x;
+                int y = start.y;
+                int w = start.width;
+                int hgt = start.height;
+                if (dir[0] == -1) {
+                    x = start.x + dx;
+                    w = start.width - dx;
+                } else if (dir[0] == 1) {
+                    w = start.width + dx;
+                }
+                if (dir[1] == -1) {
+                    y = start.y + dy;
+                    hgt = start.height - dy;
+                } else if (dir[1] == 1) {
+                    hgt = start.height + dy;
+                }
+                if (w < frame.getMinimumSize().width || hgt < frame.getMinimumSize().height) {
+                    return;
+                }
+                frame.setBounds(x, y, w, hgt);
+            }
+
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                int cx = e.getX() < margin ? -1 : (e.getX() > zone.getWidth() - margin ? 1 : 0);
+                int cy = e.getY() < margin ? -1 : (e.getY() > zone.getHeight() - margin ? 1 : 0);
+                if (cx == 0 && cy == 0) {
+                    zone.setCursor(Cursor.getDefaultCursor());
+                } else if (cx != 0 && cy != 0) {
+                    zone.setCursor(Cursor.getPredefinedCursor(
+                            cx > 0 ? Cursor.SE_RESIZE_CURSOR : Cursor.NW_RESIZE_CURSOR));
+                } else if (cx != 0) {
+                    zone.setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
+                } else {
+                    zone.setCursor(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR));
+                }
+            }
+        };
+        zone.addMouseListener(h);
+        zone.addMouseMotionListener(h);
     }
 
     /** 放在 BorderLayout.EAST/WEST 的按钮条：按钮保持自身尺寸并竖直居中。 */
@@ -1343,11 +1414,8 @@ final class UuUi {
 
             JPanel right = row();
             right.add(new UButton("连接", UButton.Kind.TEXT).onClick(() -> {
-                if (e.relay) {
-                    session.connect(e.host, 9200, e.pin, true, e.deviceCode, true);
-                } else {
-                    session.connect(e.host, 8899, e.pin, false, null, false);
-                }
+                int port = e.port > 0 ? e.port : (e.relay ? 9200 : 8899);
+                session.connect(e.host, port, e.pin, e.relay, e.deviceCode, e.relay);
                 UuShell shell = (UuShell) SwingUtilities.getAncestorOfClass(UuShell.class, r);
                 if (shell != null) {
                     shell.show(4);

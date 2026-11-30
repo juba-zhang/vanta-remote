@@ -357,6 +357,7 @@ public final class VantaPc extends JFrame {
         static final class Entry {
             String host;
             String pin;
+            int port;
             boolean relay;
             String deviceCode;
             long at;
@@ -415,18 +416,20 @@ public final class VantaPc extends JFrame {
             return recent;
         }
 
-        void rememberLan(String host, String pin) {
+        void rememberLan(String host, int port, String pin) {
             Entry e = new Entry();
             e.host = host;
             e.pin = pin;
+            e.port = port;
             e.relay = false;
             e.at = System.currentTimeMillis();
             addRecent(e);
         }
 
-        void rememberRelay(String host, String deviceCode, String pin) {
+        void rememberRelay(String host, int port, String deviceCode, String pin) {
             Entry e = new Entry();
             e.host = host;
+            e.port = port;
             e.deviceCode = deviceCode;
             e.pin = pin;
             e.relay = true;
@@ -494,8 +497,8 @@ public final class VantaPc extends JFrame {
                     device = dev;
                     remoteW = w;
                     remoteH = h;
-                    if (relay) rememberRelay(host, deviceCode, pin);
-                    else rememberLan(host, pin);
+                    if (relay) rememberRelay(host, port, deviceCode, pin);
+                    else rememberLan(host, port, pin);
                     if (listener != null) listener.onConnected(dev, w, h);
                     // 选画面模式：能拿到 ffmpeg 就解 H.264/H.265，否则 JPEG 直传
                     boolean wantFfmpeg = !"jpeg".equals(decodeMode) && ffmpegPath != null;
