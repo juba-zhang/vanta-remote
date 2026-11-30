@@ -6,6 +6,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ffmpeg;
+mod link;
+mod relay;
 mod proto;
 mod session;
 
@@ -108,6 +110,16 @@ fn decode_info(state: State<'_, AppState>) -> serde_json::Value {
 }
 
 #[tauri::command]
+fn clip_set(state: State<'_, AppState>, text: String) -> Result<(), String> {
+    state.session.lock().map_err(|e| e.to_string())?.clip_set(&text)
+}
+
+#[tauri::command]
+fn clip_get(state: State<'_, AppState>) -> Result<(), String> {
+    state.session.lock().map_err(|e| e.to_string())?.clip_get()
+}
+
+#[tauri::command]
 fn is_connected(state: State<'_, AppState>) -> bool {
     state.session.lock().map(|s| s.is_connected()).unwrap_or(false)
 }
@@ -126,19 +138,27 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 let _ = handle.emit("ui-ready", ());
             });
-            // 冒烟测试入口：VANTA_AUTOCONNECT=host:port:pin
+            // 冒烟测试入口：
+            //   VANTA_AUTOCONNECT=host:port:pin               局域网直连
+            //   VANTA_AUTOCONNECT=relay:host:port:pin:device[:1]   中继（末尾 1 = TLS）
             if let Ok(spec) = std::env::var("VANTA_AUTOCONNECT") {
-                let parts: Vec<&str> = spec.split(':').collect();
+                let mut parts: Vec<&str> = spec.split(':').collect();
+                let relay_mode = parts.first().map(|p| *p == "relay").unwrap_or(false);
+                if relay_mode {
+                    parts.remove(0);
+                }
                 if parts.len() >= 3 {
                     let host = parts[0].to_string();
                     let port: u16 = parts[1].parse().unwrap_or(8899);
                     let pin = parts[2].to_string();
+                    let device = parts.get(3).map(|s| s.to_string()).unwrap_or_default();
+                    let tls = parts.get(4).map(|s| *s == "1").unwrap_or(relay_mode);
                     let app2 = app.handle().clone();
                     let sess = app.state::<AppState>().session.clone();
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(1500));
                         if let Ok(mut s) = sess.lock() {
-                            let _ = s.connect(app2, host, port, pin, false, String::new(), false);
+                            let _ = s.connect(app2, host, port, pin, relay_mode, device, tls);
                         }
                     });
                 }
@@ -158,6 +178,8 @@ fn main() {
             frame_seq,
             frame_dims,
             frame_data,
+            clip_set,
+            clip_get,
             decode_info,
             is_connected
         ])

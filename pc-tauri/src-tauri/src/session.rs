@@ -1,23 +1,16 @@
-//! 一条被控端连接：握手、读循环、心跳、输入下发。
+//! 一条被控端连接：局域网直连或公网中继 → 握手 → 读循环 → 心跳 → 输入下发。
 //!
 //! 画面优先走 ffmpeg（H.264/H.265 → JPEG），找不到 ffmpeg 就退回被控端的 JPEG 直传模式。
 
 use crate::ffmpeg::{find_ffmpeg, Decoder};
+use crate::link::{Inbound, Out};
 use crate::proto::{self, Reader, Writer};
-use base64::Engine;
-use std::io::Write;
+use crate::relay;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-
-#[derive(Clone, serde::Serialize)]
-struct FrameEvent {
-    width: i32,
-    height: i32,
-    jpeg: String,
-}
 
 #[derive(Clone, serde::Serialize)]
 struct StatsEvent {
@@ -31,7 +24,7 @@ struct LogEvent {
 }
 
 pub struct Session {
-    stream: Option<TcpStream>,
+    out: Option<Arc<Out>>,
     connected: Arc<AtomicBool>,
     decoder: Arc<Mutex<Decoder>>,
     latest: Arc<Mutex<Vec<u8>>>,
@@ -42,6 +35,7 @@ pub struct Session {
     remote_w: i32,
     remote_h: i32,
     codec: String,
+    fingerprint: Option<String>,
 }
 
 impl Session {
@@ -53,7 +47,7 @@ impl Session {
             .unwrap_or_default();
         let decoder = Decoder::new(path.unwrap_or_else(|| "ffmpeg".into()));
         Self {
-            stream: None,
+            out: None,
             connected: Arc::new(AtomicBool::new(false)),
             decoder: Arc::new(Mutex::new(decoder)),
             latest: Arc::new(Mutex::new(Vec::new())),
@@ -64,6 +58,7 @@ impl Session {
             remote_w: 1600,
             remote_h: 900,
             codec: "h264".into(),
+            fingerprint: None,
         }
     }
 
@@ -87,46 +82,77 @@ impl Session {
         self.ffmpeg_path.clone()
     }
 
+    pub fn fingerprint(&self) -> Option<String> {
+        self.fingerprint.clone()
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn connect(
         &mut self,
         app: AppHandle,
         host: String,
         port: u16,
         pin: String,
-        relay: bool,
-        _device_code: String,
-        _tls: bool,
+        relay_mode: bool,
+        device_code: String,
+        tls: bool,
     ) -> Result<(), String> {
         if self.is_connected() {
             self.disconnect("重新连接".into());
         }
-        if relay {
-            log(&app, "中继模式暂未移植到 Tauri 版，请先用局域网直连");
-            return Err("中继模式暂未移植".into());
-        }
-        let addr: SocketAddr = {
-            let mut it = (host.as_str(), port)
-                .to_socket_addrs()
-                .map_err(|e| format!("地址解析失败: {e}"))?;
-            it.next().ok_or_else(|| "地址解析为空".to_string())?
-        };
-        log(&app, &format!("连接 {addr}（局域网）"));
 
-        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(8))
-            .map_err(|e| format!("连接失败: {e}"))?;
-        let _ = stream.set_nodelay(true);
-        let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
+        let (inbound, out, fingerprint) = if relay_mode {
+            if device_code.trim().is_empty() {
+                return Err("中继模式要填设备码".into());
+            }
+            log(
+                &app,
+                &format!(
+                    "连接中继 {host}:{port}{} · 设备码 {device_code}",
+                    if tls { "（TLS 1.2）" } else { "（明文）" }
+                ),
+            );
+            let opened = relay::open(
+                &host,
+                port,
+                tls,
+                "ctrl",
+                device_code.trim(),
+                &pin,
+                "vanta-pc-tauri",
+            )?;
+            if let Some(fp) = &opened.fingerprint {
+                log(&app, &format!("中继证书指纹 {}", fp));
+            }
+            log(&app, "中继配对成功");
+            (opened.inbound, Arc::new(opened.out), opened.fingerprint)
+        } else {
+            let addr: SocketAddr = {
+                let mut it = (host.as_str(), port)
+                    .to_socket_addrs()
+                    .map_err(|e| format!("地址解析失败: {e}"))?;
+                it.next().ok_or_else(|| "地址解析为空".to_string())?
+            };
+            log(&app, &format!("连接 {addr}（局域网）"));
+            let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(8))
+                .map_err(|e| format!("连接失败: {e}"))?;
+            let _ = stream.set_nodelay(true);
+            let writer = stream.try_clone().map_err(|e| e.to_string())?;
+            (Inbound::tcp(stream), Arc::new(Out::Tcp(writer)), None)
+        };
+        self.fingerprint = fingerprint;
 
         let hello = Writer::new()
             .i32(proto::VERSION)
             .utf("VANTA PC (Tauri)")
             .utf(&pin)
             .done();
-        proto::write_frame(&mut writer, proto::T_HELLO, &hello).map_err(|e| e.to_string())?;
+        out.frame(proto::T_HELLO, &hello)
+            .map_err(|e| format!("发送握手失败: {e}"))?;
 
-        let mut reader = stream.try_clone().map_err(|e| e.to_string())?;
-        reader.set_read_timeout(Some(Duration::from_secs(10))).ok();
-        let frame = proto::read_frame(&mut reader).map_err(|e| format!("握手失败: {e}"))?;
+        let mut inbound = inbound;
+        inbound.set_timeout(Some(Duration::from_secs(12)));
+        let frame = proto::read_frame(&mut inbound).map_err(|e| format!("握手失败: {e}"))?;
         if frame.kind != proto::T_HELLO_RESP {
             return Err(format!("握手响应异常: 0x{:02X}", frame.kind));
         }
@@ -140,23 +166,18 @@ impl Session {
         if st != proto::ST_OK {
             return Err(format!("{} {}", proto::status_name(st), msg));
         }
-        let _ = reader.set_read_timeout(None);
+        inbound.set_timeout(None);
 
         self.remote_w = if w > 0 { w } else { 1600 };
         self.remote_h = if h > 0 { h } else { 900 };
         self.connected.store(true, Ordering::Relaxed);
 
-        // 选画面模式：有 ffmpeg 就要编码流，否则让被控端直接发 JPEG
         self.use_ffmpeg = self.ffmpeg_path.is_some();
         if self.use_ffmpeg {
-            let mut d = self.decoder.lock().unwrap();
-            d.set_size(self.remote_w, self.remote_h);
-            let app_sink = app.clone();
-            let dw = self.remote_w;
-            let dh = self.remote_h;
             let cache = self.latest.clone();
             let seq = self.seq.clone();
-            let _ = (app_sink, dw, dh, &cache, &seq);
+            let mut d = self.decoder.lock().unwrap();
+            d.set_size(self.remote_w, self.remote_h);
             let ok = d.start("h264", move |jpeg| {
                 if let Ok(mut g) = cache.lock() {
                     *g = jpeg;
@@ -175,37 +196,40 @@ impl Session {
             log(&app, "没找到 ffmpeg（可放到程序目录或 PATH），使用 JPEG 直传");
         }
         let fmt = if self.use_ffmpeg { 0 } else { 2 };
-        proto::write_frame(&mut writer, proto::T_VIDEO_FMT, &Writer::new().i32(fmt).done())
+        out.frame(proto::T_VIDEO_FMT, &Writer::new().i32(fmt).done())
             .map_err(|e| e.to_string())?;
 
         let _ = app.emit(
             "vanta:connected",
-            serde_json::json!({ "device": dev, "width": self.remote_w, "height": self.remote_h,
-                                "mode": if self.use_ffmpeg { "ffmpeg" } else { "jpeg" } }),
+            serde_json::json!({
+                "device": dev, "width": self.remote_w, "height": self.remote_h,
+                "mode": if self.use_ffmpeg { "ffmpeg" } else { "jpeg" },
+                "relay": relay_mode
+            }),
         );
         log(&app, &format!("已连接 {dev}（{w}x{h}）"));
 
-        self.stream = Some(writer);
-        self.spawn_reader(app.clone(), reader);
-        self.spawn_keepalive(stream);
+        self.out = Some(out.clone());
+        self.spawn_reader(app.clone(), inbound, out.clone());
+        self.spawn_keepalive(out);
         Ok(())
     }
 
-    fn spawn_reader(&self, app: AppHandle, mut reader: TcpStream) {
+    fn spawn_reader(&self, app: AppHandle, mut inbound: Inbound, out: Arc<Out>) {
         let connected = self.connected.clone();
         let decoder = self.decoder.clone();
         let cache = self.latest.clone();
         let seq = self.seq.clone();
         let dims = self.dims.clone();
         let use_ffmpeg = self.use_ffmpeg;
-        let size = (self.remote_w, self.remote_h);
         let mut codec = self.codec.clone();
         let mut dbg_n: u64 = 0;
+        let debug = std::env::var("VANTA_DEBUG").is_ok();
         std::thread::spawn(move || loop {
             if !connected.load(Ordering::Relaxed) {
                 break;
             }
-            match proto::read_frame(&mut reader) {
+            match proto::read_frame(&mut inbound) {
                 Ok(frame) => match frame.kind {
                     proto::T_JPEG_FRAME => {
                         let mut r = Reader::new(&frame.data);
@@ -232,20 +256,23 @@ impl Session {
                         let csd0 = r.bytes();
                         let csd1 = r.bytes();
                         let want = if codec_id == proto::CODEC_HEVC { "hevc" } else { "h264" };
-                        if std::env::var("VANTA_DEBUG").is_ok() {
-                            eprintln!("[dbg] T_VIDEO_CONFIG codec={} {}x{} csd0={} csd1={}",
-                                want, vw, vh, csd0.len(), csd1.len());
+                        if debug {
+                            eprintln!(
+                                "[dbg] T_VIDEO_CONFIG codec={} {}x{} csd0={} csd1={}",
+                                want, vw, vh, csd0.len(), csd1.len()
+                            );
+                        }
+                        if let Ok(mut d) = dims.lock() {
+                            if vw > 0 && vh > 0 {
+                                *d = (vw, vh);
+                            }
                         }
                         if use_ffmpeg {
                             let mut d = decoder.lock().unwrap();
                             d.set_size(vw, vh);
                             if want != codec || !d.is_running() {
-                                let app_sink = app.clone();
                                 let cache2 = cache.clone();
                                 let seq2 = seq.clone();
-                                let dw = if vw > 0 { vw } else { size.0 };
-                                let dh = if vh > 0 { vh } else { size.1 };
-                                let _ = (app_sink, dw, dh);
                                 let ok = d.start(want, move |jpeg| {
                                     if let Ok(mut g) = cache2.lock() {
                                         *g = jpeg;
@@ -262,7 +289,7 @@ impl Session {
                         }
                     }
                     proto::T_VIDEO_DATA => {
-                        if std::env::var("VANTA_DEBUG").is_ok() {
+                        if debug {
                             dbg_n += 1;
                             if dbg_n <= 5 || dbg_n % 60 == 0 {
                                 eprintln!("[dbg] T_VIDEO_DATA #{} len={}", dbg_n, frame.data.len());
@@ -289,13 +316,24 @@ impl Session {
                         let msg = r.utf();
                         log(&app, &format!("对端: {msg}"));
                     }
+                    proto::T_CLIP_DATA => {
+                        let mut r = Reader::new(&frame.data);
+                        let text = r.utf();
+                        let _ = app.emit("vanta:clip", serde_json::json!({ "text": text }));
+                    }
+                    proto::T_PING => {
+                        let _ = out.frame(proto::T_PONG, &[]);
+                    }
                     _ => {}
                 },
                 Err(e) => {
                     if connected.load(Ordering::Relaxed) {
                         connected.store(false, Ordering::Relaxed);
                         log(&app, &format!("连接中断: {e}"));
-                        let _ = app.emit("vanta:closed", serde_json::json!({ "reason": e.to_string() }));
+                        let _ = app.emit(
+                            "vanta:closed",
+                            serde_json::json!({ "reason": e.to_string() }),
+                        );
                     }
                     if let Ok(mut d) = decoder.lock() {
                         d.stop();
@@ -306,7 +344,7 @@ impl Session {
         });
     }
 
-    fn spawn_keepalive(&self, mut stream: TcpStream) {
+    fn spawn_keepalive(&self, out: Arc<Out>) {
         let connected = self.connected.clone();
         std::thread::spawn(move || {
             while connected.load(Ordering::Relaxed) {
@@ -314,7 +352,7 @@ impl Session {
                 if !connected.load(Ordering::Relaxed) {
                     break;
                 }
-                if proto::write_frame(&mut stream, proto::T_PING, &[]).is_err() {
+                if out.frame(proto::T_PING, &[]).is_err() {
                     break;
                 }
             }
@@ -322,8 +360,8 @@ impl Session {
     }
 
     pub fn disconnect(&mut self, reason: String) {
-        if let Some(mut s) = self.stream.take() {
-            let _ = proto::write_frame(&mut s, proto::T_BYE, &[]);
+        if let Some(out) = self.out.take() {
+            let _ = out.frame(proto::T_BYE, &[]);
         }
         self.connected.store(false, Ordering::Relaxed);
         if let Ok(mut d) = self.decoder.lock() {
@@ -333,13 +371,8 @@ impl Session {
     }
 
     fn write(&self, kind: u8, payload: &[u8]) -> Result<(), String> {
-        let mut s = self
-            .stream
-            .as_ref()
-            .ok_or_else(|| "未连接".to_string())?
-            .try_clone()
-            .map_err(|e| e.to_string())?;
-        proto::write_frame(&mut s, kind, payload).map_err(|e| e.to_string())
+        let out = self.out.as_ref().ok_or_else(|| "未连接".to_string())?;
+        out.frame(kind, payload).map_err(|e| e.to_string())
     }
 
     pub fn send_touch(&self, x: i32, y: i32, action: u8) -> Result<(), String> {
@@ -367,7 +400,10 @@ impl Session {
     }
 
     pub fn set_quality(&self, bitrate: i32, divisor: i32) -> Result<(), String> {
-        self.write(proto::T_QUALITY, &Writer::new().i32(bitrate).i32(divisor).done())
+        self.write(
+            proto::T_QUALITY,
+            &Writer::new().i32(bitrate).i32(divisor).done(),
+        )
     }
 
     pub fn set_codec(&self, codec: i32) -> Result<(), String> {
@@ -380,6 +416,14 @@ impl Session {
             &Writer::new().i32(if on { 1 } else { 0 }).done(),
         )
     }
+
+    pub fn clip_set(&self, text: &str) -> Result<(), String> {
+        self.write(proto::T_CLIP_SET, &Writer::new().utf(text).done())
+    }
+
+    pub fn clip_get(&self) -> Result<(), String> {
+        self.write(proto::T_CLIP_GET, &[])
+    }
 }
 
 fn log(app: &AppHandle, msg: &str) {
@@ -389,15 +433,4 @@ fn log(app: &AppHandle, msg: &str) {
             msg: msg.to_string(),
         },
     );
-}
-
-/// 供命令层查询解码状态
-#[allow(dead_code)]
-pub fn decoder_frames(decoder: &Arc<Mutex<Decoder>>) -> u64 {
-    decoder.lock().map(|d| d.frames()).unwrap_or(0)
-}
-
-#[allow(dead_code)]
-fn _unused(mut s: TcpStream) {
-    let _ = s.flush();
 }
