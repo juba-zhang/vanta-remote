@@ -30,6 +30,7 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": ["ffmpeg.exe"],
     "windows": {
       "nsis": {
         "installMode": "currentUser",

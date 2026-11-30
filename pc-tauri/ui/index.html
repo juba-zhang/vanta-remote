@@ -155,6 +155,12 @@
             <button class="seg-item" data-codec="1">H.265</button>
           </div>
           <label class="check"><input type="checkbox" id="audioCheck" /><span>转发被控端声音</span></label>
+          <div class="drawer-title small">剪贴板</div>
+          <input id="clipInput" placeholder="要写入被控端的文字" />
+          <div class="row-btns">
+            <button class="btn soft" id="clipWrite">写入并粘贴</button>
+            <button class="btn ghost" id="clipRead">读取</button>
+          </div>
           <div class="drawer-title small">运行日志</div>
           <pre class="log" id="logArea3"></pre>
         </aside>

@@ -255,6 +255,18 @@ document.querySelectorAll('#codecSeg .seg-item').forEach((b) => {
   };
 });
 $('audioCheck').onchange = () => { invoke('set_audio', { on: $('audioCheck').checked }).catch(() => {}); };
+
+$('clipWrite').onclick = () => {
+  const text = $('clipInput').value;
+  if (!text) { log('剪贴板内容为空'); return; }
+  invoke('clip_set', { text }).then(() => {
+    log('已写入被控端剪贴板（' + text.length + ' 字）');
+    return invoke('send_text', { text });
+  }).catch((e) => log('写剪贴板失败: ' + e));
+};
+$('clipRead').onclick = () => {
+  invoke('clip_get').then(() => log('已请求读取被控端剪贴板')).catch((e) => log('读取失败: ' + e));
+};
 document.querySelectorAll('.toolbar .btn').forEach((b) => {
   b.onclick = () => invoke('send_key', { code: +b.dataset.key }).catch(() => {});
 });
@@ -366,6 +378,10 @@ async function boot() {
     $('btnDisconnect').disabled = false;
     setStatus('已连接 ' + (e.payload.device || ''), 'var(--ok)');
     showPage('session');
+  });
+  await listen('vanta:clip', (e) => {
+    $('clipInput').value = e.payload.text || '';
+    log('已读取被控端剪贴板（' + ((e.payload.text || '').length) + ' 字）');
   });
   await listen('vanta:closed', (e) => {
     state.connected = false;
