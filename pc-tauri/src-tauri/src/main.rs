@@ -120,6 +120,50 @@ fn clip_get(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn file_list(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    state.session.lock().map_err(|e| e.to_string())?.list_files(&path)
+}
+
+#[tauri::command]
+fn file_pull(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    state.session.lock().map_err(|e| e.to_string())?.pull_file(&path)
+}
+
+#[tauri::command]
+fn file_push(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> Result<u64, String> {
+    let sess = state.session.clone();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let s = sess.lock().unwrap();
+        match s.push_file(&path) {
+            Ok(n) => {
+                let name = std::path::Path::new(&path)
+                    .file_name()
+                    .map(|x| x.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let _ = handle.emit(
+                    "vanta:log",
+                    serde_json::json!({ "msg": format!("已发送 {name}（{n} 字节）") }),
+                );
+            }
+            Err(e) => {
+                let _ = handle.emit(
+                    "vanta:log",
+                    serde_json::json!({ "msg": format!("发送失败: {e}") }),
+                );
+            }
+        }
+    });
+    Ok(0)
+}
+
+/// 弹系统文件选择框，返回选中的路径
+#[tauri::command]
+fn pick_file() -> Option<String> {
+    rfd::FileDialog::new().pick_file().map(|p| p.display().to_string())
+}
+
+#[tauri::command]
 fn is_connected(state: State<'_, AppState>) -> bool {
     state.session.lock().map(|s| s.is_connected()).unwrap_or(false)
 }
@@ -163,6 +207,30 @@ fn main() {
                     });
                 }
             }
+            // 自动测试钩子：VANTA_TEST_PUSH=<本地文件> 连上后自动推送
+            if let Ok(path) = std::env::var("VANTA_TEST_PUSH") {
+                let app3 = app.handle().clone();
+                let sess = app.state::<AppState>().session.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(4000));
+                    if let Ok(s) = sess.lock() {
+                        match s.push_file(&path) {
+                            Ok(n) => {
+                                let _ = app3.emit(
+                                    "vanta:log",
+                                    serde_json::json!({ "msg": format!("[测试] 已推送 {path}（{n} 字节）") }),
+                                );
+                            }
+                            Err(e) => {
+                                let _ = app3.emit(
+                                    "vanta:log",
+                                    serde_json::json!({ "msg": format!("[测试] 推送失败: {e}") }),
+                                );
+                            }
+                        }
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -180,6 +248,10 @@ fn main() {
             frame_data,
             clip_set,
             clip_get,
+            file_list,
+            file_pull,
+            file_push,
+            pick_file,
             decode_info,
             is_connected
         ])

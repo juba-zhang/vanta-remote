@@ -36,6 +36,7 @@ pub struct Session {
     remote_h: i32,
     codec: String,
     fingerprint: Option<String>,
+    pull: Arc<Mutex<Option<std::fs::File>>>,
 }
 
 impl Session {
@@ -59,6 +60,7 @@ impl Session {
             remote_h: 900,
             codec: "h264".into(),
             fingerprint: None,
+            pull: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -221,6 +223,7 @@ impl Session {
         let cache = self.latest.clone();
         let seq = self.seq.clone();
         let dims = self.dims.clone();
+        let pull = self.pull.clone();
         let use_ffmpeg = self.use_ffmpeg;
         let mut codec = self.codec.clone();
         let mut dbg_n: u64 = 0;
@@ -320,6 +323,75 @@ impl Session {
                         let mut r = Reader::new(&frame.data);
                         let text = r.utf();
                         let _ = app.emit("vanta:clip", serde_json::json!({ "text": text }));
+                    }
+                    proto::T_FILE_LIST_RESP => {
+                        let mut r = Reader::new(&frame.data);
+                        let path = r.utf();
+                        let n = r.i32();
+                        let mut rows = Vec::new();
+                        for _ in 0..n.max(0) {
+                            let name = r.utf();
+                            let size = r.i64();
+                            let dir = (r.i32() & 1) != 0;
+                            rows.push(serde_json::json!({
+                                "name": name, "size": size, "dir": dir
+                            }));
+                        }
+                        let _ = app.emit(
+                            "vanta:files",
+                            serde_json::json!({ "path": path, "rows": rows }),
+                        );
+                    }
+                    proto::T_FILE_PULL_BEGIN => {
+                        let mut r = Reader::new(&frame.data);
+                        let name = r.utf();
+                        let size = r.i64();
+                        let dir = download_dir();
+                        let _ = std::fs::create_dir_all(&dir);
+                        let target = dir.join(sanitize(&name));
+                        match std::fs::File::create(&target) {
+                            Ok(f) => {
+                                if let Ok(mut g) = pull.lock() {
+                                    *g = Some(f);
+                                }
+                                log(&app, &format!("开始接收 {name}（{size} 字节）→ {}", target.display()));
+                            }
+                            Err(e) => log(&app, &format!("创建文件失败: {e}")),
+                        }
+                        let _ = app.emit(
+                            "vanta:pull",
+                            serde_json::json!({ "name": name, "size": size, "state": "begin" }),
+                        );
+                    }
+                    proto::T_FILE_PULL_CHUNK => {
+                        if let Ok(mut g) = pull.lock() {
+                            if let Some(f) = g.as_mut() {
+                                use std::io::Write as _;
+                                let _ = f.write_all(&frame.data);
+                            }
+                        }
+                    }
+                    proto::T_FILE_PULL_END => {
+                        if let Ok(mut g) = pull.lock() {
+                            if let Some(mut f) = g.take() {
+                                use std::io::Write as _;
+                                let _ = f.flush();
+                            }
+                        }
+                        log(&app, "文件下载完成");
+                        let _ = app.emit("vanta:pull", serde_json::json!({ "state": "done" }));
+                    }
+                    proto::T_FILE_PULL_ERR => {
+                        let mut r = Reader::new(&frame.data);
+                        let msg = r.utf();
+                        if let Ok(mut g) = pull.lock() {
+                            *g = None;
+                        }
+                        log(&app, &format!("下载失败: {msg}"));
+                        let _ = app.emit(
+                            "vanta:pull",
+                            serde_json::json!({ "state": "error", "msg": msg }),
+                        );
                     }
                     proto::T_PING => {
                         let _ = out.frame(proto::T_PONG, &[]);
@@ -424,6 +496,56 @@ impl Session {
     pub fn clip_get(&self) -> Result<(), String> {
         self.write(proto::T_CLIP_GET, &[])
     }
+
+    /* ------------------------- 文件 ------------------------- */
+
+    pub fn list_files(&self, path: &str) -> Result<(), String> {
+        self.write(proto::T_FILE_LIST_REQ, &Writer::new().utf(path).done())
+    }
+
+    pub fn pull_file(&self, path: &str) -> Result<(), String> {
+        self.write(proto::T_FILE_PULL_REQ, &Writer::new().utf(path).done())
+    }
+
+    /// 把本机文件推给被控端（阻塞式，调用方放到线程里跑）。
+    pub fn push_file(&self, path: &str) -> Result<u64, String> {
+        use std::io::Read as _;
+        let p = std::path::Path::new(path);
+        let name = p
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .ok_or_else(|| "文件名无效".to_string())?;
+        let size = std::fs::metadata(p).map(|m| m.len() as i64).unwrap_or(-1);
+        let mut f = std::fs::File::open(p).map_err(|e| format!("打开文件失败: {e}"))?;
+        self.write(proto::T_FILE_BEGIN, &Writer::new().utf(&name).i64(size).done())?;
+        let mut buf = vec![0u8; 48 * 1024];
+        let mut sent: u64 = 0;
+        loop {
+            let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            self.write(proto::T_FILE_CHUNK, &Writer::new().bytes(&buf[..n]).done())?;
+            sent += n as u64;
+        }
+        self.write(proto::T_FILE_END, &[])?;
+        Ok(sent)
+    }
+}
+
+/// 下载目录：%USERPROFILE%\\Downloads\\VANTA
+fn download_dir() -> std::path::PathBuf {
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .unwrap_or_else(|_| ".".to_string());
+    std::path::Path::new(&home).join("Downloads").join("VANTA")
+}
+
+/// 去掉文件名里的路径分隔符，避免写到目录外
+fn sanitize(name: &str) -> String {
+    name.chars()
+        .map(|c| if c == '/' || c == '\\' || c == ':' { '_' } else { c })
+        .collect()
 }
 
 fn log(app: &AppHandle, msg: &str) {

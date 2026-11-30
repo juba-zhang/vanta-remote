@@ -54,6 +54,33 @@
 
 **画面解码**：安装包内置 `ffmpeg.exe`，PC 端直接解手机发来的 H.264/H.265（4–8 Mbps、30 fps 级），比 JPEG 直传省带宽、帧率更高；便携版需要自备 ffmpeg（放在 `vanta-pc.jar` 同目录，或加入 PATH）。设置页可在「自动 / ffmpeg / JPEG」间切换，找不到 ffmpeg 时自动回退 JPEG（约 8–10 fps、100–200 KB/帧）。
 
+
+## 桌面端（Tauri 版，推荐）
+
+`pc-tauri/` 是用 Tauri（Rust + Web 前端）重写的桌面客户端，界面沿用网易 UU 远程的设计语言：
+
+| 项 | 说明 |
+|---|---|
+| 技术栈 | Rust 负责协议/解码/中继，HTML+CSS 负责界面；WebView2 渲染 |
+| 安装包 | `VANTA_0.1.0_x64-setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
+| 主程序 | `vanta-desktop.exe`（约 6.4 MB，无需安装 JDK） |
+| 页面 | 我的设备 / 开始协助 / 收藏设备 / 文件传输 / 设置 / 远程会话 |
+| 连接 | 局域网直连 + 公网中继（TLS 1.2、证书指纹 TOFU、FYR1 设备码配对） |
+| 画面 | ffmpeg 解 H.264/H.265（找不到 ffmpeg 自动回退 JPEG 直传） |
+| 文件 | 浏览被控端目录、下载到 `%USERPROFILE%\Downloads\VANTA`、推送本机文件 |
+| 其它 | 触摸/键盘注入、剪贴板读写、画质 6 档、编码切换、心跳保活 |
+
+构建（需要 Rust 1.77+ 与 VS Build Tools）：
+
+```powershell
+cd pc-tauri
+npm install
+npx tauri build      # 产物在 src-tauri/target/release/
+```
+
+调试：`VANTA_DEBUG=1` 打印解码帧统计；`VANTA_AUTOCONNECT=host:port:pin` 或 `VANTA_AUTOCONNECT=relay:host:port:pin:device:1` 可直接连。
+
+旧版纯 Java 客户端仍在 `pc/`，功能等价，保留用于对照。
 ## 部署中继（可选）
 
 单文件 Java 服务，只需 JDK 8+（Release 里也附了 `vanta-relay.jar`）：

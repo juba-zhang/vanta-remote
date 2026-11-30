@@ -23,7 +23,7 @@ $('btnMax').onclick = async () => {
 $('btnClose').onclick = () => win.close();
 
 /* ---------------- 页面切换 ---------------- */
-const pages = { devices: 'page-devices', assist: 'page-assist', fav: 'page-fav', settings: 'page-settings', session: 'page-session' };
+const pages = { devices: 'page-devices', assist: 'page-assist', fav: 'page-fav', files: 'page-files', settings: 'page-settings', session: 'page-session' };
 
 function showPage(name) {
   state.page = name;
@@ -35,11 +35,90 @@ function showPage(name) {
   });
   if (name === 'devices') renderDevices();
   if (name === 'fav') renderFav();
+  if (name === 'files') refreshFiles();
 }
 
 document.querySelectorAll('.sidebar .item').forEach((el) => {
   el.onclick = () => showPage(el.dataset.page);
 });
+
+/* ---------------- 文件传输 ---------------- */
+let currentPath = '';
+
+function parentOf(p) {
+  if (!p || p === '/') return '';
+  const i = p.lastIndexOf('/');
+  return i <= 0 ? '' : p.slice(0, i);
+}
+
+function joinPath(dir, name) {
+  if (name && name.startsWith('/')) return name;   // 根目录返回的是绝对路径
+  return dir ? dir + '/' + name : '/' + name;
+}
+
+function refreshFiles() {
+  if (!state.connected) {
+    $('fileEmpty').classList.add('show');
+    $('fileEmpty').textContent = '未连接，先连上被控端再看文件';
+    $('fileList').innerHTML = '';
+    return;
+  }
+  invoke('file_list', { path: currentPath }).catch((e) => log('列目录失败: ' + e));
+}
+
+function human(size) {
+  if (size < 1024) return size + ' B';
+  if (size < 1024 * 1024) return (size / 1024).toFixed(0) + ' KB';
+  return (size / 1048576).toFixed(1) + ' MB';
+}
+
+function renderFiles(path, rows) {
+  currentPath = path || '';
+  $('filePath').textContent = currentPath || '/';
+  const box = $('fileList');
+  box.innerHTML = '';
+  $('fileEmpty').classList.toggle('show', rows.length === 0);
+  if (!rows.length) $('fileEmpty').textContent = '（目录为空或没有权限）';
+  rows.forEach((row) => {
+    const div = document.createElement('div');
+    div.className = 'row';
+    div.innerHTML = `
+      <div class="avatar" style="background:${row.dir ? '#4A9CFF' : '#8B95A5'}">${row.dir ? '📁' : '📄'}</div>
+      <div class="meta">
+        <div class="name">${escapeHtml(row.name)}</div>
+        <div class="sub">${row.dir ? '目录' : human(row.size)}</div>
+      </div>
+      <div class="ops">
+        <button class="btn text" data-act="${row.dir ? 'open' : 'pull'}">${row.dir ? '打开' : '下载'}</button>
+      </div>`;
+    div.querySelector('button').onclick = () => {
+      const full = joinPath(currentPath, row.name);
+      if (row.dir) {
+        currentPath = full;
+        refreshFiles();
+      } else {
+        invoke('file_pull', { path: full }).then(() => {
+          $('pullStatus').textContent = '开始下载 ' + row.name;
+          log('开始下载 ' + full);
+        }).catch((e) => log('下载失败: ' + e));
+      }
+    };
+    box.appendChild(div);
+  });
+}
+
+$('fileUp').onclick = () => { currentPath = parentOf(currentPath); refreshFiles(); };
+$('fileRefresh').onclick = () => refreshFiles();
+$('fileSend').onclick = () => {
+  if (!state.connected) { log('未连接，无法发送文件'); return; }
+  invoke('pick_file').then((path) => {
+    if (!path) return;
+    $('fileSendStatus').textContent = '发送中…';
+    invoke('file_push', { path }).then(() => {
+      $('fileSendStatus').textContent = '已发送 ' + path.split(/[\\/]/).pop();
+    }).catch((e) => { $('fileSendStatus').textContent = '失败: ' + e; });
+  });
+};
 
 /* ---------------- 日志 ---------------- */
 function log(msg) {
@@ -378,10 +457,19 @@ async function boot() {
     $('btnDisconnect').disabled = false;
     setStatus('已连接 ' + (e.payload.device || ''), 'var(--ok)');
     showPage('session');
+    currentPath = '';
+    setTimeout(() => invoke('file_list', { path: '' }).catch(() => {}), 600);
   });
   await listen('vanta:clip', (e) => {
     $('clipInput').value = e.payload.text || '';
     log('已读取被控端剪贴板（' + ((e.payload.text || '').length) + ' 字）');
+  });
+  await listen('vanta:files', (e) => renderFiles(e.payload.path, e.payload.rows || []));
+  await listen('vanta:pull', (e) => {
+    const p = e.payload;
+    if (p.state === 'begin') $('pullStatus').textContent = '正在接收 ' + p.name;
+    if (p.state === 'done') $('pullStatus').textContent = '已保存到 Downloads\\VANTA';
+    if (p.state === 'error') $('pullStatus').textContent = '下载失败：' + p.msg;
   });
   await listen('vanta:closed', (e) => {
     state.connected = false;
@@ -394,6 +482,16 @@ async function boot() {
   renderDevices();
   renderChips();
   renderFav();
+
+  // 设置页：显示 ffmpeg 检测结果
+  try {
+    const info = await invoke('decode_info');
+    $('decodeMode').textContent = info.ffmpeg
+      ? '已找到 ffmpeg：' + info.ffmpeg
+      : '未找到 ffmpeg，将使用 JPEG 直传（放到程序目录或 PATH 即可）';
+    $('aboutInfo').textContent = 'VANTA 桌面端 · Tauri 版 ' + (await invoke('vanta_version'));
+  } catch { }
+
   log('VANTA 桌面端已启动（Tauri 版）');
 }
 

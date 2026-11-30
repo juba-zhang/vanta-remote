@@ -32,6 +32,7 @@
       <div class="group-title">远程协助</div>
       <div class="item active" data-page="assist"><i class="ico ico-assist"></i>开始协助</div>
       <div class="item" data-page="fav"><i class="ico ico-star"></i>收藏设备</div>
+      <div class="item" data-page="files"><i class="ico ico-file"></i>文件传输</div>
     </div>
     <div class="group">
       <div class="group-title">更多</div>
@@ -108,16 +109,49 @@
       <div class="empty" id="favEmpty">暂无收藏设备</div>
     </section>
 
+    <!-- 文件传输 -->
+    <section class="page" id="page-files">
+      <div class="page-head">
+        <h1>文件传输</h1>
+        <button class="btn ghost" id="fileRefresh">刷新</button>
+      </div>
+      <div class="file-body">
+        <div class="card grow file-list-card">
+          <div class="file-head">
+            <button class="btn text" id="fileUp">‹ 返回上级</button>
+            <span class="path" id="filePath">/</span>
+          </div>
+          <div class="list" id="fileList"></div>
+          <div class="empty" id="fileEmpty">未连接或没有权限</div>
+        </div>
+        <aside class="file-side">
+          <div class="card">
+            <div class="card-title">发送到被控端</div>
+            <div class="hint">选一个文件推给被控端（存到它的下载目录）</div>
+            <button class="btn soft" id="fileSend">选择文件发送</button>
+            <span class="hint" id="fileSendStatus"></span>
+          </div>
+          <div class="card">
+            <div class="card-title">下载</div>
+            <div class="hint" id="pullStatus">未连接</div>
+            <div class="hint mute">下载目录：%USERPROFILE%\\Downloads\\VANTA</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
     <!-- 设置 -->
     <section class="page" id="page-settings">
       <div class="page-head"><h1>设置</h1></div>
       <div class="card">
         <div class="card-title">画面解码</div>
-        <div class="hint">当前版本走 JPEG 直传（被控端原生支持）；H.264/ffmpeg 解码在下一个里程碑接入</div>
-        <div class="seg" id="decodeSeg">
-          <button class="seg-item active" data-decode="jpeg">JPEG 直传</button>
-          <button class="seg-item disabled" data-decode="ffmpeg" disabled>ffmpeg（TODO）</button>
-        </div>
+        <div class="hint" id="decodeMode">检测中…</div>
+        <div class="hint mute">有 ffmpeg 时用 H.264/H.265（省带宽、帧率高）；找不到就自动回退 JPEG 直传</div>
+      </div>
+      <div class="card">
+        <div class="card-title">版本信息</div>
+        <div class="hint" id="aboutInfo">VANTA 桌面端 · Tauri</div>
+        <div class="hint mute">协议与安卓端一致（版本 1），支持局域网直连与公网 TLS 中继</div>
       </div>
       <div class="card grow">
         <div class="card-title small">运行日志</div>
