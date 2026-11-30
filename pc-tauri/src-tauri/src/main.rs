@@ -6,6 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod account;
+mod acctserver;
 mod ffmpeg;
 mod host;
 mod link;
@@ -20,6 +21,7 @@ use tauri::{Emitter, Manager, State};
 struct AppState {
     session: Arc<Mutex<Session>>,
     host: Arc<Mutex<host::Host>>,
+    acct: Arc<acctserver::AcctServer>,
 }
 
 #[tauri::command]
@@ -361,6 +363,35 @@ fn lan_now(host: &Arc<Mutex<host::Host>>) -> (String, u16) {
     (ip, port)
 }
 
+/* --------------------------- 内置账号服务 --------------------------- */
+
+#[tauri::command]
+fn acct_server_status(state: State<'_, AppState>) -> serde_json::Value {
+    state.acct.status()
+}
+
+#[tauri::command]
+fn acct_server_start(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    port: Option<u16>,
+) -> Result<serde_json::Value, String> {
+    let p = port.unwrap_or(acctserver::DEFAULT_PORT);
+    let r = state.acct.start(&app, p)?;
+    let _ = app.emit(
+        "vanta:log",
+        serde_json::json!({ "msg": format!("账号服务已启动：http://127.0.0.1:{p}") }),
+    );
+    Ok(r)
+}
+
+#[tauri::command]
+fn acct_server_stop(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let r = state.acct.stop()?;
+    let _ = app.emit("vanta:log", serde_json::json!({ "msg": "账号服务已停止" }));
+    Ok(r)
+}
+
 /// 上报给账号服务的中继设备码：优先环境变量，其次用本机被控识别码
 fn relay_code_now(host: &Arc<Mutex<host::Host>>) -> String {
     if let Ok(v) = std::env::var("VANTA_RELAY_DEVICE") {
@@ -382,10 +413,11 @@ fn relay_server_now() -> (String, u16) {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(AppState {
             session: Arc::new(Mutex::new(Session::new())),
             host: Arc::new(Mutex::new(host::Host::new())),
+            acct: Arc::new(acctserver::AcctServer::new()),
         })
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
@@ -534,8 +566,20 @@ fn main() {
             acct_unbind,
             acct_find,
             acct_heartbeat_now,
+            acct_server_status,
+            acct_server_start,
+            acct_server_stop,
             host_name
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("VANTA 启动失败");
+
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            // 退出时把账号服务一起关掉，别留孤儿进程
+            if let Some(state) = handle.try_state::<AppState>() {
+                let _ = state.acct.stop();
+            }
+        }
+    });
 }

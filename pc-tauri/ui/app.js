@@ -44,6 +44,7 @@ function showPage(name) {
   if (name === 'devices') renderDevices();
   if (name === 'fav') renderFav();
   if (name === 'files') refreshFiles();
+  if (name === 'settings') refreshAcctServer();
   if (name === 'account') renderAccount();
 }
 
@@ -574,6 +575,51 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 
+/* ---------------- 内置账号服务（设置页） ---------------- */
+async function refreshAcctServer() {
+  try {
+    const s = await invoke('acct_server_status');
+    $('acctServerPort').value = s.port || 9100;
+    $('acctServerData').value = s.dataDir || '';
+    $('acctServerState').textContent = s.running
+      ? `运行中 · ${s.url}（PID ${s.pid}）`
+      : '未运行 · 点「启动」就能让本机当账号服务器';
+    $('acctServerState').style.color = s.running ? 'var(--ok)' : 'var(--text-sub)';
+    $('acctServerStart').disabled = !!s.running;
+    $('acctServerStop').disabled = !s.running;
+    state.acctServerRunning = !!s.running;
+  } catch (e) {
+    $('acctServerState').textContent = '状态获取失败: ' + e;
+  }
+}
+
+$('acctServerStart').onclick = async () => {
+  const port = parseInt($('acctServerPort').value.trim() || '9100', 10);
+  if (!port || port <= 0 || port >= 65536) { log('端口不合法'); return; }
+  try {
+    await invoke('acct_server_start', { port });
+    log(`账号服务已启动：http://127.0.0.1:${port}`);
+  } catch (e) {
+    log('启动失败: ' + e);
+    $('acctServerState').textContent = '启动失败: ' + e;
+    $('acctServerState').style.color = 'var(--danger)';
+  }
+  await refreshAcctServer();
+};
+
+$('acctServerStop').onclick = async () => {
+  try { await invoke('acct_server_stop'); log('账号服务已停止'); } catch (e) { log('停止失败: ' + e); }
+  await refreshAcctServer();
+};
+
+$('acctServerLog').onclick = async () => {
+  try {
+    const s = await invoke('acct_server_status');
+    if (s.log) { log('日志: ' + s.log); navigator.clipboard.writeText(s.log).catch(() => {}); }
+    else log('还没启动过账号服务，没有日志');
+  } catch (e) { log('取日志路径失败: ' + e); }
+};
+
 /* ---------------- 文件页 ---------------- */
 let currentPath = '';
 const parentOf = (p) => { if (!p || p === '/') return ''; const i = p.lastIndexOf('/'); return i <= 0 ? '' : p.slice(0, i); };
@@ -771,6 +817,7 @@ async function boot() {
   renderDevices();
   renderChips();
   renderFav();
+  refreshAcctServer();
   showPage('devices');
   log('VANTA 桌面端已启动（Tauri 版）');
 }

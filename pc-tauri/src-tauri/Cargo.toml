@@ -1,6 +1,6 @@
 [package]
 name = "vanta-desktop"
-version = "0.2.0"
+version = "0.3.0"
 description = "VANTA 杩滅▼妗岄潰锛圱auri 鐗堬級"
 edition = "2021"
 rust-version = "1.77"

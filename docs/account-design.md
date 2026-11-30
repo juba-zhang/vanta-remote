@@ -94,6 +94,20 @@ D  设备ID  设备密钥  所属账号  设备名  创建时间  最后心跳  
 | 启动被控服务后刷新 | 变「在线 · 设备码 · 局域网 10.0.2.15」，HostService 心跳线程在跑 |
 | 点设备 | 优先把局域网 IP/端口、其次中继参数填进控制端（PIN 需手填） |
 
+## 打包装进桌面端
+
+桌面端（Tauri 0.3.0 起）把账号服务打进了安装包，用户不用另装 Java：
+
+- 安装目录下 `resources\account\vanta-account.jar` 是服务本体，
+  `resources\account\jre\` 是 `jlink` 出来的精简运行时（`java.base,jdk.httpserver`，约 32 MB）
+- 应用「设置 → 账号服务（内置）」里点「启动 / 停止」，端口默认 9100
+- 数据与日志在 `%APPDATA%\VANTA\account\`（`account.tsv` / `account.key` / `server.log`）
+- 关闭应用时会一并停掉账号服务进程
+- 打包用 `tools/bundle-account.ps1`（生成 JRE 并复制 jar 到 `pc-tauri/src-tauri/resources/account`），
+  之后正常 `tauri build` 即可随资源一起进 NSIS 安装包
+
+独立部署（给一群人共用、或跑在 Linux 服务器上）仍然用裸 jar，见下一节。
+
 ## 部署
 
 本机 / 局域网试用直接跑 jar 即可（客户端默认连 `http://127.0.0.1:9100`）。

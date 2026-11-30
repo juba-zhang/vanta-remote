@@ -10,9 +10,12 @@ tools/sdk/
 *.p12
 tools/debug.keystore
 
-# ffmpeg 二进制（105 MB，按需下载：见 tools\pc-installer\README）
+# ffmpeg 二进制（105 MB，按需下载：见 tools/pc-installer/README）
 tools/ffmpeg/
 out/ffmpeg.exe
+
+# 打包用的账号服务资源（jlink JRE + jar，由 tools/bundle-account.ps1 生成）
+pc-tauri/src-tauri/resources/account/
 
 # 大体积外部资源 / 设计稿工作区
 grok-workspace.zip
@@ -24,12 +27,14 @@ grok-workspace.zip
 *.apk.idsig
 .preview.pid
 
+# 账号服务运行数据
+account.tsv
+account.key
+*.tmp
+
 # 编辑器 / 系统
 .idea/
 .vscode/
 *.iml
 .DS_Store
 Thumbs.db
-account.tsv
-account.key
-*.tmp

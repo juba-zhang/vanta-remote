@@ -2,9 +2,9 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 两端各自独立发版：**桌面端 0.2.0 / 2.4** · **安卓端 1.8**，版本号互不要求一致。
+> 两端各自独立发版：**桌面端 0.3.0 / 2.4** · **安卓端 1.8**，版本号互不要求一致。
 
-**下载**：[桌面端 Tauri 0.2.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.2.0)（含账号服务 `vanta-account.jar`） · [安卓端 1.8](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.8) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
+**下载**：[桌面端 Tauri 0.3.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.3.0)（安装包内置账号服务，不用另装 Java） · [安卓端 1.8](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.8) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
 
 <p align="center">
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
@@ -86,7 +86,13 @@ npx tauri build      # 产物在 src-tauri/target/release/
 旧版纯 Java 客户端仍在 `pc/`，功能等价，保留用于对照。
 ## 账号服务（可选）
 
-想让「全部设备」跟着账号走、不用两台机器互抄设备码，就跑一个账号服务：
+想让「全部设备」跟着账号走、不用两台机器互抄设备码，就要有一个账号服务。
+
+**桌面端安装包自带**（Tauri 0.3.0+）：装好 VANTA，打开「设置 → 账号服务（内置）」点「启动」即可，
+安装包里已经带了 `vanta-account.jar` 和精简 Java 运行时，不用另装 Java。
+数据与日志在 `%APPDATA%\VANTA\account\`。
+
+要单独部署（给一群人共用、或跑在 Linux 服务器上）就用裸 jar：
 
 ```bash
 java -jar vanta-account.jar --port 9100
