@@ -69,6 +69,7 @@
 | 画面 | ffmpeg 解 H.264/H.265（找不到 ffmpeg 自动回退 JPEG 直传） |
 | 文件 | 浏览被控端目录、下载到 `%USERPROFILE%\Downloads\VANTA`、推送本机文件 |
 | 其它 | 触摸/键盘注入、剪贴板读写、画质 6 档、编码切换、心跳保活 |
+| 被控端 | PC 也能被手机控制：`允许他人远程协助` 开启后监听端口并生成 6 位识别码，ffmpeg gdigrab 采集桌面推 JPEG 帧，手机端的触摸/按键映射为 Windows 鼠标键盘（SendInput） |
 
 构建（需要 Rust 1.77+ 与 VS Build Tools）：
 

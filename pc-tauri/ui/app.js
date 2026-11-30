@@ -237,6 +237,12 @@ $('allowCtrl').onchange = () => {
     .then(() => log(on ? '已开启被控服务，等待控制端接入' : '已关闭被控服务'))
     .catch((e) => { log('被控服务失败: ' + e); $('allowCtrl').checked = false; });
 };
+$('btnDisconnectAll').onclick = () => {
+  invoke('host_disconnect_all')
+    .then(() => log('已断开所有远控'))
+    .catch((e) => log('断开失败: ' + e));
+};
+
 $('copyShare').onclick = async () => {
   const pin = $('selfPin').textContent.trim();
   if (!pin || pin === '------') { log('被控服务还没启动，没有可复制的识别码'); return; }
@@ -418,16 +424,30 @@ async function boot() {
   await listen('vanta:host', (e) => {
     // 被控中状态：整窗切到蓝色主视觉（对照 UU）
     const p = e.payload;
+    { const h = document.querySelector('#page-devices h1'); if (h) h.textContent = 'HOST-' + (p.state || '?'); }
     if (p.state === 'controlled') {
       $('mainBody').style.display = 'none';
       $('controlledPage').hidden = false;
       $('selfPin').textContent = p.pin || '------';
-      startCtrlTimer(p.seconds || 0);
+      $('ctrlSub').textContent = '当前有 1 台设备正在控制此电脑';
+      const box = $('ctrlDevices');
+      const name = p.device || '未知设备';
+      box.innerHTML = `
+        <div class="row">
+          <div class="avatar">${escapeHtml((name || '?').slice(0, 1))}</div>
+          <div class="meta">
+            <div class="name">${escapeHtml(name)}</div>
+            <div class="sub">远程控制 · 连接时长 <span id="ctrlElapsed">00:00:00</span></div>
+          </div>
+        </div>`;
+      ctrlSeconds = p.seconds || 0;
+      startCtrlTimer(ctrlSeconds);
     } else {
       $('controlledPage').hidden = true;
       $('mainBody').style.display = 'flex';
       stopCtrlTimer();
       $('selfPin').textContent = p.pin || '------';
+      $('ctrlDevices').innerHTML = '';
     }
   });
   await listen('vanta:connected', (e) => {
@@ -507,9 +527,13 @@ function startCtrlTimer(seconds) {
   stopCtrlTimer();
   ctrlSeconds = seconds;
   $('ctrlTimer').textContent = fmtTime(ctrlSeconds);
+  const el = $('ctrlElapsed');
+  if (el) el.textContent = fmtTime(ctrlSeconds);
   ctrlTimerId = setInterval(() => {
     ctrlSeconds++;
     $('ctrlTimer').textContent = fmtTime(ctrlSeconds);
+    const e2 = $('ctrlElapsed');
+    if (e2) e2.textContent = fmtTime(ctrlSeconds);
   }, 1000);
 }
 function stopCtrlTimer() {

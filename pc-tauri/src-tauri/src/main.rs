@@ -176,6 +176,10 @@ fn host_toggle(
     if on {
         let pin = h.start(Some(app.clone()))?;
         let _ = app.emit(
+            "vanta:log",
+            serde_json::json!({ "msg": format!("被控服务已启动，识别码 {pin}") }),
+        );
+        let _ = app.emit(
             "vanta:host",
             serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
         );
@@ -188,6 +192,19 @@ fn host_toggle(
         );
         Ok(String::new())
     }
+}
+
+/// 断开所有控制端（被控中页的按钮）
+#[tauri::command]
+fn host_disconnect_all(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let h = state.host.lock().map_err(|e| e.to_string())?;
+    h.disconnect_all();
+    let pin = h.pin();
+    let _ = app.emit(
+        "vanta:host",
+        serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
+    );
+    Ok(())
 }
 
 /// 查询被控状态（供 UI 刷新）
@@ -286,6 +303,10 @@ fn main() {
                                 println!("[serve] 被控服务已启动 端口={} PIN={}", h.port(), pin);
                                 let _ = std::io::Write::flush(&mut std::io::stdout());
                                 let _ = app5.emit(
+                                    "vanta:log",
+                                    serde_json::json!({ "msg": format!("被控服务已启动，识别码 {pin}") }),
+                                );
+                                let _ = app5.emit(
                                     "vanta:host",
                                     serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
                                 );
@@ -325,6 +346,7 @@ fn main() {
             clip_get,
             host_toggle,
             host_status,
+            host_disconnect_all,
             file_list,
             file_pull,
             file_push,

@@ -17,6 +17,7 @@ use tauri::{AppHandle, Emitter};
 
 pub struct Host {
     running: Arc<AtomicBool>,
+    kill: Arc<AtomicBool>,
     controlled: Arc<AtomicBool>,
     pin: Arc<Mutex<String>>,
     port: Arc<AtomicU32>,
@@ -38,6 +39,7 @@ impl Host {
     pub fn new() -> Self {
         Self {
             running: Arc::new(AtomicBool::new(false)),
+            kill: Arc::new(AtomicBool::new(false)),
             controlled: Arc::new(AtomicBool::new(false)),
             pin: Arc::new(Mutex::new(String::new())),
             port: Arc::new(AtomicU32::new(
@@ -106,14 +108,20 @@ impl Host {
         };
         let running = self.running.clone();
         let stop = self.stop_flag.clone();
+        let kill = self.kill.clone();
         std::thread::spawn(move || loop {
             if stop.load(Ordering::Relaxed) || !running.load(Ordering::Relaxed) {
                 break;
             }
             match listener.accept() {
                 Ok((stream, addr)) => {
+                    // 监听套接字是非阻塞的，accept 出来的连接会继承该属性，
+                    // 必须显式改回阻塞，否则写数据会报 WSAEWOULDBLOCK(10035)
+                    let _ = stream.set_nonblocking(false);
                     let sh = shared.clone();
                     let stop2 = stop.clone();
+                    let kill2 = kill.clone();
+                    kill2.store(false, Ordering::Relaxed);
                     let app = sh.app.clone();
                     if let Some(a) = &app {
                         let _ = a.emit(
@@ -122,7 +130,7 @@ impl Host {
                         );
                     }
                     std::thread::spawn(move || {
-                        if let Err(e) = serve(stream, sh.clone(), stop2) {
+                        if let Err(e) = serve(stream, sh.clone(), stop2, kill2.clone()) {
                             if let Some(a) = &sh.app {
                                 let _ = a.emit(
                                     "vanta:log",
@@ -155,9 +163,15 @@ impl Host {
         Ok(pin)
     }
 
+    /// 断开当前所有控制端（不关闭被控服务）
+    pub fn disconnect_all(&self) {
+        self.kill.store(true, Ordering::Relaxed);
+    }
+
     pub fn stop(&mut self) {
         self.running.store(false, Ordering::Relaxed);
         self.stop_flag.store(true, Ordering::Relaxed);
+        self.kill.store(true, Ordering::Relaxed);
         self.controlled.store(false, Ordering::Relaxed);
         if let Ok(mut p) = self.pin.lock() {
             p.clear();
@@ -188,7 +202,12 @@ fn new_pin() -> String {
 
 /* --------------------------- 一次被控会话 --------------------------- */
 
-fn serve(mut stream: TcpStream, sh: Shared, stop: Arc<AtomicBool>) -> Result<(), String> {
+fn serve(
+    mut stream: TcpStream,
+    sh: Shared,
+    stop: Arc<AtomicBool>,
+    kill: Arc<AtomicBool>,
+) -> Result<(), String> {
     stream.set_nodelay(true).ok();
     stream
         .set_read_timeout(Some(Duration::from_secs(15)))
@@ -271,7 +290,7 @@ fn serve(mut stream: TcpStream, sh: Shared, stop: Arc<AtomicBool>) -> Result<(),
     // 3. 收控制指令
     let mut pong = Vec::new();
     loop {
-        if stop.load(Ordering::Relaxed) || !alive.load(Ordering::Relaxed) {
+        if stop.load(Ordering::Relaxed) || !alive.load(Ordering::Relaxed) || kill.load(Ordering::Relaxed) {
             break;
         }
         match proto::read_frame(&mut stream) {
@@ -350,7 +369,21 @@ fn serve(mut stream: TcpStream, sh: Shared, stop: Arc<AtomicBool>) -> Result<(),
                 if pong.is_empty() {
                     let (fps, kbps) = stats_take();
                     let w = Writer::new().i32(fps).i32(kbps).done();
-                    let sent = match out.lock() { Ok(mut g) => proto::write_frame(&mut *g, proto::T_STATS, &w).is_ok(), Err(_) => false };
+                    let sent = match out.lock() {
+                        Ok(mut g) => match proto::write_frame(&mut *g, proto::T_STATS, &w) {
+                            Ok(_) => true,
+                            Err(e) => {
+                                println!("[serve] 发统计失败: {e}");
+                                let _ = std::io::Write::flush(&mut std::io::stdout());
+                                false
+                            }
+                        },
+                        Err(_) => {
+                            println!("[serve] 统计路径 out 锁中毒 → 结束会话");
+                            let _ = std::io::Write::flush(&mut std::io::stdout());
+                            false
+                        }
+                    };
                     if sent {
                         pong.push(1u8);
                         continue;
@@ -359,10 +392,16 @@ fn serve(mut stream: TcpStream, sh: Shared, stop: Arc<AtomicBool>) -> Result<(),
                 }
                 pong.clear();
             }
-            Err(_) => break,
+            Err(e) => {
+                println!("[serve] 输入循环结束: {e}");
+                let _ = std::io::Write::flush(&mut std::io::stdout());
+                break;
+            }
         }
     }
 
+    println!("[serve] 会话收尾（alive={}）", alive.load(Ordering::Relaxed));
+    let _ = std::io::Write::flush(&mut std::io::stdout());
     alive.store(false, Ordering::Relaxed);
     if let Some(mut c) = capture.lock().unwrap().take() {
         let _ = c.kill();
@@ -554,9 +593,18 @@ fn read_jpeg(
                     .bytes(&jpeg)
                     .done();
                 pts += 83_333;
-                if let Ok(mut o) = out.lock() {
-                    if proto::write_frame(&mut *o, proto::T_JPEG_FRAME, &payload).is_err() {
-                        alive.store(false, Ordering::Relaxed);
+                match out.lock() {
+                    Ok(mut o) => {
+                        if let Err(e) = proto::write_frame(&mut *o, proto::T_JPEG_FRAME, &payload) {
+                            println!("[serve] 推 JPEG 失败: {e}");
+                            let _ = std::io::Write::flush(&mut std::io::stdout());
+                            alive.store(false, Ordering::Relaxed);
+                            return;
+                        }
+                    }
+                    Err(_) => {
+                        println!("[serve] out 互斥锁中毒");
+                        let _ = std::io::Write::flush(&mut std::io::stdout());
                         return;
                     }
                 }
