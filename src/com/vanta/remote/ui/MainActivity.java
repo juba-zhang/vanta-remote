@@ -186,7 +186,7 @@ public final class MainActivity extends Activity {
         info.addView(rowRoot);
         root.addView(info);
 
-        TextView ver = Ui.faint(this, "VANTA v1.8 · 局域网直连 / TLS 中继 / 账号");
+        TextView ver = Ui.faint(this, "VANTA v1.9 · 账号体系 / 局域网直连 / TLS 中继");
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
         root.addView(ver);
@@ -320,16 +320,18 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** 首页账号行：显示登录状态与本机绑定情况。 */
+    /** 首页账号行：显示登录状态与本机设备 / 验证码。 */
     private void refreshAccount() {
         if (acctTitle == null || acctSub == null) return;
         com.vanta.remote.util.AccountStore.Snapshot s =
                 com.vanta.remote.util.AccountStore.load(this);
         if (s.loggedIn()) {
             acctTitle.setText(s.displayName());
-            acctSub.setText(s.hasDevice()
-                    ? "本机已绑定 " + s.deviceId
-                    : "已登录 · 本机未绑定账号设备");
+            if (s.verifyCode != null && s.verifyCode.length() > 0) {
+                acctSub.setText("被控验证码 " + s.verifyCode + "（账号设备）");
+            } else {
+                acctSub.setText("已登录 · 设备 " + (s.deviceId == null ? "" : s.deviceId));
+            }
         } else {
             acctTitle.setText("未登录");
             acctSub.setText("登录后设备列表跟着账号走");

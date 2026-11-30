@@ -320,9 +320,9 @@ public final class HostService extends Service implements PinGate {
     }
 
     /**
-     * 账号心跳：本机作为被控端在线时，每 20 秒向账号服务上报一次，
-     * 同时把中继设备码与中继服务器地址带上去，控制端就不用互抄了。
-     * 没登录 / 没绑定设备时这个线程什么都不做。
+     * 账号心跳：本机作为被控端在线时上报 /api/device/report，拿 6 位 verify_code，
+     * 并把被控服务的 PIN 同步成这个验证码（控制端用账号里的验证码即可连）。
+     * 每 25 秒一次（服务端给了间隔就按服务端的，上限 25 秒）；没登录就空转。
      */
     private void startAccountHeartbeat() {
         if (acctThread != null) return;
@@ -330,48 +330,35 @@ public final class HostService extends Service implements PinGate {
             @Override
             public void run() {
                 while (isRunning()) {
+                    int sleepSecs = 25;
                     try {
                         AccountStore.Snapshot s = AccountStore.load(HostService.this);
-                        if (s.loggedIn() && s.hasDevice()) {
-                            String code = HostCore.deviceCode != null && HostCore.deviceCode.length() > 0
-                                    ? HostCore.deviceCode : pin;
-                            String lanIp = firstLanIp();
-                            int lanPort = "lan".equals(mode) ? HostCore.port : 0;
-                            AccountClient.heartbeat(s.server, s.deviceId, s.deviceSecret,
-                                    code, relayHostCached, relayPortCached, lanIp, lanPort);
+                        if (s.loggedIn()) {
+                            String dev = AccountStore.ensureDeviceId(HostService.this);
+                            String name = Build.MODEL == null ? "Android" : Build.MODEL;
+                            AccountClient.Report r = AccountClient.reportDevice(s.token, dev, name);
+                            AccountStore.saveVerifyCode(HostService.this, r.verifyCode);
+                            pin = r.verifyCode;
+                            HostCore.pin = r.verifyCode;
+                            HostCore.notifyChanged();
+                            sleepSecs = r.heartbeat;
                         }
-                    } catch (Throwable ignored) {
+                    } catch (Throwable t) {
+                        HostCore.log("账号上报失败：" + (t.getMessage() == null ? t.toString() : t.getMessage()));
                     }
-                    try {
-                        Thread.sleep(20000);
-                    } catch (InterruptedException e) {
-                        return;
+                    for (int i = 0; i < sleepSecs; i++) {
+                        if (!isRunning()) return;
+                        try {
+                            Thread.sleep(1000);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
                     }
                 }
             }
         }, "vanta-acct-hb");
         acctThread.setDaemon(true);
         acctThread.start();
-    }
-
-    /** 上报给账号服务的局域网地址：优先 192.168 / 10 / 172 段，跳过回环。 */
-    private static String firstLanIp() {
-        try {
-            for (String ip : com.vanta.remote.util.Util.localIps()) {
-                if (ip == null) continue;
-                if (ip.startsWith("127.") || ip.contains(":")) continue;
-                if (ip.startsWith("192.168.") || ip.startsWith("10.")
-                        || ip.startsWith("172.")) {
-                    return ip;
-                }
-            }
-            java.util.List<String> all = com.vanta.remote.util.Util.localIps();
-            for (String ip : all) {
-                if (ip != null && !ip.startsWith("127.") && !ip.contains(":")) return ip;
-            }
-        } catch (Throwable ignored) {
-        }
-        return "";
     }
 
     @Override

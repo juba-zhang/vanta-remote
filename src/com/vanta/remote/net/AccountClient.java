@@ -1,139 +1,166 @@
 package com.vanta.remote.net;
 
+import android.util.Log;
+
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * 账号服务客户端（对应 tools/account/VantaAccount.java 的 HTTP API）。
+ * 账号服务客户端（对接服务端统一接口）。
  *
- * 全部方法都是同步阻塞调用，必须在后台线程里跑（UI 里用 new Thread）。
+ * 约定：
+ *   - 服务地址固定为常量 API_BASE（界面里不再让用户填）
+ *   - 响应统一 {"code":0,"msg":"ok",...}，code != 0 即失败
+ *   - 鉴权头 Authorization: Bearer <token>，token 有效期 7 天
+ *   - 全部同步阻塞，必须放在后台线程里调用
  */
 public final class AccountClient {
 
-    public static final String DEFAULT_SERVER = "http://127.0.0.1:9100";
+    /** 账号服务地址（换域名只改这一行） */
+    public static final String API_BASE = "https://gaming-emotions-albany-fix.trycloudflare.com";
 
-    /** 服务返回的错误（HTTP 状态码 + 服务端文案）。 */
+    /** token 有效期 7 天（毫秒） */
+    public static final long TOKEN_TTL_MS = 7L * 24 * 3600 * 1000;
+
+    private static final String TAG = "vanta-acct";
+    private static final int TIMEOUT_CONNECT = 10000;
+    private static final int TIMEOUT_READ = 15000;
+
     public static final class ApiException extends Exception {
-        public final int status;
-
-        public ApiException(int status, String message) {
+        public ApiException(String message) {
             super(message);
-            this.status = status;
         }
     }
 
-    /** 一次调用的结果：返回体解析后的对象。 */
+    /** 一次调用的结果（已校验 code == 0） */
     public static final class Resp {
-        public final int status;
         public final Map<String, Object> json;
-        public final String raw;
 
-        Resp(int status, Map<String, Object> json, String raw) {
-            this.status = status;
+        Resp(Map<String, Object> json) {
             this.json = json;
-            this.raw = raw;
         }
 
         public String str(String key) {
             return MiniJson.str(json, key);
         }
+
+        public long lng(String key, long def) {
+            return MiniJson.lng(json, key, def);
+        }
+    }
+
+    public static final class Device {
+        public String deviceId = "";
+        public String name = "";
+        public String os = "";
+        public String verifyCode = "";
+        public boolean online;
+    }
+
+    public static final class Report {
+        public String verifyCode = "";
+        public int heartbeat = 25;
     }
 
     private AccountClient() {
     }
 
-    /* ------------------------------ 会话 ------------------------------ */
+    /* ------------------------------ 账号 ------------------------------ */
 
-    public static Resp register(String server, String account, String password, String nickname)
-            throws Exception {
+    public static Resp register(String username, String password) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("account", account);
+        body.put("username", username);
         body.put("password", password);
-        body.put("nickname", nickname);
-        return post(server, "/api/register", body, null);
+        return post("/api/register", body, null);
     }
 
-    public static Resp login(String server, String account, String password) throws Exception {
+    public static Resp login(String username, String password) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("account", account);
+        body.put("username", username);
         body.put("password", password);
-        return post(server, "/api/login", body, null);
-    }
-
-    public static Resp me(String server, String token) throws Exception {
-        return get(server, "/api/me", token);
+        return post("/api/login", body, null);
     }
 
     /* ------------------------------ 设备 ------------------------------ */
 
-    public static Resp bindDevice(String server, String token, String name) throws Exception {
+    /** 被控端上报：拿 6 位 verify_code + 心跳间隔（上限 25 秒） */
+    public static Report reportDevice(String token, String deviceId, String name) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
+        body.put("device_id", deviceId);
         body.put("name", name);
-        return post(server, "/api/device/bind", body, token);
+        body.put("os", "android-" + android.os.Build.VERSION.RELEASE);
+        Resp r = post("/api/device/report", body, token);
+        Report out = new Report();
+        out.verifyCode = r.str("verify_code");
+        if (out.verifyCode == null || out.verifyCode.length() == 0) {
+            throw new ApiException("上报成功但没拿到 verify_code");
+        }
+        int hb = (int) r.lng("heartbeat", 0);
+        out.heartbeat = hb > 0 ? Math.min(hb, 25) : 25;
+        return out;
     }
 
-    public static Resp listDevices(String server, String token) throws Exception {
-        return get(server, "/api/device/list", token);
+    public static List<Device> devices(String token) throws Exception {
+        Resp r = get("/api/devices", token);
+        List<Device> out = new ArrayList<>();
+        List<Map<String, Object>> arr = MiniJson.list(r.json, "devices");
+        for (Map<String, Object> m : arr) {
+            Device d = new Device();
+            d.deviceId = MiniJson.str(m, "device_id");
+            d.name = MiniJson.str(m, "name");
+            d.os = MiniJson.str(m, "os");
+            d.verifyCode = MiniJson.str(m, "verify_code");
+            d.online = MiniJson.bool(m, "online");
+            out.add(d);
+        }
+        return out;
     }
 
-    public static Resp unbind(String server, String token, String deviceId) throws Exception {
+    /** 连接前校验；同账号免 code（传空串） */
+    public static void lookup(String token, String deviceId, String code) throws Exception {
+        String q = "?device_id=" + enc(deviceId) + "&code=" + enc(code == null ? "" : code);
+        get("/api/device/lookup" + q, token);
+    }
+
+    public static void rename(String token, String deviceId, String name) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("deviceId", deviceId);
-        return post(server, "/api/device/unbind", body, token);
+        body.put("device_id", deviceId);
+        body.put("name", name);
+        post("/api/device/rename", body, token);
     }
 
-    public static Resp findDevice(String server, String token, String deviceId) throws Exception {
-        return get(server, "/api/device/find?deviceId=" + urlencode(deviceId), token);
-    }
-
-    /**
-     * 被控端心跳：上报在线状态、中继设备码、中继服务器与局域网地址。
-     * 空值不发送，服务端保留上次的值。
-     */
-    public static Resp heartbeat(String server, String deviceId, String deviceSecret,
-                                 String relayCode, String relayHost, int relayPort,
-                                 String lanIp, int lanPort)
-            throws Exception {
+    public static void delete(String token, String deviceId) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("deviceId", deviceId);
-        body.put("deviceSecret", deviceSecret);
-        if (relayCode != null && relayCode.length() > 0) body.put("relayCode", relayCode);
-        if (relayHost != null && relayHost.length() > 0) body.put("relayHost", relayHost);
-        if (relayPort > 0) body.put("relayPort", relayPort);
-        if (lanIp != null && lanIp.length() > 0) body.put("lanIp", lanIp);
-        if (lanPort > 0) body.put("lanPort", lanPort);
-        return post(server, "/api/device/hb", body, null);
-    }
-
-    public static Resp health(String server) throws Exception {
-        return get(server, "/api/health", null);
+        body.put("device_id", deviceId);
+        post("/api/device/delete", body, token);
     }
 
     /* ------------------------------ HTTP ------------------------------ */
 
-    private static Resp post(String server, String path, Map<String, Object> body, String token)
-            throws Exception {
-        return call(server, path, "POST", toJson(body), token);
+    private static Resp post(String path, Map<String, Object> body, String token) throws Exception {
+        return call(path, "POST", toJson(body), token);
     }
 
-    private static Resp get(String server, String path, String token) throws Exception {
-        return call(server, path, "GET", null, token);
+    private static Resp get(String path, String token) throws Exception {
+        return call(path, "GET", null, token);
     }
 
-    private static Resp call(String server, String path, String method, String payload,
-                             String token) throws Exception {
-        String base = normalize(server);
-        HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
+    private static Resp call(String path, String method, String payload, String token) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(API_BASE + path).openConnection();
         c.setRequestMethod(method);
-        c.setConnectTimeout(8000);
-        c.setReadTimeout(15000);
+        c.setConnectTimeout(TIMEOUT_CONNECT);
+        c.setReadTimeout(TIMEOUT_READ);
         c.setRequestProperty("Accept", "application/json");
+        c.setRequestProperty("User-Agent", "VANTA-Android");
         if (token != null && token.length() > 0) {
             c.setRequestProperty("Authorization", "Bearer " + token);
         }
@@ -150,12 +177,16 @@ public final class AccountClient {
         InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
         String text = readAll(in);
         Map<String, Object> json = MiniJson.parseObject(text);
-        if (status >= 400) {
-            String msg = json == null ? "" : MiniJson.str(json, "error");
-            if (msg.isEmpty()) msg = "服务返回 " + status;
-            throw new ApiException(status, msg);
+        long code = json == null ? -1 : MiniJson.lng(json, "code", -1);
+        if (json == null || code != 0) {
+            String msg = json == null ? "" : MiniJson.str(json, "msg");
+            if (msg == null || msg.length() == 0) {
+                msg = "服务返回 HTTP " + status + (text.isEmpty() ? "" : "：" + clip(text));
+            }
+            throw new ApiException(msg);
         }
-        return new Resp(status, json, text);
+        Log.d(TAG, method + " " + path + " -> ok");
+        return new Resp(json);
     }
 
     private static String readAll(InputStream in) throws Exception {
@@ -168,25 +199,15 @@ public final class AccountClient {
         return bo.toString(StandardCharsets.UTF_8.name());
     }
 
-    private static String normalize(String server) {
-        String s = server == null ? "" : server.trim();
-        if (s.isEmpty()) s = DEFAULT_SERVER;
-        if (s.endsWith("/")) s = s.substring(0, s.length() - 1);
-        if (!s.startsWith("http://") && !s.startsWith("https://")) {
-            s = "http://" + s;
-        }
-        return s;
+    private static String clip(String s) {
+        return s.length() > 120 ? s.substring(0, 120) + "…" : s;
     }
 
-    private static String urlencode(String s) {
-        try {
-            return java.net.URLEncoder.encode(s == null ? "" : s, "UTF-8");
-        } catch (Exception e) {
-            return "";
-        }
+    private static String enc(String s) throws Exception {
+        return URLEncoder.encode(s == null ? "" : s, "UTF-8");
     }
 
-    /** 组装请求体（只用到扁平对象，值都是字符串/数字/布尔）。 */
+    /** 组装扁平请求体 */
     static String toJson(Map<String, Object> m) {
         if (m == null) return "{}";
         StringBuilder sb = new StringBuilder("{");

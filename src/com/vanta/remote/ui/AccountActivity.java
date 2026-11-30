@@ -1,44 +1,48 @@
 package com.vanta.remote.ui;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import com.vanta.remote.host.HostService;
 import com.vanta.remote.net.AccountClient;
-import com.vanta.remote.net.MiniJson;
 import com.vanta.remote.util.AccountStore;
 
 import java.util.List;
-import java.util.Map;
 
 /**
- * 账号页：注册 / 登录 / 本机绑定 / 账号设备列表。
+ * 账号页（对接统一账号服务）：
+ *   未登录 → 用户名 / 密码，登录或注册
+ *   已登录 → 账号信息 + 本机设备 ID / 验证码 + 设备列表（连接 / 改名 / 删除）
  *
- * 界面沿用 VANTA 安卓端的卡片风格；所有网络调用都在后台线程，
- * 结果回到 UI 线程刷新（和 HostActivity 的写法一致）。
+ * 服务地址是 AccountClient.API_BASE 常量，界面里不给改。
+ * 所有网络调用都在后台线程，结果回主线程刷新。
  */
 public final class AccountActivity extends Activity {
 
+    /** 允许抛受检异常的任务，给 runAsync 用 */
+    private interface AcctTask {
+        void run() throws Exception;
+    }
+
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    private LinearLayout root;
     private LinearLayout contentBox;
     private LinearLayout deviceBox;
     private TextView statusText;
-    private EditText serverInput;
-    private EditText accountInput;
+    private EditText usernameInput;
     private EditText passwordInput;
-    private EditText nicknameInput;
-    private LinearLayout nickRow;
     private TextView submitBtn;
     private int mode = 0; // 0=登录 1=注册
     private boolean busy;
@@ -51,7 +55,7 @@ public final class AccountActivity extends Activity {
         scroll.setBackgroundColor(Ui.BG);
         scroll.setFillViewport(true);
 
-        root = Ui.column(this);
+        LinearLayout root = Ui.column(this);
         int hpad = Ui.dp(this, 20);
         root.setPadding(hpad, Ui.dp(this, 22), hpad, Ui.dp(this, 20));
         scroll.addView(root, new ScrollView.LayoutParams(
@@ -77,7 +81,8 @@ public final class AccountActivity extends Activity {
         head.addView(headCol);
         root.addView(head);
 
-        TextView sub = Ui.text(this, "登录后，你的设备不用再互抄识别码", 12.5f, Ui.TEXT_DIM);
+        TextView sub = Ui.text(this, "登录后设备列表跟着账号走 · " + AccountClient.API_BASE,
+                12f, Ui.TEXT_DIM);
         sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 16));
         root.addView(sub);
 
@@ -115,37 +120,25 @@ public final class AccountActivity extends Activity {
                     @Override
                     public void onChanged(int index) {
                         mode = index;
-                        nickRow.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
                         submitBtn.setText(index == 1 ? "注册并登录" : "登录");
                     }
                 });
         card.addView(seg, Ui.lpMatchWrap());
 
         card.addView(Ui.space(this, 12));
-        card.addView(Ui.caption(this, "账号服务地址"));
-        serverInput = Ui.input(this, AccountClient.DEFAULT_SERVER);
-        serverInput.setText(s.server);
-        card.addView(serverInput, Ui.lpMatchWrap());
-
-        card.addView(Ui.space(this, 10));
-        card.addView(Ui.caption(this, "账号"));
-        accountInput = Ui.input(this, "3-20 位字母数字");
-        accountInput.setInputType(InputType.TYPE_CLASS_TEXT);
-        card.addView(accountInput, Ui.lpMatchWrap());
+        card.addView(Ui.caption(this, "用户名"));
+        usernameInput = Ui.input(this, "用户名");
+        usernameInput.setSingleLine(true);
+        if (s.username != null && s.username.length() > 0) usernameInput.setText(s.username);
+        card.addView(usernameInput, Ui.lpMatchWrap());
 
         card.addView(Ui.space(this, 10));
         card.addView(Ui.caption(this, "密码"));
-        passwordInput = Ui.input(this, "至少 6 位");
-        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passwordInput = Ui.input(this, "密码");
+        passwordInput.setSingleLine(true);
+        passwordInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         card.addView(passwordInput, Ui.lpMatchWrap());
-
-        nickRow = Ui.column(this);
-        nickRow.addView(Ui.space(this, 10));
-        nickRow.addView(Ui.caption(this, "昵称"));
-        nicknameInput = Ui.input(this, "显示名，随便起");
-        nickRow.addView(nicknameInput, Ui.lpMatchWrap());
-        nickRow.setVisibility(mode == 1 ? View.VISIBLE : View.GONE);
-        card.addView(nickRow, Ui.lpMatchWrap());
 
         card.addView(Ui.space(this, 14));
         submitBtn = Ui.primaryButton(this, mode == 1 ? "注册并登录" : "登录",
@@ -164,12 +157,12 @@ public final class AccountActivity extends Activity {
 
         contentBox.addView(card, Ui.lpMatchWrap());
 
-        TextView tip = Ui.faint(this, "令牌只存在本机，密码不会保存在手机上；服务端存的是 PBKDF2 摘要。");
+        TextView tip = Ui.faint(this, "token 有效期 7 天，登录状态保存在本机；服务地址是内置常量。");
         tip.setPadding(0, Ui.dp(this, 12), 0, 0);
         contentBox.addView(tip);
     }
 
-    private void renderLoggedIn(AccountStore.Snapshot s) {
+    private void renderLoggedIn(final AccountStore.Snapshot s) {
         LinearLayout card = Ui.card(this);
         card.addView(Ui.cardTitle(this, "已登录"));
 
@@ -178,30 +171,31 @@ public final class AccountActivity extends Activity {
         name.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 2));
         card.addView(name);
 
-        card.addView(Ui.kvRow(this, "账号", s.account));
-        card.addView(Ui.kvRow(this, "服务", s.server));
-        card.addView(Ui.kvRow(this, "本机设备", s.hasDevice() ? s.deviceId : "未绑定"));
+        card.addView(Ui.kvRow(this, "UID", String.valueOf(s.uid)));
+        card.addView(Ui.kvRow(this, "登录有效期", remainText(s.remainSecs())));
+        card.addView(Ui.kvRow(this, "本机设备 ID", s.deviceId == null || s.deviceId.isEmpty()
+                ? AccountStore.ensureDeviceId(this) : s.deviceId));
+        card.addView(Ui.kvRow(this, "被控验证码",
+                s.verifyCode == null || s.verifyCode.isEmpty() ? "未上报" : s.verifyCode));
 
         card.addView(Ui.space(this, 10));
-        if (s.hasDevice()) {
-            TextView bound = Ui.text(this, "本机已作为账号设备 · 心跳由被控服务上报", 12f, Ui.TEXT_DIM);
-            card.addView(bound);
-        } else {
-            TextView bind = Ui.primaryButton(this, "绑定本机为账号设备", new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    doBind();
-                }
-            });
-            card.addView(bind, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)));
-        }
+        final boolean running = HostService.isRunning();
+        TextView hostBtn = Ui.primaryButton(this, running ? "停止被控" : "设为被控（显示验证码）",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        toggleHost();
+                    }
+                });
+        card.addView(hostBtn, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 46)));
 
-        card.addView(Ui.space(this, 10));
+        card.addView(Ui.space(this, 8));
         TextView logout = Ui.secondaryButton(this, "退出登录", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 AccountStore.clear(AccountActivity.this);
+                HostService.stopCurrent();
                 mode = 0;
                 render();
             }
@@ -238,9 +232,10 @@ public final class AccountActivity extends Activity {
         deviceBox = Ui.column(this);
         deviceBox.setPadding(0, Ui.dp(this, 8), 0, 0);
         devCard.addView(deviceBox);
-        contentBox.addView(devCard, Ui.lpMatchWrap());
-        LinearLayout.LayoutParams dlp = (LinearLayout.LayoutParams) devCard.getLayoutParams();
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         dlp.topMargin = Ui.dp(this, 12);
+        contentBox.addView(devCard, dlp);
 
         doList();
     }
@@ -249,38 +244,35 @@ public final class AccountActivity extends Activity {
 
     private void doSubmit() {
         if (busy) return;
-        final String server = String.valueOf(serverInput.getText()).trim();
-        final String account = String.valueOf(accountInput.getText()).trim();
+        final String username = String.valueOf(usernameInput.getText()).trim();
         final String password = String.valueOf(passwordInput.getText());
-        final String nickname = nicknameInput == null ? "" : String.valueOf(nicknameInput.getText()).trim();
-        if (account.length() < 3) {
-            setStatus("账号至少 3 位", Ui.ERR);
+        if (username.length() == 0) {
+            toast("请填用户名");
             return;
         }
         if (password.length() < 6) {
-            setStatus("密码至少 6 位", Ui.ERR);
+            toast("密码至少 6 位");
             return;
         }
         setBusy(true);
-        setStatus(mode == 1 ? "注册中…" : "登录中…", Ui.TEXT_DIM);
         final int m = mode;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
                     AccountClient.Resp r = m == 1
-                            ? AccountClient.register(server, account, password, nickname)
-                            : AccountClient.login(server, account, password);
-                    final String token = r.str("token");
-                    Map<String, Object> user = r.json == null ? null
-                            : (r.json.get("user") instanceof Map
-                            ? castMap(r.json.get("user")) : null);
-                    final String acc = user == null ? account : MiniJson.str(user, "account");
-                    final String nick = user == null ? nickname : MiniJson.str(user, "nickname");
+                            ? AccountClient.register(username, password)
+                            : AccountClient.login(username, password);
+                    String token = r.str("token");
+                    long uid = r.lng("uid", 0);
+                    if (token == null || token.length() == 0) {
+                        throw new AccountClient.ApiException("服务没有返回 token");
+                    }
+                    AccountStore.saveLogin(AccountActivity.this, token, uid, username);
+                    AccountStore.ensureDeviceId(AccountActivity.this);
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
-                            AccountStore.saveLogin(AccountActivity.this, server, token, acc, nick);
                             setBusy(false);
                             render();
                         }
@@ -290,7 +282,10 @@ public final class AccountActivity extends Activity {
                         @Override
                         public void run() {
                             setBusy(false);
-                            setStatus(text(e), Ui.ERR);
+                            if (statusText != null) {
+                                statusText.setText(text(e));
+                                statusText.setTextColor(Ui.ERR);
+                            }
                         }
                     });
                 }
@@ -298,34 +293,32 @@ public final class AccountActivity extends Activity {
         }, "vanta-acct-login").start();
     }
 
-    private void doBind() {
-        final AccountStore.Snapshot s = AccountStore.load(this);
-        setStatus("绑定中…", Ui.TEXT_DIM);
-        new Thread(new Runnable() {
+    /** 开关被控服务；被控服务里的心跳线程会把 PIN 换成账号下发的验证码 */
+    private void toggleHost() {
+        try {
+            Intent i = new Intent(this, HostService.class);
+            if (HostService.isRunning()) {
+                i.setAction(HostService.ACTION_STOP);
+                startService(i);
+                HostService.stopCurrent();
+                toast("已停止被控");
+            } else {
+                i.setAction(HostService.ACTION_START);
+                i.putExtra(HostService.EXTRA_MODE, "lan");
+                i.putExtra(HostService.EXTRA_PORT, com.vanta.remote.host.HostCore.DEFAULT_PORT);
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
+                else startService(i);
+                toast("已开启被控，验证码稍后显示");
+            }
+        } catch (Throwable t) {
+            toast("操作失败：" + t.getMessage());
+        }
+        ui.postDelayed(new Runnable() {
             @Override
             public void run() {
-                try {
-                    String name = android.os.Build.MODEL == null ? "我的手机" : android.os.Build.MODEL;
-                    AccountClient.Resp r = AccountClient.bindDevice(s.server, s.token, name);
-                    final String id = r.str("deviceId");
-                    final String secret = r.str("deviceSecret");
-                    AccountStore.saveDevice(AccountActivity.this, id, secret);
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            render();
-                        }
-                    });
-                } catch (final Exception e) {
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            setStatus(text(e), Ui.ERR);
-                        }
-                    });
-                }
+                render();
             }
-        }, "vanta-acct-bind").start();
+        }, 1500);
     }
 
     private void doList() {
@@ -335,8 +328,7 @@ public final class AccountActivity extends Activity {
             @Override
             public void run() {
                 try {
-                    AccountClient.Resp r = AccountClient.listDevices(s.server, s.token);
-                    final List<Map<String, Object>> list = MiniJson.list(r.json, "devices");
+                    final List<AccountClient.Device> list = AccountClient.devices(s.token);
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
@@ -347,7 +339,10 @@ public final class AccountActivity extends Activity {
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
-                            if (statusText != null) setStatus(text(e), Ui.ERR);
+                            if (statusText != null) {
+                                statusText.setText(text(e));
+                                statusText.setTextColor(Ui.ERR);
+                            }
                         }
                     });
                 }
@@ -355,35 +350,26 @@ public final class AccountActivity extends Activity {
         }, "vanta-acct-list").start();
     }
 
-    private void renderDevices(AccountStore.Snapshot me, List<Map<String, Object>> list) {
+    private void renderDevices(AccountStore.Snapshot me, List<AccountClient.Device> list) {
         if (deviceBox == null) return;
         deviceBox.removeAllViews();
         if (list.isEmpty()) {
-            deviceBox.addView(Ui.text(this, "还没有设备 · 在被控手机上点「绑定本机」", 12.5f, Ui.TEXT_FAINT));
+            deviceBox.addView(Ui.text(this, "还没有设备 · 在被控的手机/电脑上打开 VANTA 并设为被控", 12.5f, Ui.TEXT_FAINT));
             return;
         }
-        for (final Map<String, Object> d : list) {
-            final String id = MiniJson.str(d, "id");
-            String name = MiniJson.str(d, "name");
-            if (name.length() == 0) name = "未命名设备";
-            boolean online = MiniJson.bool(d, "online");
-            String relayCode = MiniJson.str(d, "relayCode");
-            String relayHost = MiniJson.str(d, "relayHost");
-            int relayPort = MiniJson.num(d, "relayPort", 0);
-            String lanIp = MiniJson.str(d, "lanIp");
-            int lanPort = MiniJson.num(d, "lanPort", 0);
-            boolean self = id.equals(me.deviceId);
-
+        for (final AccountClient.Device d : list) {
+            final boolean self = d.deviceId.equals(me.deviceId);
             LinearLayout row = Ui.row(this);
             row.setBackground(Ui.rowBackground(this));
             row.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
             row.setClickable(true);
             row.setFocusable(true);
-            LinearLayout.LayoutParams rlp = Ui.lpMatchWrap();
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             rlp.bottomMargin = Ui.dp(this, 8);
             row.setLayoutParams(rlp);
 
-            View dot = Ui.dot(this, online ? Ui.OK : Ui.TEXT_FAINT, 8);
+            View dot = Ui.dot(this, d.online ? Ui.OK : Ui.TEXT_FAINT, 8);
             LinearLayout.LayoutParams dotLp = (LinearLayout.LayoutParams) dot.getLayoutParams();
             dotLp.gravity = Gravity.CENTER_VERTICAL;
             dotLp.rightMargin = Ui.dp(this, 10);
@@ -392,74 +378,210 @@ public final class AccountActivity extends Activity {
             LinearLayout col = Ui.column(this);
             col.setLayoutParams(new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView t = Ui.text(this, name + (self ? "（本机）" : ""), 14.5f, Ui.TEXT);
+            TextView t = Ui.text(this, (d.name.isEmpty() ? d.deviceId : d.name) + (self ? "（本机）" : ""),
+                    14.5f, Ui.TEXT);
             t.setTypeface(Ui.SANS_MED);
             col.addView(t);
-            StringBuilder sub = new StringBuilder(online ? "在线" : "离线");
-            sub.append(" · ").append(id);
-            if (lanIp.length() > 0) sub.append(" · 局域网 ").append(lanIp);
-            if (relayCode.length() > 0) sub.append(" · 中继 ").append(relayCode);
+            StringBuilder sub = new StringBuilder(d.online ? "在线" : "离线");
+            sub.append(" · ").append(d.deviceId);
+            if (d.verifyCode != null && d.verifyCode.length() > 0) sub.append(" · 验证码 ").append(d.verifyCode);
             TextView s2 = Ui.text(this, sub.toString(), 11.5f, Ui.TEXT_DIM);
             s2.setPadding(0, Ui.dp(this, 3), 0, 0);
             col.addView(s2);
             row.addView(col);
 
-            final boolean hasLan = lanIp.length() > 0;
-            final boolean hasRelay = relayCode.length() > 0;
-            final boolean canConnect = !self && (hasLan || hasRelay);
-            TextView open = Ui.text(this, self ? "—" : (canConnect ? (hasLan ? "直连 ›" : "中继 ›") : "离线"),
-                    13f, canConnect ? Ui.ACCENT : Ui.TEXT_FAINT);
+            TextView open = Ui.text(this, self ? "—" : "连接 ›", 13f, self ? Ui.TEXT_FAINT : Ui.ACCENT);
             open.setTypeface(Ui.SANS_MED);
             open.setPadding(Ui.dp(this, 10), 0, 0, 0);
             row.addView(open);
-            if (canConnect) {
+
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    showDeviceMenu(d, self);
+                    return true;
+                }
+            });
+            if (!self) {
                 row.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        if (hasLan) {
-                            openControllerLan(lanIp, lanPort);
-                        } else {
-                            openController(relayHost, relayPort, relayCode);
-                        }
+                        connectToDevice(d, "");
                     }
                 });
             }
             deviceBox.addView(row);
         }
-        TextView tip = Ui.text(this, "点设备会把地址参数填进控制端，识别码（PIN）还是要问被控端", 11.5f, Ui.TEXT_FAINT);
+        TextView tip = Ui.text(this, "点设备先校验再连；长按可改名 / 删除", 11.5f, Ui.TEXT_FAINT);
         tip.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), 0, 0);
         deviceBox.addView(tip);
     }
 
-    /** 局域网直连：把 IP + 端口填进控制端。 */
-    private void openControllerLan(String lanIp, int lanPort) {
-        Intent i = new Intent(this, ControllerActivity.class);
-        i.putExtra("prefill", true);
-        i.putExtra("ip", lanIp);
-        i.putExtra("port", lanPort > 0 ? lanPort : 8899);
-        startActivity(i);
+    private void showDeviceMenu(final AccountClient.Device d, boolean self) {
+        final String[] items = self ? new String[]{"重命名"} : new String[]{"重命名", "删除"};
+        new AlertDialog.Builder(this)
+                .setTitle(d.name)
+                .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        if (which == 0) renameDevice(d);
+                        else deleteDevice(d);
+                    }
+                })
+                .show();
     }
 
-    private void openController(String relayHost, int relayPort, String relayCode) {
-        if (relayHost == null || relayHost.length() == 0) {
-            android.widget.Toast.makeText(this,
-                    "这台设备没上报中继服务器地址（被控端要以中继模式启动）",
-                    android.widget.Toast.LENGTH_LONG).show();
-            return;
-        }
+    private void renameDevice(final AccountClient.Device d) {
+        final EditText input = Ui.input(this, "新的设备名");
+        input.setText(d.name);
+        new AlertDialog.Builder(this)
+                .setTitle("重命名")
+                .setView(input)
+                .setPositiveButton("保存", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        final String name = String.valueOf(input.getText()).trim();
+                        if (name.length() == 0) return;
+                        runAsync(new AcctTask() {
+                            @Override
+                            public void run() throws Exception {
+                                AccountStore.Snapshot s = AccountStore.load(AccountActivity.this);
+                                AccountClient.rename(s.token, d.deviceId, name);
+                            }
+                        }, "已改名");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void deleteDevice(final AccountClient.Device d) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除设备")
+                .setMessage("确认从账号里删除「" + (d.name.isEmpty() ? d.deviceId : d.name) + "」？")
+                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        runAsync(new AcctTask() {
+                            @Override
+                            public void run() throws Exception {
+                                AccountStore.Snapshot s = AccountStore.load(AccountActivity.this);
+                                AccountClient.delete(s.token, d.deviceId);
+                            }
+                        }, "已删除");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    /** 先 lookup 校验（同账号免码），失败再让用户填 6 位验证码 */
+    private void connectToDevice(final AccountClient.Device d, final String code) {
+        final AccountStore.Snapshot s = AccountStore.load(this);
+        if (!s.loggedIn()) return;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    AccountClient.lookup(s.token, d.deviceId, code);
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            openController(d, code);
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (code.length() > 0) {
+                                toast("校验失败：" + text(e));
+                                return;
+                            }
+                            askCode(d);
+                        }
+                    });
+                }
+            }
+        }, "vanta-acct-lookup").start();
+    }
+
+    private void askCode(final AccountClient.Device d) {
+        final EditText input = Ui.input(this, "6 位验证码");
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        if (d.verifyCode != null) input.setText(d.verifyCode);
+        new AlertDialog.Builder(this)
+                .setTitle("输入验证码")
+                .setMessage("同账号免验证码；如果提示需要，请让对方报一下 6 位验证码")
+                .setView(input)
+                .setPositiveButton("连接", new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        String v = String.valueOf(input.getText()).replaceAll("\\D", "");
+                        if (v.length() != 6) {
+                            toast("验证码要 6 位数字");
+                            return;
+                        }
+                        connectToDevice(d, v);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void openController(AccountClient.Device d, String code) {
+        android.content.SharedPreferences fy =
+                getSharedPreferences("fy", MODE_PRIVATE);
+        String relayHost = fy.getString("relay_host", "");
+        int relayPort = fy.getInt("relay_port", 9000);
+        boolean tls = fy.getBoolean("relay_tls", false);
+
         Intent i = new Intent(this, ControllerActivity.class);
         i.putExtra("prefill", true);
         i.putExtra("relay_host", relayHost);
-        i.putExtra("relay_port", relayPort > 0 ? relayPort : 9000);
-        i.putExtra("device_code", relayCode);
+        i.putExtra("relay_port", relayPort);
+        i.putExtra("device_code", d.deviceId);
+        i.putExtra("pin", code.length() > 0 ? code : (d.verifyCode == null ? "" : d.verifyCode));
+        i.putExtra("relay_tls", tls);
         startActivity(i);
+        if (relayHost == null || relayHost.length() == 0) {
+            toast("还没配中继地址：控制端页里填一下中继服务器");
+        }
     }
 
     /* ------------------------------ 工具 ------------------------------ */
 
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> castMap(Object o) {
-        return o instanceof Map ? (Map<String, Object>) o : null;
+    private void runAsync(final AcctTask work, final String okTip) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    work.run();
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast(okTip);
+                            doList();
+                        }
+                    });
+                } catch (final Exception e) {
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            toast(text(e));
+                        }
+                    });
+                }
+            }
+        }, "vanta-acct-op").start();
+    }
+
+    private static String remainText(long secs) {
+        if (secs <= 0) return "已过期";
+        long d = secs / 86400;
+        long h = (secs % 86400) / 3600;
+        if (d > 0) return d + " 天 " + h + " 小时";
+        return Math.max(1, h) + " 小时";
     }
 
     private void setBusy(boolean b) {
@@ -470,10 +592,8 @@ public final class AccountActivity extends Activity {
         }
     }
 
-    private void setStatus(String msg, int color) {
-        if (statusText == null) return;
-        statusText.setText(msg);
-        statusText.setTextColor(color);
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
     private static String text(Exception e) {

@@ -6,32 +6,46 @@ import android.content.SharedPreferences;
 import com.vanta.remote.net.AccountClient;
 
 /**
- * 账号本地状态：SharedPreferences 保存服务地址、令牌、账号资料与设备凭证。
- * 令牌有效性由服务端校验，本地只负责持久化。
+ * 账号本地状态：token、uid、用户名、换取时间、本机 device_id、最近一次上报拿到的 verify_code。
+ *
+ * 服务地址是常量（AccountClient.API_BASE），不再存本地；token 有效期 7 天，本地按
+ * issuedAt + TOKEN_TTL_MS 判断，过期就当未登录。
  */
 public final class AccountStore {
 
     private static final String PREF = "vanta_account";
 
     public static final class Snapshot {
-        public String server = AccountClient.DEFAULT_SERVER;
         public String token = "";
-        public String account = "";
-        public String nickname = "";
+        public long uid = 0;
+        public String username = "";
+        /** 换取 token 的时间（毫秒） */
+        public long issuedAt = 0;
+        /** 本机设备标识（首次生成后固定） */
         public String deviceId = "";
-        public String deviceSecret = "";
+        /** 最近一次上报拿到的 6 位验证码 */
+        public String verifyCode = "";
 
         public boolean loggedIn() {
-            return token != null && token.length() > 0 && account != null && account.length() > 0;
+            return token != null && token.length() > 0
+                    && username != null && username.length() > 0
+                    && !expired();
         }
 
-        public boolean hasDevice() {
-            return deviceId != null && deviceId.length() > 0
-                    && deviceSecret != null && deviceSecret.length() > 0;
+        public boolean expired() {
+            if (issuedAt <= 0) return true;
+            return System.currentTimeMillis() - issuedAt > AccountClient.TOKEN_TTL_MS;
+        }
+
+        /** 剩余有效期（秒） */
+        public long remainSecs() {
+            long used = System.currentTimeMillis() - issuedAt;
+            long left = AccountClient.TOKEN_TTL_MS - used;
+            return left > 0 ? left / 1000 : 0;
         }
 
         public String displayName() {
-            return nickname != null && nickname.length() > 0 ? nickname : account;
+            return username == null ? "" : username;
         }
     }
 
@@ -45,50 +59,85 @@ public final class AccountStore {
     public static Snapshot load(Context c) {
         SharedPreferences p = prefs(c);
         Snapshot s = new Snapshot();
-        s.server = p.getString("server", AccountClient.DEFAULT_SERVER);
-        if (s.server == null || s.server.length() == 0) s.server = AccountClient.DEFAULT_SERVER;
         s.token = p.getString("token", "");
-        s.account = p.getString("account", "");
-        s.nickname = p.getString("nickname", "");
+        s.uid = p.getLong("uid", 0);
+        s.username = p.getString("username", "");
+        s.issuedAt = p.getLong("issuedAt", 0);
         s.deviceId = p.getString("deviceId", "");
-        s.deviceSecret = p.getString("deviceSecret", "");
+        s.verifyCode = p.getString("verifyCode", "");
         return s;
     }
 
     public static void save(Context c, Snapshot s) {
         prefs(c).edit()
-                .putString("server", s.server)
-                .putString("token", s.token)
-                .putString("account", s.account)
-                .putString("nickname", s.nickname)
-                .putString("deviceId", s.deviceId)
-                .putString("deviceSecret", s.deviceSecret)
+                .putString("token", s.token == null ? "" : s.token)
+                .putLong("uid", s.uid)
+                .putString("username", s.username == null ? "" : s.username)
+                .putLong("issuedAt", s.issuedAt)
+                .putString("deviceId", s.deviceId == null ? "" : s.deviceId)
+                .putString("verifyCode", s.verifyCode == null ? "" : s.verifyCode)
                 .apply();
     }
 
-    /** 登录成功后落盘（保留已绑定的设备凭证，换账号时才清空）。 */
-    public static void saveLogin(Context c, String server, String token, String account, String nickname) {
-        Snapshot old = load(c);
-        Snapshot s = new Snapshot();
-        s.server = server;
+    /** 登录/注册成功后落盘（保留本机 device_id 与验证码） */
+    public static void saveLogin(Context c, String token, long uid, String username) {
+        Snapshot s = load(c);
         s.token = token;
-        s.account = account;
-        s.nickname = nickname;
-        if (old.account != null && old.account.equals(account)) {
-            s.deviceId = old.deviceId;
-            s.deviceSecret = old.deviceSecret;
-        }
+        s.uid = uid;
+        s.username = username;
+        s.issuedAt = System.currentTimeMillis();
         save(c, s);
     }
 
-    public static void saveDevice(Context c, String deviceId, String deviceSecret) {
+    /** 本机设备标识：没有就生成一个（16 位十六进制）并落盘 */
+    public static String ensureDeviceId(Context c) {
         Snapshot s = load(c);
-        s.deviceId = deviceId;
-        s.deviceSecret = deviceSecret;
+        if (s.deviceId != null && s.deviceId.length() > 0) {
+            return s.deviceId;
+        }
+        String id = genDeviceId();
+        s.deviceId = id;
+        save(c, s);
+        return id;
+    }
+
+    private static String genDeviceId() {
+        StringBuilder seed = new StringBuilder();
+        seed.append(android.os.Build.MODEL == null ? "android" : android.os.Build.MODEL);
+        seed.append('|').append(android.os.Build.DEVICE);
+        seed.append('|').append(android.os.Build.VERSION.RELEASE);
+        seed.append('|').append(android.os.Build.FINGERPRINT == null ? "" : android.os.Build.FINGERPRINT);
+        seed.append('|').append(System.currentTimeMillis());
+        seed.append('|').append((int) (Math.random() * 100000));
+
+        long h1 = 0xcbf29ce484222325L;
+        for (byte b : seed.toString().getBytes()) {
+            h1 ^= (b & 0xff);
+            h1 *= 0x100000001b3L;
+        }
+        long h2 = 0x9e3779b97f4a7c15L;
+        for (byte b : seed.toString().getBytes()) {
+            h2 ^= (b & 0xff);
+            h2 *= 0xbf58476d1ce4e5b9L;
+            h2 ^= (h2 >>> 29);
+        }
+        return String.format("%016x%08x", h1, (int) (h2 >>> 32));
+    }
+
+    /** 上报成功后保存验证码 */
+    public static void saveVerifyCode(Context c, String code) {
+        Snapshot s = load(c);
+        s.verifyCode = code == null ? "" : code;
         save(c, s);
     }
 
     public static void clear(Context c) {
+        String deviceId = load(c).deviceId;
         prefs(c).edit().clear().apply();
+        if (deviceId != null && deviceId.length() > 0) {
+            Snapshot s = new Snapshot();
+            s.deviceId = deviceId;
+            save(c, s);
+        }
     }
 }
