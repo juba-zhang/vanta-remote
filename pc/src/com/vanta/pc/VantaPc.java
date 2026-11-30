@@ -93,11 +93,48 @@ public final class VantaPc extends JFrame {
         SwingUtilities.invokeLater(() -> {
             VantaPc app = new VantaPc();
             app.setVisible(true);
+            String check = System.getenv("VANTA_UI_CHECK");
+            if (check != null && !check.isEmpty()) {
+                app.uiSelfCheck(Integer.parseInt(check.trim()));
+            }
             if (args.length >= 3) {
                 app.shell.connectView.autoConnect(args[0], args[1], args[2],
                         args.length >= 4 ? args[3] : null);
             }
         });
+    }
+
+    /** 自检：把被布局拉变形的控件尺寸打到标准输出，然后退出。 */
+    private void uiSelfCheck(int page) {
+        shell.show(page);
+        javax.swing.Timer t = new javax.swing.Timer(1600, e -> {
+            java.util.List<String> bad = new java.util.ArrayList<>();
+            collectStretched(shell, bad);
+            System.out.println("UI-CHECK page=" + page + " 拉伸控件=" + bad.size());
+            for (String s : bad) System.out.println("  " + s);
+            System.out.println("UI-CHECK done");
+            System.exit(0);
+        });
+        t.setRepeats(false);
+        t.start();
+    }
+
+    private static void collectStretched(java.awt.Container c, java.util.List<String> out) {
+        for (java.awt.Component k : c.getComponents()) {
+            boolean ours = k instanceof PillButton || k instanceof Segmented || k instanceof RoundField
+                    || k instanceof Check || k instanceof FlowRow || k instanceof ListRow;
+            Dimension p = k.getPreferredSize();
+            if (ours && p.height > 0 && k.getHeight() > p.height + 8) {
+                StringBuilder chain = new StringBuilder();
+                for (java.awt.Container q = k.getParent(); q != null && chain.length() < 120;
+                        q = q.getParent()) {
+                    chain.append('/').append(q.getClass().getSimpleName());
+                }
+                out.add(k.getClass().getSimpleName() + " " + k.getWidth() + "x" + k.getHeight()
+                        + " 期望 " + p.width + "x" + p.height + "  父级" + chain);
+            }
+            if (k instanceof java.awt.Container) collectStretched((java.awt.Container) k, out);
+        }
     }
 
     /* ============================================================ */
@@ -199,10 +236,24 @@ public final class VantaPc extends JFrame {
     /* ---------------- 基础控件 ---------------- */
 
     static final class Card extends JPanel {
+        private boolean grow;
+
         Card() {
             setOpaque(false);
             setLayout(new BorderLayout());
             setBorder(new EmptyBorder(16, 16, 16, 16));
+        }
+
+        /** 允许纵向拉伸；默认卡片只占自身内容高度，避免被 BoxLayout 拉变形。 */
+        Card grow() {
+            grow = true;
+            return this;
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension p = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, grow ? Integer.MAX_VALUE : p.height);
         }
 
         @Override
@@ -263,6 +314,12 @@ public final class VantaPc extends JFrame {
         PillButton onClick(Runnable r) {
             this.action = r;
             return this;
+        }
+
+        /** 按钮尺寸固定，纵向 BoxLayout 里不会被拉长。 */
+        @Override
+        public Dimension getMaximumSize() {
+            return getPreferredSize();
         }
 
         void setText(String t) {
@@ -340,6 +397,11 @@ public final class VantaPc extends JFrame {
             return this;
         }
 
+        @Override
+        public Dimension getMaximumSize() {
+            return getPreferredSize();
+        }
+
         int selected() {
             return selected;
         }
@@ -382,6 +444,11 @@ public final class VantaPc extends JFrame {
             setCaretColor(Theme.ACCENT);
             setBorder(new EmptyBorder(8, 12, 8, 12));
             setPreferredSize(new Dimension(110, 36));
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return getPreferredSize();
         }
 
         @Override
@@ -434,6 +501,11 @@ public final class VantaPc extends JFrame {
         public Dimension getPreferredSize() {
             int w = getFontMetrics(Theme.font(12.5f)).stringWidth(text) + 34;
             return new Dimension(w, 22);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            return getPreferredSize();
         }
 
         @Override
@@ -1753,7 +1825,7 @@ public final class VantaPc extends JFrame {
             ls.getViewport().setOpaque(false);
             ls.setBorder(new EmptyBorder(6, 0, 0, 0));
             logCard.add(ls, BorderLayout.CENTER);
-            left.add(logCard);
+            left.add(logCard.grow());
 
             JScrollPane sp = new JScrollPane(left);
             sp.setOpaque(false);
@@ -1872,7 +1944,7 @@ public final class VantaPc extends JFrame {
                 session.clearRecent();
                 refresh();
             });
-            head.add(clear, BorderLayout.EAST);
+            head.add(pillBar(clear), BorderLayout.EAST);
             add(head, BorderLayout.NORTH);
 
             JPanel body = new JPanel(new BorderLayout(12, 0));
@@ -1917,8 +1989,7 @@ public final class VantaPc extends JFrame {
                     list.add(lbl("还没有记录 · 连过一次就会出现在这里", 12f, Theme.TEXT_FAINT, false));
                 }
                 for (final Session.Entry e : all) {
-                    JPanel row = new JPanel(new BorderLayout());
-                    row.setOpaque(false);
+                    JPanel row = new ListRow();
                     row.setBorder(new EmptyBorder(8, 0, 8, 0));
                     JPanel col = new JPanel();
                     col.setOpaque(false);
@@ -1935,7 +2006,7 @@ public final class VantaPc extends JFrame {
                         session.recent().remove(e);
                         refresh();
                     });
-                    row.add(del, BorderLayout.EAST);
+                    row.add(pillBar(del), BorderLayout.EAST);
                     list.add(row);
                 }
                 list.revalidate();
@@ -1995,7 +2066,7 @@ public final class VantaPc extends JFrame {
             top.add(left, BorderLayout.WEST);
             PillButton dis = new PillButton("断开连接", PillButton.Kind.DANGER);
             dis.onClick(() -> session.disconnect("手动断开"));
-            top.add(dis, BorderLayout.EAST);
+            top.add(pillBar(dis), BorderLayout.EAST);
             add(top, BorderLayout.NORTH);
 
             JPanel tools = new JPanel();
@@ -2071,7 +2142,7 @@ public final class VantaPc extends JFrame {
             ls.getViewport().setOpaque(false);
             ls.setBorder(new EmptyBorder(6, 0, 0, 0));
             logCard.add(ls, BorderLayout.CENTER);
-            right.add(logCard);
+            right.add(logCard.grow());
             add(right, BorderLayout.EAST);
 
             video.addMouseListener(new MouseAdapter() {
@@ -2334,7 +2405,7 @@ public final class VantaPc extends JFrame {
             lsp.getViewport().setOpaque(false);
             lsp.setBorder(new EmptyBorder(6, 0, 0, 0));
             logCard.add(lsp, BorderLayout.CENTER);
-            side.add(logCard);
+            side.add(logCard.grow());
 
             body.add(side, BorderLayout.EAST);
             add(body, BorderLayout.CENTER);
@@ -2356,8 +2427,7 @@ public final class VantaPc extends JFrame {
                     final String name = rowData[0];
                     final long size = Long.parseLong(rowData[1]);
                     final boolean dir = "1".equals(rowData[2]);
-                    JPanel row = new JPanel(new BorderLayout());
-                    row.setOpaque(false);
+                    JPanel row = new ListRow();
                     row.setBorder(new EmptyBorder(6, 0, 6, 0));
                     JPanel col = new JPanel();
                     col.setOpaque(false);
@@ -2369,7 +2439,7 @@ public final class VantaPc extends JFrame {
                         PillButton open = new PillButton("打开", PillButton.Kind.GHOST);
                         open.setPreferredSize(new Dimension(64, 28));
                         open.onClick(() -> session.listFiles(join(currentPath, name)));
-                        row.add(open, BorderLayout.EAST);
+                        row.add(pillBar(open), BorderLayout.EAST);
                     } else {
                         PillButton dl = new PillButton("下载", PillButton.Kind.SECONDARY);
                         dl.setPreferredSize(new Dimension(64, 28));
@@ -2377,7 +2447,7 @@ public final class VantaPc extends JFrame {
                             session.pullFile(join(currentPath, name));
                             log("开始下载 " + name);
                         });
-                        row.add(dl, BorderLayout.EAST);
+                        row.add(pillBar(dl), BorderLayout.EAST);
                     }
                     list.add(row);
                 }
@@ -2446,6 +2516,12 @@ public final class VantaPc extends JFrame {
             setOpaque(false);
             setLayout(new BorderLayout());
             add(inner, BorderLayout.CENTER);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension p = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, p.height);
         }
 
         @Override
@@ -2568,7 +2644,7 @@ public final class VantaPc extends JFrame {
             ls.getViewport().setOpaque(false);
             ls.setBorder(new EmptyBorder(6, 0, 0, 0));
             logCard.add(ls, BorderLayout.CENTER);
-            rightCol.add(logCard);
+            rightCol.add(logCard.grow());
             body.add(rightCol, BorderLayout.EAST);
 
             add(body, BorderLayout.CENTER);
@@ -2646,9 +2722,62 @@ public final class VantaPc extends JFrame {
         return l;
     }
 
+    /** 一行（FlowLayout）：高度恒等于内容高度，纵向 BoxLayout 里不被拉长。 */
+    static final class FlowRow extends JPanel {
+        FlowRow(int align) {
+            super(new java.awt.FlowLayout(align, 0, 0));
+            setOpaque(false);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension p = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, p.height);
+        }
+    }
+
+    /** 列表里的一行：高度恒等于内容高度，不被列表容器拉伸。 */
+    static final class ListRow extends JPanel {
+        ListRow() {
+            super(new BorderLayout());
+            setOpaque(false);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension p = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, p.height);
+        }
+    }
+
+    /** 纵向排列且高度固定的容器（表单块等）。 */
+    static final class FixedBox extends JPanel {
+        FixedBox() {
+            setOpaque(false);
+            setLayout(new javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS));
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension p = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, p.height);
+        }
+    }
+
     static JPanel row() {
-        JPanel p = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        return new FlowRow(java.awt.FlowLayout.LEFT);
+    }
+
+    /** 放在 BorderLayout.EAST/WEST 的按钮条：按钮保持原尺寸并竖直居中。 */
+    static JPanel pillBar(java.awt.Component... items) {
+        JPanel p = new JPanel();
         p.setOpaque(false);
+        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
+        p.add(javax.swing.Box.createVerticalGlue());
+        JPanel r = row();
+        for (java.awt.Component c : items) r.add(c);
+        p.add(r);
+        p.add(javax.swing.Box.createVerticalGlue());
         return p;
     }
 
@@ -2656,6 +2785,7 @@ public final class VantaPc extends JFrame {
         JPanel p = new JPanel();
         p.setOpaque(false);
         p.setPreferredSize(new Dimension(1, h));
+        p.setMaximumSize(new Dimension(Integer.MAX_VALUE, h));
         return p;
     }
 
@@ -2663,13 +2793,12 @@ public final class VantaPc extends JFrame {
         JPanel p = new JPanel();
         p.setOpaque(false);
         p.setPreferredSize(new Dimension(w, 1));
+        p.setMaximumSize(new Dimension(w, 1));
         return p;
     }
 
     static JPanel field(String label, JComponent input, int width) {
-        JPanel p = new JPanel();
-        p.setOpaque(false);
-        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
+        JPanel p = new FixedBox();
         p.add(lbl(label, 11.5f, Theme.TEXT_DIM, false));
         p.add(gap(5));
         input.setPreferredSize(new Dimension(width, 36));
