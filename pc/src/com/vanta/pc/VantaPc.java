@@ -69,7 +69,7 @@ import java.util.concurrent.Executors;
  */
 public final class VantaPc extends JFrame {
 
-    static final String VERSION = "2.3";
+    static final String VERSION = "2.4";
 
     private final UuUi.UuShell shell;
 

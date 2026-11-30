@@ -51,7 +51,8 @@ $ResZip = Join-Path $Out 'res.zip'
 $Unsigned = Join-Path $Out 'app-unsigned.apk'
 $Aligned = Join-Path $Out 'app-aligned.apk'
 $Keystore = Join-Path $Root 'tools\debug.keystore'
-$FinalApk = Join-Path $Out 'vanta-v1.6.apk'
+$Version = '2.4'
+$FinalApk = Join-Path $Out ("vanta-v" + $Version + ".apk")
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
 
