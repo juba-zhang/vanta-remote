@@ -302,6 +302,7 @@ window.addEventListener('keydown', (ev) => {
 
 /* 客户端自算帧率（JPEG 模式被控端不上报统计） */
 let frameCount = 0;
+let lastSeq = 0;
 let frameBytes = 0;
 let hostStatsAt = 0;
 setInterval(() => {
@@ -327,19 +328,19 @@ async function boot() {
       $('sessionStats').textContent = `● ${e.payload.fps} fps · ${e.payload.kbps} kbps`;
     }
   });
-  await listen('vanta:frame', async (e) => {
-    const { width, height, jpeg } = e.payload;
-    if (width > 0 && height > 0 && (state.remoteW !== width || state.remoteH !== height)) {
-      state.remoteW = width;
-      state.remoteH = height;
-      canvas.width = width;
-      canvas.height = height;
-    }
-    const bin = atob(jpeg);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: 'image/jpeg' });
+  let framesReceived = 0;
+  // 画面通过二进制 IPC 拉取（大 JSON 事件会丢帧）
+  setInterval(async () => {
+    if (!state.connected) return;
     try {
+      const seq = await invoke('frame_seq');
+      if (seq === lastSeq) return;
+      lastSeq = seq;
+      const buf = await invoke('frame_data');
+      if (!buf || !buf.byteLength) return;
+      const dims = await invoke('frame_dims');
+      if (dims && dims[0] > 0) { state.remoteW = dims[0]; state.remoteH = dims[1]; }
+      const blob = new Blob([new Uint8Array(buf)], { type: 'image/jpeg' });
       const bmp = await createImageBitmap(blob);
       if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
         canvas.width = bmp.width;
@@ -349,12 +350,12 @@ async function boot() {
       }
       ctx.drawImage(bmp, 0, 0);
       frameCount++;
-      frameBytes += bytes.length;
+      frameBytes += buf.byteLength;
       canvas.style.display = 'block';
       $('screenHint').style.display = 'none';
       bmp.close();
     } catch { }
-  });
+  }, 33);
   await listen('vanta:connected', (e) => {
     state.connected = true;
     state.remoteW = e.payload.width || 1600;

@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ffmpeg;
 mod proto;
 mod session;
 
@@ -79,6 +80,33 @@ fn set_audio(state: State<'_, AppState>, on: bool) -> Result<(), String> {
     s.set_audio(on)
 }
 
+/// 前端轮询：帧序号变了就拉一次二进制
+#[tauri::command]
+fn frame_seq(state: State<'_, AppState>) -> u64 {
+    state.session.lock().map(|s| s.frame_seq()).unwrap_or(0)
+}
+
+#[tauri::command]
+fn frame_dims(state: State<'_, AppState>) -> (i32, i32) {
+    state.session.lock().map(|s| s.frame_dims()).unwrap_or((1600, 900))
+}
+
+#[tauri::command]
+fn frame_data(state: State<'_, AppState>) -> tauri::ipc::Response {
+    let bytes = state.session.lock().map(|s| s.frame_bytes()).unwrap_or_default();
+    tauri::ipc::Response::new(bytes)
+}
+
+#[tauri::command]
+fn decode_info(state: State<'_, AppState>) -> serde_json::Value {
+    match state.session.lock() {
+        Ok(s) => serde_json::json!({
+            "ffmpeg": s.ffmpeg_path(),
+        }),
+        Err(_) => serde_json::json!({ "ffmpeg": null }),
+    }
+}
+
 #[tauri::command]
 fn is_connected(state: State<'_, AppState>) -> bool {
     state.session.lock().map(|s| s.is_connected()).unwrap_or(false)
@@ -127,6 +155,10 @@ fn main() {
             set_quality,
             set_codec,
             set_audio,
+            frame_seq,
+            frame_dims,
+            frame_data,
+            decode_info,
             is_connected
         ])
         .run(tauri::generate_context!())
