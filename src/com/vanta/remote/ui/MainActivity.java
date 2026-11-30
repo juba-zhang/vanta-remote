@@ -8,7 +8,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -18,30 +17,18 @@ import com.vanta.remote.util.History;
 import com.vanta.remote.util.Util;
 
 /**
- * 首页：选角色（主控端 / 被控端）+ 最近连接 + 本机状态。
+ * 首页：先选主控还是被控。
  *
- * 版式对齐 grok-workspace 的网页稿：
- *   顶部 VANTA 小标 + 「远程控制」大标题，右侧角色胶囊；
- *   主控端/被控端 胶囊分段；
- *   一张照片背景的 hero 卡（主控用 bg05、被控用 bg08），点它进入对应页面；
- *   最近连接列表（surface-2 行 + 金色 wifi 图标）。
+ * 按《VANTA 安卓端 UI 设计稿》：
+ *   两张大卡片二选一（主控端看别人 / 被控端被别人看，被控端标明需要 root）
+ *   最近连接放在下面，点一下回填参数，长按删除
  */
 public final class MainActivity extends Activity {
-
-    private static final int ROLE_CONTROL = 0;
-    private static final int ROLE_HOST = 1;
-
-    private int role = ROLE_CONTROL;
 
     private LinearLayout ipBox;
     private LinearLayout historyBox;
     private TextView rootText;
     private View rootDot;
-    private TextView roleChip;
-    private TextView kickerText;
-    private TextView heroTitle;
-    private FrameLayout heroBox;
-
     private final BackTwice backTwice = new BackTwice();
 
     /* root 状态：0=未知 1=检测中 2=可用 3=不可用 */
@@ -56,7 +43,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        Ui.initTypefaces(this);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
@@ -64,67 +50,39 @@ public final class MainActivity extends Activity {
 
         LinearLayout root = Ui.column(this);
         int hpad = Ui.dp(this, 20);
-        root.setPadding(hpad, Ui.dp(this, 24), hpad, Ui.dp(this, 20));
+        root.setPadding(hpad, Ui.dp(this, 22), hpad, Ui.dp(this, 20));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
         /* ---------------- 头部 ---------------- */
-        LinearLayout header = Ui.row(this);
-        header.setLayoutParams(Ui.lpMatchWrap());
-        header.setPadding(0, 0, 0, Ui.dp(this, 18));
+        LinearLayout head = Ui.column(this);
+        head.addView(Ui.kicker(this, "VANTA"));
+        TextView title = Ui.hero(this, "远程控制");
+        title.setPadding(0, Ui.dp(this, 4), 0, 0);
+        head.addView(title);
+        TextView sub = Ui.text(this, "两台手机装同一个 APK，一台看，一台被看", 12.5f, Ui.TEXT_DIM);
+        sub.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 18));
+        head.addView(sub);
+        root.addView(head);
 
-        LinearLayout titles = Ui.column(this);
-        titles.setLayoutParams(new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        kickerText = Ui.kicker(this, "VANTA");
-        titles.addView(kickerText);
-        heroTitle = Ui.hero(this, "远程控制");
-        heroTitle.setPadding(0, Ui.dp(this, 4), 0, 0);
-        titles.addView(heroTitle);
-        header.addView(titles);
-
-        roleChip = Ui.text(this, "主控", 12f, Ui.TEXT_DIM);
-        roleChip.setTypeface(Ui.SANS_MED);
-        roleChip.setBackground(Ui.stroked(Ui.SURFACE, Ui.STROKE, 1, 999, this));
-        roleChip.setPadding(Ui.dp(this, 12), Ui.dp(this, 7), Ui.dp(this, 12), Ui.dp(this, 7));
-        header.addView(roleChip);
-        root.addView(header);
-
-        /* ---------------- 角色分段 ---------------- */
-        LinearLayout seg = Ui.segmented(this, new String[]{"主控端", "被控端"}, role,
-                new Ui.OnSegmentChanged() {
+        /* ---------------- 两张大卡片 ---------------- */
+        root.addView(Ui.bigCard(this, "主控端", "看另一台手机的屏幕", "免 root", Ui.OK,
+                new View.OnClickListener() {
                     @Override
-                    public void onChanged(int index) {
-                        role = index;
-                        applyRole();
+                    public void onClick(View v) {
+                        startActivity(new Intent(MainActivity.this, ControllerActivity.class));
                     }
-                });
-        seg.setLayoutParams(Ui.lpMatchWrap());
-        root.addView(seg);
-
-        /* ---------------- 大图 hero 卡 ---------------- */
-        heroBox = new FrameLayout(this);
-        heroBox.setBackground(Ui.solid(0xFF0B0E12, Ui.CARD_RADIUS, this));
-        heroBox.setClipToOutline(true);
-        heroBox.setClickable(true);
-        heroBox.setFocusable(true);
-        heroBox.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openRole();
-            }
-        });
-        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 208));
-        heroLp.topMargin = Ui.dp(this, 14);
-        root.addView(heroBox, heroLp);
+                }));
+        root.addView(Ui.bigCard(this, "被控端", "把这台手机的屏幕交给别人看", "需 root", Ui.WARN,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        requireRootThenEnterHost();
+                    }
+                }));
 
         /* ---------------- 最近连接 ---------------- */
         LinearLayout historyCard = Ui.card(this);
-        LinearLayout.LayoutParams hclp = (LinearLayout.LayoutParams) historyCard.getLayoutParams();
-        hclp.topMargin = Ui.dp(this, 14);
-        historyCard.setLayoutParams(hclp);
-
         LinearLayout historyHead = Ui.row(this);
         historyHead.addView(Ui.caption(this, "最近连接"));
         LinearLayout moreWrap = Ui.row(this);
@@ -156,16 +114,16 @@ public final class MainActivity extends Activity {
         historyCard.addView(historyHead);
 
         historyBox = Ui.column(this);
-        historyBox.setPadding(0, Ui.dp(this, 10), 0, 0);
+        historyBox.setPadding(0, Ui.dp(this, 8), 0, 0);
         historyCard.addView(historyBox);
         root.addView(historyCard);
 
         /* ---------------- 本机状态 ---------------- */
         LinearLayout info = Ui.card(this);
-        info.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        info.addView(Ui.cardTitle(this, "本机状态"));
 
         LinearLayout rowIp = Ui.row(this);
+        rowIp.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         rowIp.addView(Ui.caption(this, "局域网地址"));
         ipBox = Ui.row(this);
         ipBox.setGravity(Gravity.END);
@@ -175,7 +133,7 @@ public final class MainActivity extends Activity {
         info.addView(rowIp);
 
         LinearLayout rowRoot = Ui.row(this);
-        rowRoot.setPadding(0, Ui.dp(this, 12), 0, 0);
+        rowRoot.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
         rowRoot.addView(Ui.caption(this, "root 权限"));
         LinearLayout rootRight = Ui.row(this);
         rootRight.setGravity(Gravity.END);
@@ -184,87 +142,22 @@ public final class MainActivity extends Activity {
         rootDot = Ui.dot(this, Ui.TEXT_FAINT, 7);
         ((LinearLayout.LayoutParams) rootDot.getLayoutParams()).rightMargin = Ui.dp(this, 6);
         rootRight.addView(rootDot);
-        rootText = Ui.text(this, "检测中…", 12.5f, Ui.TEXT_DIM);
+        rootText = Ui.text(this, "检测中…", 13f, Ui.TEXT_DIM);
         rootRight.addView(rootText);
         rowRoot.addView(rootRight);
         info.addView(rowRoot);
         root.addView(info);
 
-        /* ---------------- 三步上手 ---------------- */
-        LinearLayout tips = Ui.card(this);
-        tips.addView(Ui.caption(this, "怎么开始"));
-        String[] steps = {
-                "两台手机装同一个 APK",
-                "被控端启动服务并允许 root",
-                "控制端填 IP＋PIN，或中继地址＋设备码"
-        };
-        for (String s : steps) {
-            TextView tv = Ui.text(this, "· " + s, 12.5f, Ui.TEXT_DIM);
-            tv.setPadding(0, Ui.dp(this, 9), 0, 0);
-            tips.addView(tv);
-        }
-        root.addView(tips);
-
         TextView ver = Ui.faint(this, "VANTA v1.6 · 局域网直连 / TLS 中继");
         ver.setGravity(Gravity.CENTER);
-        ver.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
+        ver.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
         root.addView(ver);
 
         setContentView(scroll);
-        applyRole();
         checkRootAsync();
     }
 
-    /** 切换主控 / 被控时更新 hero 卡文案与右上角胶囊。 */
-    private void applyRole() {
-        boolean host = role == ROLE_HOST;
-        roleChip.setText(host ? "被控" : "主控");
-        roleChip.setTextColor(host ? Ui.ACCENT : Ui.TEXT_DIM);
-        roleChip.setBackground(Ui.stroked(host ? 0xFF2A2418 : Ui.SURFACE,
-                host ? 0xFF4A3E28 : Ui.STROKE, 1, 999, this));
-
-        // 重建 hero 内容：图片与文案都随角色变
-        heroBox.removeAllViews();
-        android.widget.ImageView img = new android.widget.ImageView(this);
-        img.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        img.setImageResource(host ? com.vanta.remote.R.drawable.bg08 : com.vanta.remote.R.drawable.bg05);
-        heroBox.addView(img, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        View scrim = new View(this);
-        scrim.setBackgroundColor(0x8C000000);
-        heroBox.addView(scrim, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        LinearLayout col = Ui.column(this);
-        int p = Ui.dp(this, 20);
-        col.setPadding(p, Ui.dp(this, 78), p, p);
-        col.addView(Ui.kicker(this, host ? "等待连接" : "发起连接"));
-        TextView t = Ui.text(this, host ? "把这台手机交给别人看" : "看另一台手机的屏幕", 21f, Ui.TEXT);
-        t.setTypeface(Ui.SANS_MED);
-        t.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
-        col.addView(t);
-        TextView s = Ui.text(this,
-                host ? "本机画面与触摸，被控端需 root 授权" : "局域网直连，或走公网中继",
-                12.5f, 0xD9F3EFE6);
-        col.addView(s);
-        heroBox.addView(col, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM));
-    }
-
-    /**
-     * 进二级页面。被控端是「强制 root」：没拿到 root 就不放进去，
-     * 因为抓屏 / 触摸注入 / 虚拟屏 / 音频 / 读文件全都要 root，没 root 进去也只会失败。
-     */
-    private void openRole() {
-        if (role == ROLE_HOST) {
-            requireRootThenEnterHost();
-        } else {
-            startActivity(new Intent(this, ControllerActivity.class));
-        }
-    }
-
+    /** 被控端强制 root：没授权就不放行。 */
     private void requireRootThenEnterHost() {
         if (rootState == ROOT_OK) {
             startActivity(new Intent(this, HostActivity.class));
@@ -285,21 +178,17 @@ public final class MainActivity extends Activity {
                     public void run() {
                         if (isFinishing()) return;
                         rootState = ok ? ROOT_OK : ROOT_DENIED;
-                        rootText.setText(ok ? "可用" : "不可用");
-                        rootText.setTextColor(ok ? Ui.OK : Ui.ERR);
-                        rootDot.setBackground(dot(ok ? Ui.OK : Ui.ERR));
+                        applyRootRow(ok);
                         if (ok) {
                             if (rootGate != null) {
                                 rootGate.dismiss();
                                 rootGate = null;
                             }
                             startActivity(new Intent(MainActivity.this, HostActivity.class));
-                        } else {
-                            if (rootGateMsg != null) {
-                                rootGateMsg.setText("没有拿到 root。请在被控手机上允许 VANTA 的 root 请求"
-                                        + "（KernelSU / Magisk 里点「允许」），然后点下面的「重新检测」。");
-                                rootGateMsg.setTextColor(Ui.ERR);
-                            }
+                        } else if (rootGateMsg != null) {
+                            rootGateMsg.setText("没有拿到 root。请在被控手机上允许 VANTA 的 root 请求"
+                                    + "（KernelSU / Magisk 里点「允许」），然后点下面的「重新检测」。");
+                            rootGateMsg.setTextColor(Ui.ERR);
                         }
                     }
                 });
@@ -307,13 +196,17 @@ public final class MainActivity extends Activity {
         }, "fy-gate-root").start();
     }
 
-    /** 「被控端需要 root」说明弹层。 */
+    private void applyRootRow(boolean ok) {
+        rootText.setText(ok ? "已获得" : "未获得");
+        rootText.setTextColor(ok ? Ui.OK : Ui.ERR);
+        rootDot.setBackground(dot(ok ? Ui.OK : Ui.ERR));
+    }
+
     private void showRootGate() {
         LinearLayout box = Ui.column(this);
         rootGateMsg = Ui.text(this, "正在检测 root 权限…", 13f, Ui.TEXT_DIM);
         rootGateMsg.setLineSpacing(Ui.dp(this, 4), 1f);
         box.addView(rootGateMsg);
-
         TextView why = Ui.text(this, "被控端要用到：抓屏编码、多点触摸注入、虚拟屏（H.265）、系统声音采集、读取本机文件 —— 这些都必须 root。",
                 12.5f, Ui.TEXT_FAINT);
         why.setPadding(0, Ui.dp(this, 12), 0, 0);
@@ -331,7 +224,7 @@ public final class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48));
         rlp.topMargin = Ui.dp(this, 16);
         box.addView(retry, rlp);
 
@@ -342,7 +235,7 @@ public final class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 48));
         glp.topMargin = Ui.dp(this, 10);
         box.addView(grant, glp);
 
@@ -350,7 +243,6 @@ public final class MainActivity extends Activity {
         rootGate.show();
     }
 
-    /** 尽量打开 KernelSU / Magisk 管理器让用户去授权。 */
     private void openRootManager() {
         String[] pkgs = {"me.weishu.kernelsu", "com.topjohnwu.magisk", "com.sauron.kernelsu",
                 "com.kingroot.kinguser", "eu.chainfire.supersu"};
@@ -382,10 +274,8 @@ public final class MainActivity extends Activity {
         } else {
             for (int i = 0; i < ips.size() && i < 2; i++) {
                 TextView chip = Ui.mono(this, ips.get(i), 12f, Ui.ACCENT);
-                chip.setBackground(Ui.chipBackground(this, Ui.ACCENT));
-                chip.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
                 LinearLayout.LayoutParams lp = Ui.lpWrap();
-                lp.leftMargin = Ui.dp(this, 6);
+                lp.leftMargin = i == 0 ? 0 : Ui.dp(this, 6);
                 ipBox.addView(chip, lp);
             }
         }
@@ -395,10 +285,10 @@ public final class MainActivity extends Activity {
     private void refreshHistory() {
         if (historyBox == null) return;
         historyBox.removeAllViews();
-        java.util.List<History.Entry> list = History.load(this);
+        final java.util.List<History.Entry> list = History.load(this);
         if (list.isEmpty()) {
             TextView empty = Ui.text(this, "还没有记录 · 成功连接一次就会出现在这里", 12.5f, Ui.TEXT_FAINT);
-            empty.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 2));
+            empty.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
             historyBox.addView(empty);
             return;
         }
@@ -409,10 +299,21 @@ public final class MainActivity extends Activity {
             row.setBackground(Ui.rowBackground(this));
             row.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
             row.setClickable(true);
+            row.setFocusable(true);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     openController(e);
+                }
+            });
+            // 长按删除单条
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    History.remove(MainActivity.this, e.key());
+                    refreshHistory();
+                    toastMsg("已删除这条记录");
+                    return true;
                 }
             });
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -423,18 +324,17 @@ public final class MainActivity extends Activity {
             LinearLayout col = Ui.column(this);
             col.setLayoutParams(new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView t = Ui.text(this, e.title(), 14.5f, Ui.TEXT);
+            TextView t = Ui.text(this, e.title(), 14f, Ui.TEXT);
             t.setTypeface(Ui.SANS_MED);
             col.addView(t);
-            TextView s = Ui.text(this, e.subtitle(), 12f, Ui.TEXT_DIM);
+            TextView s = Ui.text(this, e.subtitle(), 11.5f, Ui.TEXT_DIM);
             s.setPadding(0, Ui.dp(this, 3), 0, 0);
             col.addView(s);
             row.addView(col);
 
-            TextView wifi = Ui.text(this, "≋", 15f,
-                    "relay".equals(e.mode) ? Ui.ACCENT_2 : Ui.ACCENT);
-            wifi.setPadding(Ui.dp(this, 8), 0, 0, 0);
-            row.addView(wifi);
+            TextView arrow = Ui.text(this, "›", 18f, Ui.TEXT_FAINT);
+            arrow.setPadding(Ui.dp(this, 8), 0, 0, 0);
+            row.addView(arrow);
             historyBox.addView(row);
         }
         if (list.size() > 3) {
@@ -461,7 +361,6 @@ public final class MainActivity extends Activity {
         startActivity(i);
     }
 
-    /** 首页二级返回：第一次提示，第二次才退出。 */
     @Override
     public void onBackPressed() {
         if (backTwice.confirm(this, "再按一次返回退出 VANTA")) {
@@ -479,9 +378,7 @@ public final class MainActivity extends Activity {
                     @Override
                     public void run() {
                         if (isFinishing()) return;
-                        rootText.setText(ok ? "可用" : "不可用");
-                        rootText.setTextColor(ok ? Ui.OK : Ui.ERR);
-                        rootDot.setBackground(dot(ok ? Ui.OK : Ui.ERR));
+                        applyRootRow(ok);
                         if (ok) rootState = ROOT_OK;
                     }
                 });

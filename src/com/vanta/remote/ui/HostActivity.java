@@ -64,7 +64,11 @@ public final class HostActivity extends Activity {
     private EditText deviceEdit;
     private CheckBox oneTimeCheck;
     private CheckBox hevcCheck;
-    private CheckBox audioCheck;
+    private boolean audioEnabled = true;
+    private TextView pinRemain;
+    private TextView modeText;
+    private TextView rootStateText;
+    private LinearLayout rootRow;
     private CheckBox tlsCheck;
     private TextView fpText;
 
@@ -100,69 +104,27 @@ public final class HostActivity extends Activity {
 
         int pad = Ui.dp(this, 18);
 
-        /* ---------------- 顶部 ---------------- */
-        LinearLayout heroHead = Ui.column(this);
-        heroHead.setPadding(pad, Ui.dp(this, 24), pad, Ui.dp(this, 10));
-        heroHead.addView(Ui.kicker(this, "VANTA"));
-        LinearLayout heroTitleRow = Ui.row(this);
-        TextView heroTitle = Ui.hero(this, "被控端");
-        heroTitleRow.addView(heroTitle);
-        TextView hostBadge = Ui.text(this, "需 root", 11.5f, Ui.WARN);
-        hostBadge.setTypeface(Ui.SANS_MED);
-        hostBadge.setBackground(Ui.chipBackground(this, Ui.WARN));
-        hostBadge.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
-        LinearLayout.LayoutParams badgeLp = Ui.lpWrap();
-        badgeLp.leftMargin = Ui.dp(this, 10);
-        heroTitleRow.addView(hostBadge, badgeLp);
-        heroHead.addView(heroTitleRow);
-        TextView sub = Ui.text(this, "这台手机正在等待被控制", 12.5f, Ui.TEXT_DIM);
-        sub.setPadding(0, Ui.dp(this, 4), 0, 0);
-        heroHead.addView(sub);
-        root.addView(heroHead);
-
-        LinearLayout body = Ui.column(this);
-        body.setPadding(pad, Ui.dp(this, 4), pad, Ui.dp(this, 28));
-        root.addView(body);
-
-        /* ---------------- 照片卡：状态 + 大号 PIN ---------------- */
-        FrameLayout pinCard = new FrameLayout(this);
-        pinCard.setBackground(Ui.solid(0xFF0B0E12, Ui.CARD_RADIUS, this));
-        pinCard.setClipToOutline(true);
-        ImageView pinBg = new ImageView(this);
-        pinBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        pinBg.setImageResource(com.vanta.remote.R.drawable.bg14);
-        pinCard.addView(pinBg, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        View pinScrim = new View(this);
-        pinScrim.setBackgroundColor(0x8C000000);
-        pinCard.addView(pinScrim, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        LinearLayout pinCol = Ui.column(this);
-        int pinPad = Ui.dp(this, 20);
-        pinCol.setPadding(pinPad, Ui.dp(this, 18), pinPad, pinPad);
-
+        /* ---------------- 顶部状态 ---------------- */
+        LinearLayout head = Ui.column(this);
+        head.setPadding(pad, Ui.dp(this, 20), pad, Ui.dp(this, 2));
         LinearLayout stateRow = Ui.row(this);
         stateDot = Ui.dot(this, Ui.WARN, 8);
         ((LinearLayout.LayoutParams) stateDot.getLayoutParams()).rightMargin = Ui.dp(this, 8);
         stateRow.addView(stateDot);
-        stateText = Ui.text(this, "未启动", 13f, 0xE6F3EFE6);
+        stateText = Ui.text(this, "未启动", 13f, Ui.TEXT);
         stateText.setTypeface(Ui.SANS_MED);
         stateRow.addView(stateText);
-        pinCol.addView(stateRow);
+        head.addView(stateRow);
+        root.addView(head);
 
-        pinText = Ui.monoWide(this, "– – – – – –", 32f, Ui.ACCENT, 0.18f);
-        pinText.setPadding(0, Ui.dp(this, 10), 0, 0);
-        pinCol.addView(pinText);
+        LinearLayout body = Ui.column(this);
+        body.setPadding(pad, Ui.dp(this, 0), pad, Ui.dp(this, 24));
+        root.addView(body);
 
-        TextView pinHint = Ui.text(this, "PIN · 点按复制给控制端", 11.5f, 0xB3F3EFE6);
-        pinHint.setPadding(0, Ui.dp(this, 6), 0, 0);
-        pinCol.addView(pinHint);
-
-        pinCard.addView(pinCol, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM));
+        /* ---------------- PIN 卡：大号等宽数字，点按复制 ---------------- */
+        LinearLayout pinCard = Ui.card(this);
         pinCard.setClickable(true);
+        pinCard.setFocusable(true);
         pinCard.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -173,13 +135,65 @@ public final class HostActivity extends Activity {
                 }
             }
         });
-        // 固定高度：ScrollView 里的 MATCH_PARENT 子视图没有确定高度可用，
-        // 用 minimumHeight 会让内容被撑到屏幕底部之外，这里显式给高度。
-        LinearLayout.LayoutParams pinCardLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 262));
-        pinCardLp.bottomMargin = Ui.dp(this, 12);
-        body.addView(pinCard, pinCardLp);
+        pinCard.addView(Ui.caption(this, "PIN · 点按复制给控制端"));
+        pinText = Ui.monoWide(this, "– – – – – –", 40f, Ui.ACCENT, 0.12f);
+        pinText.setGravity(Gravity.CENTER);
+        pinText.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 4));
+        pinCard.addView(pinText);
+        pinRemain = Ui.text(this, "", 12.5f, Ui.TEXT_DIM);
+        pinRemain.setGravity(Gravity.CENTER);
+        pinCard.addView(pinRemain);
+        body.addView(pinCard);
 
+        /* ---------------- 信息卡：地址 / 传输方式 / root / 声音 ---------------- */
+        LinearLayout infoCard = Ui.card(this);
+        infoCard.addView(Ui.cardTitle(this, "本机信息"));
+
+        LinearLayout rowAddr = Ui.row(this);
+        rowAddr.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView addrLabel = Ui.caption(this, "地址");
+        addrLabel.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rowAddr.addView(addrLabel);
+        addrText = Ui.mono(this, "—", 12.5f, Ui.TEXT);
+        addrText.setGravity(Gravity.END);
+        rowAddr.addView(addrText);
+        infoCard.addView(rowAddr);
+
+        LinearLayout rowMode = Ui.row(this);
+        rowMode.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView modeLabel = Ui.caption(this, "传输方式");
+        modeLabel.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rowMode.addView(modeLabel);
+        modeText = Ui.text(this, "局域网直连", 13f, Ui.TEXT);
+        modeText.setTypeface(Ui.SANS_MED);
+        rowMode.addView(modeText);
+        infoCard.addView(rowMode);
+
+        LinearLayout rowRoot = Ui.row(this);
+        rowRoot.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        TextView rootLabel = Ui.caption(this, "root 权限");
+        rootLabel.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rowRoot.addView(rootLabel);
+        rootStateText = Ui.text(this, "检测中…", 13f, Ui.TEXT_DIM);
+        rootStateText.setTypeface(Ui.SANS_MED);
+        rootRow = rowRoot;
+        rowRoot.addView(rootStateText);
+        infoCard.addView(rowRoot);
+
+        infoCard.addView(Ui.divider(this));
+        infoCard.addView(Ui.switchRow(this, "允许控制端收听本机声音",
+                "采集 REMOTE_SUBMIX，需要 root", getPrefs().getBoolean("audio_enabled", true),
+                new Ui.OnSwitchChange() {
+                    @Override
+                    public void onChanged(boolean on) {
+                        audioEnabled = on;
+                        getPrefs().edit().putBoolean("audio_enabled", on).apply();
+                    }
+                }));
+        body.addView(infoCard);
         /* ---------------- PIN 设置卡 ---------------- */
         LinearLayout status = Ui.card(this);
         status.addView(Ui.cardTitle(this, "PIN 与安全"));
@@ -263,10 +277,6 @@ public final class HostActivity extends Activity {
         ttlRow.addView(ttlArrow);
         status.addView(ttlRow);
 
-        addrText = Ui.mono(this, "", 12f, 0xCCF3EFE6);
-        addrText.setLineSpacing(Ui.dp(this, 5), 1f);
-        addrText.setPadding(0, Ui.dp(this, 14), 0, 0);
-        pinCol.addView(addrText);
         body.addView(status);
 
         /* ---------------- 传输方式 ---------------- */
@@ -354,7 +364,7 @@ public final class HostActivity extends Activity {
 
         /* ---------------- 画面与声音 ---------------- */
         LinearLayout avCard = Ui.card(this);
-        avCard.addView(Ui.caption(this, "画面与声音"));
+        avCard.addView(Ui.caption(this, "画面"));
 
         hevcCheck = new CheckBox(this);
         hevcCheck.setText("H.265 编码（更省带宽，需要 root）");
@@ -370,19 +380,8 @@ public final class HostActivity extends Activity {
         hevcHint.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 6));
         avCard.addView(hevcHint);
 
-        audioCheck = new CheckBox(this);
-        audioCheck.setText("允许控制端收听本机声音");
-        audioCheck.setTextColor(Ui.TEXT);
-        audioCheck.setTextSize(13f);
-        audioCheck.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-        audioCheck.setChecked(getPrefs().getBoolean("audio_enabled", true));
-        audioCheck.setPadding(0, Ui.dp(this, 2), 0, 0);
-        avCard.addView(audioCheck);
-        TextView audioHint = Ui.text(this,
-                "关闭后即使控制端请求也不会转发声音；采集走 REMOTE_SUBMIX，需要 root",
-                10.5f, Ui.TEXT_FAINT);
-        audioHint.setPadding(Ui.dp(this, 4), 0, 0, 0);
-        avCard.addView(audioHint);
+
+
 
         body.addView(avCard);
 
@@ -397,11 +396,7 @@ public final class HostActivity extends Activity {
                 }
             }
         });
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 54));
-        tl.bottomMargin = Ui.dp(this, 14);
-        toggle.setLayoutParams(tl);
-        body.addView(toggle);
+
 
         /* ---------------- 日志 ---------------- */
         LinearLayout logCard = Ui.card(this);
@@ -452,6 +447,12 @@ public final class HostActivity extends Activity {
                 11.5f, Ui.TEXT_FAINT);
         tips.setLineSpacing(Ui.dp(this, 4), 1f);
         body.addView(tips);
+
+        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this, 52));
+        tl.topMargin = Ui.dp(this, 10);
+        toggle.setLayoutParams(tl);
+        body.addView(toggle);
 
         ttlMin = getPrefs().getInt("pin_ttl_min", 0);
         // 服务运行中时以服务的实际设置为准，不要被本地偏好覆盖
@@ -528,7 +529,7 @@ public final class HostActivity extends Activity {
         boolean tls = tlsCheck.isChecked();
         boolean oneTime = oneTimeCheck == null || oneTimeCheck.isChecked();
         boolean useHevc = hevcCheck != null && hevcCheck.isChecked();
-        boolean audioEnabled = audioCheck == null || audioCheck.isChecked();
+        boolean audioEnabled = this.audioEnabled;
 
         getPrefs().edit()
                 .putInt("port", port)
@@ -759,9 +760,37 @@ public final class HostActivity extends Activity {
         }
         stateText.setText(state);
         stateDot.setBackground(circle(dotColor));
-        toggle.setText(running ? "停止被控服务" : "启动被控服务");
+        // 底部主按钮：未启动=蓝色实心启动；运行中=红色描边停止（设计稿）
+        if (running) {
+            toggle.setText("停止被控服务");
+            toggle.setTextColor(Ui.ERR);
+            toggle.setBackground(Ui.dangerButtonBackground(this));
+        } else {
+            toggle.setText("启动被控服务");
+            toggle.setTextColor(Ui.ACCENT_FG);
+            toggle.setBackground(Ui.primaryButtonBackground(this));
+        }
         String shownPin = running && HostCore.pin.length() > 0 ? HostCore.pin : effectivePin();
         pinText.setText(shownPin);
+        // PIN 下方：剩余时间
+        if (pinRemain != null) {
+            int eff = HostCore.running && HostCore.pinTtlMin >= 0 ? HostCore.pinTtlMin : ttlMin;
+            if (HostCore.pinExpired) {
+                pinRemain.setText("PIN 已过期 · 点按 PIN 重新生效");
+                pinRemain.setTextColor(Ui.ERR);
+            } else if (eff <= 0) {
+                pinRemain.setText("无有效期限制");
+                pinRemain.setTextColor(Ui.TEXT_FAINT);
+            } else if (HostCore.running && HostCore.pinExpiresAt > 0) {
+                long left = Math.max(0, HostCore.pinExpiresAt - System.currentTimeMillis());
+                pinRemain.setText(String.format(java.util.Locale.US, "剩余 %d:%02d · 到时自动更换新 PIN",
+                        left / 60000, (left % 60000) / 1000));
+                pinRemain.setTextColor(left < 60000 ? Ui.WARN : Ui.TEXT_DIM);
+            } else {
+                pinRemain.setText(eff + " 分钟后过期（启动后生效）");
+                pinRemain.setTextColor(Ui.TEXT_FAINT);
+            }
+        }
         int effTtl = HostCore.running && HostCore.pinTtlMin >= 0 ? HostCore.pinTtlMin : ttlMin;
         if (ttlText != null) {
             if (HostCore.pinExpired) {
@@ -797,30 +826,26 @@ public final class HostActivity extends Activity {
             pinTag.setTextColor(Ui.TEXT_FAINT);
         }
 
-        StringBuilder sb = new StringBuilder();
         if (relayMode) {
             if (running && HostCore.deviceCode != null && HostCore.deviceCode.length() > 0
                     && !deviceEdit.hasFocus()) {
                 deviceEdit.setText(HostCore.deviceCode);
             }
-            sb.append("设备码  ").append(running ? HostCore.deviceCode : deviceEdit.getText().toString());
-            sb.append('\n').append("中继    ").append(relayHostEdit.getText().toString().trim())
-                    .append(':').append(parsePort(relayPortEdit, 9000))
-                    .append(tlsCheck.isChecked() ? "  TLS" : "  明文");
+            addrText.setText((running ? HostCore.deviceCode : deviceEdit.getText().toString()));
         } else {
-            sb.append("端口  ").append(running ? HostCore.port : parsePort(portEdit, HostCore.DEFAULT_PORT));
             java.util.List<String> ips = Util.localIps();
-            if (ips.isEmpty()) {
-                sb.append('\n').append("请先连接 Wi-Fi");
-            } else {
-                for (String ip : ips) sb.append('\n').append(ip);
-            }
+            String ip = ips.isEmpty() ? "未连接 Wi-Fi" : ips.get(0);
+            addrText.setText(ip + ":" + (running ? HostCore.port : parsePort(portEdit, HostCore.DEFAULT_PORT)));
         }
-        if (running) {
-            sb.append('\n').append(HostCore.statKbps).append(" kbps · ")
-                    .append(HostCore.statFps).append(" fps");
+        if (modeText != null) {
+            modeText.setText(relayMode
+                    ? ("公网中继" + (tlsCheck.isChecked() ? " · TLS" : " · 明文"))
+                    : "局域网直连");
         }
-        addrText.setText(sb.toString());
+        if (rootStateText != null) {
+            rootStateText.setText(rootOk ? "已获得" : "未获得");
+            rootStateText.setTextColor(rootOk ? Ui.OK : Ui.ERR);
+        }
         logText.setText(HostCore.logText());
         refreshFileHistory();
         updateFp();

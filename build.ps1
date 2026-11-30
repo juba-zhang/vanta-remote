@@ -78,7 +78,6 @@ Step '2/7 aapt2 链接生成 APK 壳 + R.java'
     --version-code 7 `
     --version-name 1.6 `
     --auto-add-overlay `
-    -A (Join-Path $Root 'assets') `
     $ResZip
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link 失败' }
 $RJava = Join-Path $Gen 'com\vanta\remote\R.java'
