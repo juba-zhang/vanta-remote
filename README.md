@@ -2,9 +2,9 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 两端各自独立发版：**桌面端 0.4.0 / 2.4** · **安卓端 1.8**，版本号互不要求一致。
+> 两端各自独立发版：**桌面端 0.5.0 / 2.4** · **安卓端 1.8**，版本号互不要求一致。
 
-**下载**：[桌面端 Tauri 0.4.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.4.0)（安装包内置账号服务，不用另装 Java） · [安卓端 1.8](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.8) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
+**下载**：[桌面端 Tauri 0.5.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.5.0) · [安卓端 1.8](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.8) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
 
 <p align="center">
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
@@ -84,26 +84,20 @@ npx tauri build      # 产物在 src-tauri/target/release/
 调试：`VANTA_DEBUG=1` 打印解码帧统计；`VANTA_AUTOCONNECT=host:port:pin` 或 `VANTA_AUTOCONNECT=relay:host:port:pin:device:1` 可直接连。
 
 旧版纯 Java 客户端仍在 `pc/`，功能等价，保留用于对照。
-## 账号服务（可选）
+## 账号体系
 
-想让「全部设备」跟着账号走、不用两台机器互抄设备码，就要有一个账号服务。
+桌面端（Tauri 0.5.0）接的是统一账号服务，服务器地址写死在常量 `API_BASE`（`pc-tauri/src-tauri/src/api.rs`），
+界面里不提供自定义地址：
 
-**桌面端安装包自带**（Tauri 0.3.0+）：装好 VANTA，打开「设置 → 账号服务（内置）」点「启动」即可，
-安装包里已经带了 `vanta-account.jar` 和精简 Java 运行时，不用另装 Java。
-数据与日志在 `%APPDATA%\VANTA\account\`。
+- 启动自动检查本地 token（有效期 7 天），没登录直接进登录页
+- 注册 / 登录后「全部设备」列出账号下的设备（名字、在线状态、设备 ID、验证码）
+- 点设备先调 `lookup` 校验（同账号免验证码），通过后用 `device_id` 当设备码、验证码当 PIN 走原有连接流程
+- 「设为被控」会自动 `report` 拿 6 位 verify_code 并每 25 秒心跳，被控服务 PIN 始终等于该验证码
+- 设备支持重命名 / 删除
 
-要单独部署（给一群人共用、或跑在 Linux 服务器上）就用裸 jar：
+接口清单与本地文件位置见 `docs/account-api.md`。
 
-```bash
-java -jar vanta-account.jar --port 9100
-```
-
-零依赖单文件（JDK 17+，`com.sun.net.httpserver`）。注册 / 登录 / 绑定设备 / 在线心跳 / 中继设备码都在里面，
-口令存 PBKDF2 摘要，令牌是 HMAC-SHA256。桌面端侧栏和安卓首页都有账号入口，
-被控端每 20 秒上报一次「在线 + 中继设备码 + 中继地址」，控制端在设备列表里点一下就把中继参数填好，
-只剩识别码（PIN）要问被控端。
-
-接口与部署细节见 `docs/account-design.md`；公开部署请在前面挂 HTTPS 反向代理。
+> 旧版自研账号服务（`vanta-account.jar`）的说明保留在 `docs/account-design.md`，客户端已不再使用。
 
 ## 桌面端设置
 
@@ -121,7 +115,7 @@ java -jar vanta-account.jar --port 9100
 | 常规 | 检查更新 / 默认画质 | 打开 Releases 页；连上后自动套用省流/标准/高清 |
 | 安全 | 固定识别码 / 剪贴板 / 按键文字 / 断开所有远控 | 固定 6 位 PIN；不勾选时控制端的对应能力直接被拒 |
 | 键盘 | 会话快捷键 / 文字整段发送 | Ctrl+Alt+1~6 切画质、Ctrl+Alt+D 断开、Ctrl+Alt+V 粘贴 |
-| 网络 | 监听端口 / 默认中继 / 内置账号服务 / 账号地址 | 改端口、中继信息随心跳上报、一键启停账号服务 |
+| 网络 | 监听端口 / 默认中继 / 账号地址 | 改端口、中继地址（账号设备连接时用它） |
 
 设置在 `%APPDATA%\VANTA\settings.json`。
 

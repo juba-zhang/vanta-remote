@@ -5,8 +5,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod account;
-mod acctserver;
+mod api;
 mod ffmpeg;
 mod host;
 mod link;
@@ -16,13 +15,52 @@ mod session;
 mod settings;
 
 use session::Session;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State};
+
+/// 被控端上报状态：device_id 固定，verify_code 由服务端下发，25 秒一次心跳
+struct ReportState {
+    device_id: String,
+    running: Arc<AtomicBool>,
+    heartbeat_secs: Arc<AtomicU64>,
+    verify_code: Arc<Mutex<String>>,
+    last_error: Arc<Mutex<String>>,
+    last_ok_ms: Arc<AtomicU64>,
+}
+
+impl ReportState {
+    fn new() -> Self {
+        ReportState {
+            device_id: api::device_id(),
+            running: Arc::new(AtomicBool::new(false)),
+            heartbeat_secs: Arc::new(AtomicU64::new(25)),
+            verify_code: Arc::new(Mutex::new(String::new())),
+            last_error: Arc::new(Mutex::new(String::new())),
+            last_ok_ms: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    fn verify_code(&self) -> String {
+        self.verify_code.lock().map(|v| v.clone()).unwrap_or_default()
+    }
+
+    fn status_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "deviceId": self.device_id,
+            "reporting": self.running.load(Ordering::Relaxed),
+            "heartbeat": self.heartbeat_secs.load(Ordering::Relaxed),
+            "verifyCode": self.verify_code(),
+            "lastOkMs": self.last_ok_ms.load(Ordering::Relaxed),
+            "lastError": self.last_error.lock().map(|e| e.clone()).unwrap_or_default(),
+        })
+    }
+}
 
 struct AppState {
     session: Arc<Mutex<Session>>,
     host: Arc<Mutex<host::Host>>,
-    acct: Arc<acctserver::AcctServer>,
+    report: Arc<ReportState>,
 }
 
 #[tauri::command]
@@ -182,34 +220,55 @@ fn pick_file() -> Option<String> {
 }
 
 /// 开启/关闭本机被控服务，返回当前识别码
+///
+/// 登录状态下的顺序：先上报拿 verify_code → 用它当 PIN 开服务 → 起 25 秒心跳线程。
 #[tauri::command]
 fn host_toggle(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     on: bool,
 ) -> Result<String, String> {
-    let mut h = state.host.lock().map_err(|e| e.to_string())?;
-    if on {
-        let st = settings::load();
-        h.set_port(st.host_port);
-        let pin = h.start_with_pin(Some(app.clone()), settings::pin_for_host(&st))?;
-        let _ = app.emit(
-            "vanta:log",
-            serde_json::json!({ "msg": format!("被控服务已启动，识别码 {pin}") }),
-        );
-        let _ = app.emit(
-            "vanta:host",
-            serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
-        );
-        Ok(pin)
-    } else {
+    if !on {
+        stop_reporting(&state);
+        let mut h = state.host.lock().map_err(|e| e.to_string())?;
         h.stop();
         let _ = app.emit(
             "vanta:host",
             serde_json::json!({ "state": "stopped", "pin": "", "seconds": 0 }),
         );
-        Ok(String::new())
+        return Ok(String::new());
     }
+
+    // 先上报（失败不阻塞开服务，但要把错误抛给界面）
+    let reported = match report_once(&state) {
+        Ok(code) => Some(code),
+        Err(e) => {
+            let _ = app.emit(
+                "vanta:log",
+                serde_json::json!({ "msg": format!("上报设备失败（{:?}）：{e}", api::API_BASE) }),
+            );
+            None
+        }
+    };
+
+    let pin = {
+        let mut h = state.host.lock().map_err(|e| e.to_string())?;
+        let st = settings::load();
+        h.set_port(st.host_port);
+        let wanted = reported.clone().or_else(|| settings::pin_for_host(&st));
+        h.start_with_pin(Some(app.clone()), wanted)?
+    };
+
+    start_reporting(app.clone(), &state);
+    let _ = app.emit(
+        "vanta:log",
+        serde_json::json!({ "msg": format!("被控服务已启动，识别码 {pin}") }),
+    );
+    let _ = app.emit(
+        "vanta:host",
+        serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
+    );
+    Ok(pin)
 }
 
 /// 断开所有控制端（被控中页的按钮）
@@ -225,10 +284,11 @@ fn host_disconnect_all(app: tauri::AppHandle, state: State<'_, AppState>) -> Res
     Ok(())
 }
 
-/// 查询被控状态（供 UI 刷新）
+/// 查询被控状态（供 UI 刷新）：识别码 = 账号下发的 verify_code
 #[tauri::command]
 fn host_status(state: State<'_, AppState>) -> serde_json::Value {
-    match state.host.lock() {
+    let report = state.report.status_json();
+    let mut v = match state.host.lock() {
         Ok(h) => serde_json::json!({
             "running": h.is_running(),
             "pin": h.pin(),
@@ -236,8 +296,16 @@ fn host_status(state: State<'_, AppState>) -> serde_json::Value {
             "seconds": h.controlled_seconds(),
             "device": h.controlled_by(),
         }),
-        Err(_) => serde_json::json!({ "running": false, "pin": "", "controlled": false }),
+        Err(_) => serde_json::json!({ "running": false, "pin": "", "controlled": false, "seconds": 0, "device": "" }),
+    };
+    if let Some(o) = v.as_object_mut() {
+        o.insert("verifyCode".into(), report["verifyCode"].clone());
+        o.insert("deviceId".into(), report["deviceId"].clone());
+        o.insert("reporting".into(), report["reporting"].clone());
+        o.insert("heartbeat".into(), report["heartbeat"].clone());
+        o.insert("lastError".into(), report["lastError"].clone());
     }
+    v
 }
 
 #[tauri::command]
@@ -247,24 +315,113 @@ fn is_connected(state: State<'_, AppState>) -> bool {
 
 /* ------------------------------ 账号 ------------------------------ */
 
-fn acct_json(a: &account::Account) -> serde_json::Value {
+fn session_json(s: &api::Session) -> serde_json::Value {
     serde_json::json!({
-        "loggedIn": a.logged_in(),
-        "server": a.server,
-        "account": a.account,
-        "nickname": a.nickname,
-        "deviceId": a.device_id,
-        "hasDevice": !a.device_id.is_empty() && !a.device_secret.is_empty(),
+        "apiBase": api::API_BASE,
+        "loggedIn": s.logged_in(),
+        "username": s.username,
+        "uid": s.uid,
+        "remainSecs": s.remain_secs(),
     })
 }
 
+/// 启动时检查登录态：前端拿这个决定显示登录页还是主界面
 #[tauri::command]
-fn acct_status() -> serde_json::Value {
-    let mut a = account::load();
-    if a.server.is_empty() {
-        a.server = account::default_server();
+fn api_status(state: State<'_, AppState>) -> serde_json::Value {
+    let s = api::load_session();
+    let mut v = session_json(&s);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("report".into(), state.report.status_json());
+        o.insert("deviceId".into(), serde_json::json!(state.report.device_id.clone()));
     }
-    acct_json(&a)
+    v
+}
+
+#[tauri::command]
+fn api_login(
+    app: tauri::AppHandle,
+    username: String,
+    password: String,
+) -> Result<serde_json::Value, String> {
+    let s = api::login(username.trim(), &password)?;
+    let _ = app.emit(
+        "vanta:log",
+        serde_json::json!({ "msg": format!("已登录：{}（uid {}）", s.username, s.uid) }),
+    );
+    Ok(session_json(&s))
+}
+
+#[tauri::command]
+fn api_register(
+    app: tauri::AppHandle,
+    username: String,
+    password: String,
+) -> Result<serde_json::Value, String> {
+    let s = api::register(username.trim(), &password)?;
+    let _ = app.emit(
+        "vanta:log",
+        serde_json::json!({ "msg": format!("注册并登录：{}（uid {}）", s.username, s.uid) }),
+    );
+    Ok(session_json(&s))
+}
+
+#[tauri::command]
+fn api_logout(app: tauri::AppHandle, state: State<'_, AppState>) -> serde_json::Value {
+    stop_reporting(&state);
+    api::clear_session();
+    if let Ok(mut h) = state.host.lock() {
+        h.stop();
+    }
+    if let Ok(mut v) = state.report.verify_code.lock() {
+        v.clear();
+    }
+    let _ = app.emit(
+        "vanta:host",
+        serde_json::json!({ "state": "stopped", "pin": "", "seconds": 0 }),
+    );
+    let _ = app.emit("vanta:log", serde_json::json!({ "msg": "已退出登录" }));
+    session_json(&api::Session::default())
+}
+
+#[tauri::command]
+fn api_devices(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
+    let s = api::load_session();
+    if !s.logged_in() {
+        return Err("请先登录".into());
+    }
+    let list = api::devices(&s)?;
+    Ok(serde_json::json!({
+        "devices": list,
+        "deviceId": state.report.device_id.clone(),
+    }))
+}
+
+/// 连接前校验；同账号免 code（code 传空）
+#[tauri::command]
+fn api_lookup(device_id: String, code: String) -> Result<(), String> {
+    let s = api::load_session();
+    if !s.logged_in() {
+        return Err("请先登录".into());
+    }
+    api::lookup(&s, &device_id, &code)
+}
+
+#[tauri::command]
+fn api_rename(device_id: String, name: String) -> Result<(), String> {
+    let s = api::load_session();
+    if !s.logged_in() {
+        return Err("请先登录".into());
+    }
+    api::rename(&s, &device_id, &name)
+}
+
+#[tauri::command]
+fn api_delete(device_id: String) -> Result<(), String> {
+    let s = api::load_session();
+    if !s.logged_in() {
+        return Err("请先登录".into());
+    }
+    api::delete(&s, &device_id)
 }
 
 #[tauri::command]
@@ -272,163 +429,97 @@ fn host_name() -> String {
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "我的电脑".to_string())
 }
 
-#[tauri::command]
-fn acct_register(server: String, account: String, password: String, nickname: String) -> Result<serde_json::Value, String> {
-    let server = if server.trim().is_empty() { account::default_server() } else { server.trim().to_string() };
-    let a = account::register(&server, account.trim(), &password, nickname.trim())?;
-    Ok(acct_json(&a))
+/* ------------------- 被控端上报：verify_code + 心跳 ------------------- */
+
+fn stop_reporting(state: &AppState) {
+    state.report.running.store(false, Ordering::Relaxed);
 }
 
-#[tauri::command]
-fn acct_login(server: String, account: String, password: String) -> Result<serde_json::Value, String> {
-    let server = if server.trim().is_empty() { account::default_server() } else { server.trim().to_string() };
-    let a = account::login(&server, account.trim(), &password)?;
-    Ok(acct_json(&a))
-}
-
-#[tauri::command]
-fn acct_logout() -> Result<serde_json::Value, String> {
-    account::clear()?;
-    Ok(acct_json(&account::Account::default()))
-}
-
-#[tauri::command]
-fn acct_bind_device(name: String) -> Result<serde_json::Value, String> {
-    let mut a = account::load();
-    if !a.logged_in() {
-        return Err("请先登录账号".into());
+/// 上报一次：拿握手用的 6 位 verify_code，顺便把被控服务的 PIN 改成它
+fn report_once(state: &AppState) -> Result<String, String> {
+    let s = api::load_session();
+    if !s.logged_in() {
+        return Err("未登录".into());
     }
-    let name = if name.trim().is_empty() { "我的电脑".to_string() } else { name.trim().to_string() };
-    account::bind_device(&mut a, &name)?;
-    Ok(acct_json(&a))
+    let r = api::report_device(&s, &state.report.device_id, &host_name())?;
+    if let Ok(mut v) = state.report.verify_code.lock() {
+        *v = r.verify_code.clone();
+    }
+    state
+        .report
+        .heartbeat_secs
+        .store(r.heartbeat.max(5).min(25), Ordering::Relaxed);
+    state.report.last_ok_ms.store(api::now_ms(), Ordering::Relaxed);
+    if let Ok(mut e) = state.report.last_error.lock() {
+        e.clear();
+    }
+    if let Ok(h) = state.host.lock() {
+        h.set_pin(r.verify_code.clone());
+    }
+    Ok(r.verify_code)
 }
 
-#[tauri::command]
-fn acct_devices() -> Result<serde_json::Value, String> {
-    let mut a = account::load();
-    if !a.logged_in() {
-        return Ok(serde_json::json!({ "devices": [], "loggedIn": false }));
+/// 起一个 25 秒（或服务端给的间隔）循环上报的线程
+fn start_reporting(app: tauri::AppHandle, state: &AppState) {
+    if state.report.running.swap(true, Ordering::Relaxed) {
+        return;
     }
-    let v = account::list_devices(&a)?;
-    let mut list = v.get("devices").cloned().unwrap_or(serde_json::json!([]));
-    // 服务端返回的设备列表里，标出哪个是本机
-    if let Some(arr) = list.as_array_mut() {
-        for d in arr.iter_mut() {
-            let id = d
-                .get("deviceId")
-                .or_else(|| d.get("id"))
-                .and_then(|x| x.as_str())
-                .unwrap_or("")
-                .to_string();
-            if let Some(obj) = d.as_object_mut() {
-                obj.insert("self".into(), serde_json::json!(id == a.device_id));
+    let host = state.host.clone();
+    let device_id = state.report.device_id.clone();
+    let verify = state.report.verify_code.clone();
+    let hb = state.report.heartbeat_secs.clone();
+    let last_ok = state.report.last_ok_ms.clone();
+    let last_err = state.report.last_error.clone();
+    let running = state.report.running.clone();
+
+    std::thread::spawn(move || {
+        while running.load(Ordering::Relaxed) {
+            let secs = hb.load(Ordering::Relaxed).max(5);
+            let s = api::load_session();
+            if s.logged_in() {
+                match api::report_device(&s, &device_id, &host_name()) {
+                    Ok(r) => {
+                        if let Ok(mut v) = verify.lock() {
+                            *v = r.verify_code.clone();
+                        }
+                        hb.store(r.heartbeat.max(5).min(25), Ordering::Relaxed);
+                        last_ok.store(api::now_ms(), Ordering::Relaxed);
+                        if let Ok(mut e) = last_err.lock() {
+                            e.clear();
+                        }
+                        if let Ok(h) = host.lock() {
+                            h.set_pin(r.verify_code.clone());
+                        }
+                        let _ = app.emit(
+                            "vanta:report",
+                            serde_json::json!({
+                                "ok": true,
+                                "verifyCode": r.verify_code,
+                                "heartbeat": r.heartbeat,
+                                "deviceId": device_id,
+                            }),
+                        );
+                    }
+                    Err(e) => {
+                        if let Ok(mut err) = last_err.lock() {
+                            *err = e.clone();
+                        }
+                        let _ = app.emit(
+                            "vanta:report",
+                            serde_json::json!({ "ok": false, "error": e }),
+                        );
+                    }
+                }
+            }
+            // 分片睡，退出能及时响应
+            for _ in 0..secs {
+                if !running.load(Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
             }
         }
-    }
-    a.server = if a.server.is_empty() { account::default_server() } else { a.server };
-    Ok(serde_json::json!({ "devices": list, "loggedIn": true, "account": a.account, "nickname": a.nickname }))
-}
-
-#[tauri::command]
-fn acct_unbind(device_id: String) -> Result<serde_json::Value, String> {
-    let mut a = account::load();
-    if !a.logged_in() {
-        return Err("请先登录账号".into());
-    }
-    account::unbind(&a, &device_id)?;
-    if a.device_id == device_id {
-        a.device_id.clear();
-        a.device_secret.clear();
-        let _ = account::save(&a);
-    }
-    Ok(acct_json(&a))
-}
-
-#[tauri::command]
-fn acct_find(device_id: String) -> Result<serde_json::Value, String> {
-    let mut a = account::load();
-    if !a.logged_in() {
-        return Err("请先登录账号".into());
-    }
-    if a.server.is_empty() {
-        a.server = account::default_server();
-    }
-    account::find_device(&a, &device_id)
-}
-
-#[tauri::command]
-fn acct_heartbeat_now(state: State<'_, AppState>) -> Result<(), String> {
-    let mut a = account::load();
-    if !a.logged_in() || a.device_id.is_empty() {
-        return Ok(());
-    }
-    if a.server.is_empty() {
-        a.server = account::default_server();
-    }
-    let relay_code = relay_code_now(&state.host);
-    let (rh, rp) = relay_server_now();
-    let (lip, lport) = lan_now(&state.host);
-    account::heartbeat(&a, &relay_code, &rh, rp, &lip, lport)
-}
-
-/// 本机被控服务监听端口 + 局域网地址（没开被控服务就只报地址）
-fn lan_now(host: &Arc<Mutex<host::Host>>) -> (String, u16) {
-    let ip = account::local_lan_ip();
-    let port = host.lock().map(|h| if h.is_running() { h.port() } else { 0 }).unwrap_or(0);
-    (ip, port)
-}
-
-/* --------------------------- 内置账号服务 --------------------------- */
-
-#[tauri::command]
-fn acct_server_status(state: State<'_, AppState>) -> serde_json::Value {
-    state.acct.status()
-}
-
-#[tauri::command]
-fn acct_server_start(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-    port: Option<u16>,
-) -> Result<serde_json::Value, String> {
-    let p = port.unwrap_or(acctserver::DEFAULT_PORT);
-    let r = state.acct.start(&app, p)?;
-    let _ = app.emit(
-        "vanta:log",
-        serde_json::json!({ "msg": format!("账号服务已启动：http://127.0.0.1:{p}") }),
-    );
-    Ok(r)
-}
-
-#[tauri::command]
-fn acct_server_stop(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    let r = state.acct.stop()?;
-    let _ = app.emit("vanta:log", serde_json::json!({ "msg": "账号服务已停止" }));
-    Ok(r)
-}
-
-/// 上报给账号服务的中继设备码：优先环境变量，其次用本机被控识别码
-fn relay_code_now(host: &Arc<Mutex<host::Host>>) -> String {
-    if let Ok(v) = std::env::var("VANTA_RELAY_DEVICE") {
-        if !v.trim().is_empty() {
-            return v.trim().to_string();
-        }
-    }
-    host.lock().map(|h| h.pin()).unwrap_or_default()
-}
-
-/// 中继服务器地址：设置里填的优先，其次环境变量，都没有就上报空
-fn relay_server_now() -> (String, u16) {
-    let st = settings::load();
-    if !st.relay_host.trim().is_empty() {
-        return (st.relay_host.trim().to_string(), st.relay_port);
-    }
-    let host = std::env::var("VANTA_RELAY_HOST").unwrap_or_default();
-    let port = std::env::var("VANTA_RELAY_PORT")
-        .ok()
-        .and_then(|p| p.trim().parse::<u16>().ok())
-        .unwrap_or(0);
-    (host.trim().to_string(), port)
+    });
 }
 
 /* ------------------------------ 设置 ------------------------------ */
@@ -490,7 +581,7 @@ fn main() {
         .manage(AppState {
             session: Arc::new(Mutex::new(Session::new())),
             host: Arc::new(Mutex::new(host::Host::new())),
-            acct: Arc::new(acctserver::AcctServer::new()),
+            report: Arc::new(ReportState::new()),
         })
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
@@ -511,27 +602,36 @@ fn main() {
                 if st.auto_host {
                     std::thread::spawn(move || {
                         std::thread::sleep(std::time::Duration::from_millis(1200));
-                        if let Ok(mut h) = host_arc.lock() {
-                            h.set_port(st.host_port);
-                            match h.start_with_pin(Some(app_h.clone()), settings::pin_for_host(&st)) {
-                                Ok(pin) => {
-                                    let _ = app_h.emit(
-                                        "vanta:log",
-                                        serde_json::json!({ "msg": format!("按设置自动开启被控服务，识别码 {pin}") }),
-                                    );
-                                    let _ = app_h.emit(
-                                        "vanta:host",
-                                        serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
-                                    );
-                                }
-                                Err(e) => {
-                                    let _ = app_h.emit(
-                                        "vanta:log",
-                                        serde_json::json!({ "msg": format!("自动开启被控服务失败: {e}") }),
-                                    );
+                        let state = app_h.state::<AppState>();
+                        let reported = report_once(&state).ok();
+                        let pin = match host_arc.lock() {
+                            Ok(mut h) => {
+                                h.set_port(st.host_port);
+                                match h.start_with_pin(
+                                    Some(app_h.clone()),
+                                    reported.clone().or_else(|| settings::pin_for_host(&st)),
+                                ) {
+                                    Ok(p) => p,
+                                    Err(e) => {
+                                        let _ = app_h.emit(
+                                            "vanta:log",
+                                            serde_json::json!({ "msg": format!("自动开启被控服务失败: {e}") }),
+                                        );
+                                        return;
+                                    }
                                 }
                             }
-                        }
+                            Err(_) => return,
+                        };
+                        start_reporting(app_h.clone(), &state);
+                        let _ = app_h.emit(
+                            "vanta:log",
+                            serde_json::json!({ "msg": format!("按设置自动开启被控服务，识别码 {pin}") }),
+                        );
+                        let _ = app_h.emit(
+                            "vanta:host",
+                            serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
+                        );
                     });
                 }
             }
@@ -620,24 +720,7 @@ fn main() {
                     );
                 });
             }
-            // 账号心跳：登录且已绑定设备时每 20 秒上报一次在线状态与中继码
-            {
-                let host = app.state::<AppState>().host.clone();
-                std::thread::spawn(move || loop {
-                    std::thread::sleep(std::time::Duration::from_secs(20));
-                    let mut a = account::load();
-                    if !a.logged_in() || a.device_id.is_empty() || a.device_secret.is_empty() {
-                        continue;
-                    }
-                    if a.server.is_empty() {
-                        a.server = account::default_server();
-                    }
-                    let code = relay_code_now(&host);
-                    let (rh, rp) = relay_server_now();
-                    let (lip, lport) = lan_now(&host);
-                    let _ = account::heartbeat(&a, &code, &rh, rp, &lip, lport);
-                });
-            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -664,18 +747,14 @@ fn main() {
             pick_file,
             decode_info,
             is_connected,
-            acct_status,
-            acct_register,
-            acct_login,
-            acct_logout,
-            acct_bind_device,
-            acct_devices,
-            acct_unbind,
-            acct_find,
-            acct_heartbeat_now,
-            acct_server_status,
-            acct_server_start,
-            acct_server_stop,
+            api_status,
+            api_register,
+            api_login,
+            api_logout,
+            api_devices,
+            api_lookup,
+            api_rename,
+            api_delete,
             settings_get,
             settings_save,
             open_url,
@@ -688,7 +767,7 @@ fn main() {
         if let tauri::RunEvent::Exit = event {
             // 退出时把账号服务一起关掉，别留孤儿进程；顺手解掉「阻止休眠」
             if let Some(state) = handle.try_state::<AppState>() {
-                let _ = state.acct.stop();
+                stop_reporting(&state);
             }
             settings::release_sleep();
         }

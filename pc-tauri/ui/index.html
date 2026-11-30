@@ -201,27 +201,20 @@
 
     <!-- 账号 -->
     <section class="page" id="page-account">
-      <div class="page-head"><h1>账号</h1></div>
+      <div class="page-head"><h1>账号</h1><span class="hint" id="apiBaseHint"></span></div>
 
       <div class="card" id="acctLoginPane">
         <div class="seg" id="acctSeg">
           <button class="seg-item active" data-mode="login">登录</button>
           <button class="seg-item" data-mode="register">注册</button>
         </div>
-        <label class="field">
-          <span>账号服务地址</span>
-          <input id="acctServer" placeholder="http://127.0.0.1:9100" />
-        </label>
-        <div class="fields">
-          <label class="field"><span>账号</span><input id="acctAccount" placeholder="3-20 位字母数字" /></label>
-          <label class="field"><span>密码</span><input id="acctPassword" type="password" placeholder="至少 6 位" /></label>
-          <label class="field" id="acctNickField" hidden><span>昵称</span><input id="acctNickname" placeholder="显示名" /></label>
-        </div>
+        <label class="field"><span>用户名</span><input id="acctUsername" placeholder="用户名" autocomplete="username" /></label>
+        <label class="field"><span>密码</span><input id="acctPassword" type="password" placeholder="密码" autocomplete="current-password" /></label>
         <div class="actions">
           <button class="btn primary" id="acctSubmit">登录</button>
           <span class="status" id="acctStatus"></span>
         </div>
-        <div class="hint mute">令牌保存在 %APPDATA%\VANTA\account.json，密码只在登录时用一次（服务端存 PBKDF2 摘要）</div>
+        <div class="hint mute">token 存在 %APPDATA%\VANTA\token.json，有效期 7 天，启动时自动检查</div>
       </div>
 
       <div id="acctHome" hidden>
@@ -229,24 +222,24 @@
           <div class="self-card-inner">
             <div class="self-left">
               <div class="section-title" id="acctHomeName">—</div>
-              <div class="kv"><span class="k">账号</span><span class="v" id="acctHomeId">—</span></div>
-              <div class="kv"><span class="k">服务</span><span class="v" id="acctHomeServer">—</span></div>
-              <div class="kv"><span class="k">本机设备</span><span class="v" id="acctHomeDevice">未绑定</span></div>
-              <div class="kv"><span class="k">中继设备码</span><span class="v mono" id="acctHomeRelay">—</span></div>
+              <div class="kv"><span class="k">UID</span><span class="v" id="acctHomeUid">—</span></div>
+              <div class="kv"><span class="k">登录有效期</span><span class="v" id="acctHomeRemain">—</span></div>
+              <div class="kv"><span class="k">本机设备 ID</span><span class="v mono" id="acctHomeDevice">—</span></div>
+              <div class="kv"><span class="k">被控验证码</span><span class="v mono" id="acctHomeCode">—</span></div>
             </div>
             <div class="acct-ops">
-              <button class="btn soft" id="acctBind">绑定本机为账号设备</button>
-              <button class="btn ghost" id="acctHeartbeat">立即上报在线</button>
+              <button class="btn soft" id="acctToggleHost">设为被控 / 停止</button>
+              <button class="btn ghost" id="acctReportNow">立即上报</button>
               <button class="btn danger" id="acctLogout">退出登录</button>
             </div>
           </div>
-          <div class="hint mute" id="acctHomeHint">登录后本机作为被控端会每 20 秒上报一次在线状态</div>
+          <div class="hint mute" id="acctHomeHint">被控端每 25 秒自动上报一次，验证码由服务端下发</div>
         </div>
 
         <div class="card">
           <div class="section-title">本账号设备</div>
           <div class="list" id="acctDeviceList"></div>
-          <div class="empty" id="acctDeviceEmpty">还没有设备 · 在被控的那台机器上点「绑定本机」</div>
+          <div class="empty" id="acctDeviceEmpty">还没有设备 · 在被控的电脑上打开 VANTA 并设为被控</div>
         </div>
       </div>
     </section>

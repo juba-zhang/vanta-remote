@@ -66,6 +66,15 @@ impl Host {
         self.pin.lock().map(|p| p.clone()).unwrap_or_default()
     }
 
+    /// 换识别码（账号心跳拿到的 verify_code 会写进来，保证控制端用同一串数字）
+    pub fn set_pin(&self, new_pin: String) {
+        if new_pin.len() == 6 && new_pin.chars().all(|c| c.is_ascii_digit()) {
+            if let Ok(mut p) = self.pin.lock() {
+                *p = new_pin;
+            }
+        }
+    }
+
     pub fn port(&self) -> u16 {
         self.port.load(Ordering::Relaxed) as u16
     }
