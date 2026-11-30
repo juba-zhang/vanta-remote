@@ -84,6 +84,14 @@ npx tauri build      # 产物在 src-tauri/target/release/
 调试：`VANTA_DEBUG=1` 打印解码帧统计；`VANTA_AUTOCONNECT=host:port:pin` 或 `VANTA_AUTOCONNECT=relay:host:port:pin:device:1` 可直接连。
 
 旧版纯 Java 客户端仍在 `pc/`，功能等价，保留用于对照。
+## Windows 7 兼容版
+
+Tauri 版需要 Windows 10+（Rust 1.78 起不再支持 Win7，WebView2 也已停止支持 Win7）。
+跑 Win7 请用纯 Java 桌面端：解压 `VANTA-PC-2.5-win7-full.zip`（自带 Java 8 运行时和 ffmpeg）
+或 `-lite.zip`（不带 ffmpeg，回退 JPEG），双击 `VANTA PC.bat` 启动，不用装 Java。
+
+构建方法与已验证项见 `docs/win7.md`。
+
 ## 账号体系
 
 桌面端（Tauri 0.5.0）接的是统一账号服务，服务器地址写死在常量 `API_BASE`（`pc-tauri/src-tauri/src/api.rs`），

@@ -69,7 +69,7 @@ import java.util.concurrent.Executors;
  */
 public final class VantaPc extends JFrame {
 
-    static final String VERSION = "2.4";
+    static final String VERSION = "2.5";
 
     private final UuUi.UuShell shell;
 
@@ -383,6 +383,14 @@ public final class VantaPc extends JFrame {
                     candidates.add(new File(appDir, "app/" + exe).getAbsolutePath());
                 }
             }
+        } catch (Throwable ignored) {
+        }
+        // 免 jpackage 运行（jar + 自带 JRE 的 Win7 包）时，从 jar 所在目录找
+        try {
+            java.io.File jar = new java.io.File(VantaPc.class.getProtectionDomain()
+                    .getCodeSource().getLocation().toURI());
+            java.io.File dir = jar.isDirectory() ? jar : jar.getParentFile();
+            if (dir != null) candidates.add(new File(dir, exe).getAbsolutePath());
         } catch (Throwable ignored) {
         }
         candidates.add(new File(exe).getAbsolutePath());
