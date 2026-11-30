@@ -109,6 +109,12 @@ java -jar vanta-account.jar --port 9100
 
 「设置」分四个标签，开关都是真生效的：
 
+<p align="center">
+  <img src="docs/screenshots/80-tauri-settings-general.png" width="46%" alt="设置 · 常规">
+  <img src="docs/screenshots/81-tauri-settings-security.png" width="46%" alt="设置 · 安全">
+  <img src="docs/screenshots/82-tauri-settings-network.png" width="46%" alt="设置 · 网络">
+</p>
+
 | 标签 | 项 | 实际行为 |
 |---|---|---|
 | 常规 | 开机自动启动 / 启动时自动开启被控服务 / 防止电脑休眠 | 写注册表 Run 键、启动即开被控、`SetThreadExecutionState` 挡休眠 |
