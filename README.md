@@ -6,7 +6,8 @@
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
   <img src="docs/screenshots/32-new-host.png" width="30%" alt="被控端">
   <img src="docs/screenshots/35-immersive.png" width="30%" alt="会话">
-  <img src="docs/screenshots/50-pc-new-connect.png" width="60%" alt="PC 客户端">
+  <img src="docs/screenshots/70-pc-uu-assist.png" width="60%" alt="PC 客户端 · 远程协助">
+  <img src="docs/screenshots/72-pc-uu-session.png" width="60%" alt="PC 客户端 · 远程控制">
 </p>
 
 ## 特性
@@ -19,7 +20,7 @@
 | 文件 | 双向：控制端推送文件到被控端；控制端浏览被控端目录并下载 |
 | 连接 | 局域网直连（PIN 鉴权）；公网中继（TLS 1.2 + 设备码，支持多设备与一次性码） |
 | 安全 | PIN 可自定义 + 有效期、单控制端、前台常驻通知、中继证书指纹固定、被控端强制 root |
-| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；按《VANTA 桌面版 UI》设计：左侧导航（连接 / 最近连接 / 文件 / 设置），会话页三栏（工具列 · 画面 · 画质/编码/声音/日志），文件页支持浏览下载、拖放上传、剪贴板；也可作为被控端被手机控制 |
+| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；界面按**网易 UU 远程**的桌面端风格重做：自绘标题栏 + 左侧分组导航（我的设备 / 远程协助 / 收藏设备 / 设置），浅色底 `#F0F5F8` + 卡片 `#F8FBFD` + 蓝色主色 `#3384FF`；「开始协助」页一屏搞定本机识别码、允许他人控制开关与对方连接四项；会话页画面 + 悬浮工具条 + 右侧画质/编码/声音/日志；文件页支持浏览下载、拖放上传、剪贴板；也可作为被控端被手机控制 |
 | 界面 | 手机端按《VANTA 安卓端 UI 设计稿》：近黑底 `#0A0B0D` + 面板 `#121418` + 蓝色强调 `#6EA8FF` + 在线绿，系统字体、等宽数字、触控目标 ≥48dp |
 
 ### 手机端界面（v1.6 新设计）
@@ -43,11 +44,11 @@
 
 两种方式任选：
 
-- **安装包（推荐）**：双击 `out/VANTA-PC-2.0-Setup.exe`，按提示安装。会装到 `%LOCALAPPDATA%\Programs\VANTA PC`，自动创建桌面与开始菜单快捷方式，可从「应用和功能」卸载（也可用安装目录里的 `uninstall.cmd`）。无需单独装 JDK。
+- **安装包（推荐）**：双击 `out/VANTA-PC-2.1-Setup.exe`，按提示安装。会装到 `%LOCALAPPDATA%\Programs\VANTA PC`，自动创建桌面与开始菜单快捷方式，可从「应用和功能」卸载（也可用安装目录里的 `uninstall.cmd`）。无需单独装 JDK。
 - **便携版**：`java -jar dist/vanta-pc.jar`（需 JDK 17+）；也可命令行直连：`java -jar vanta-pc.jar 192.168.1.23 8899 123456`。
 
-- **控制手机**：填手机 IP / 端口 / PIN，点「连接」；鼠标点击拖拽即触摸，键盘直接输入。
-- **被手机控制**：切到「被手机控制」页，点「开始监听」，把本机 IP、端口和屏幕上那串 PIN 给手机；手机控制端连过来就能看到电脑画面并操作鼠标键盘。
+- **控制手机**：左侧「开始协助」页填对方地址 / 端口 / 识别码，点「连接」；鼠标点击拖拽即触摸，键盘直接输入。
+- **被手机控制**：同一个「开始协助」页，右上「允许他人远程协助」打开即可，屏幕上的本机识别码与「复制并分享」给手机端；手机连过来就能看到电脑画面并操作鼠标键盘。
 
 **画面解码**：安装包内置 `ffmpeg.exe`，PC 端直接解手机发来的 H.264/H.265（4–8 Mbps、30 fps 级），比 JPEG 直传省带宽、帧率更高；便携版需要自备 ffmpeg（放在 `vanta-pc.jar` 同目录，或加入 PATH）。设置页可在「自动 / ffmpeg / JPEG」间切换，找不到 ffmpeg 时自动回退 JPEG（约 8–10 fps、100–200 KB/帧）。
 
