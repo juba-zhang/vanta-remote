@@ -6,9 +6,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ffmpeg;
+mod host;
 mod link;
-mod relay;
 mod proto;
+mod relay;
 mod session;
 
 use session::Session;
@@ -17,6 +18,7 @@ use tauri::{Emitter, Manager, State};
 
 struct AppState {
     session: Arc<Mutex<Session>>,
+    host: Arc<Mutex<host::Host>>,
 }
 
 #[tauri::command]
@@ -163,6 +165,46 @@ fn pick_file() -> Option<String> {
     rfd::FileDialog::new().pick_file().map(|p| p.display().to_string())
 }
 
+/// 开启/关闭本机被控服务，返回当前识别码
+#[tauri::command]
+fn host_toggle(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    on: bool,
+) -> Result<String, String> {
+    let mut h = state.host.lock().map_err(|e| e.to_string())?;
+    if on {
+        let pin = h.start()?;
+        let _ = app.emit(
+            "vanta:host",
+            serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
+        );
+        Ok(pin)
+    } else {
+        h.stop();
+        let _ = app.emit(
+            "vanta:host",
+            serde_json::json!({ "state": "stopped", "pin": "", "seconds": 0 }),
+        );
+        Ok(String::new())
+    }
+}
+
+/// 查询被控状态（供 UI 刷新）
+#[tauri::command]
+fn host_status(state: State<'_, AppState>) -> serde_json::Value {
+    match state.host.lock() {
+        Ok(h) => serde_json::json!({
+            "running": h.is_running(),
+            "pin": h.pin(),
+            "controlled": h.is_controlled(),
+            "seconds": h.controlled_seconds(),
+            "device": h.controlled_by(),
+        }),
+        Err(_) => serde_json::json!({ "running": false, "pin": "", "controlled": false }),
+    }
+}
+
 #[tauri::command]
 fn is_connected(state: State<'_, AppState>) -> bool {
     state.session.lock().map(|s| s.is_connected()).unwrap_or(false)
@@ -172,6 +214,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState {
             session: Arc::new(Mutex::new(Session::new())),
+            host: Arc::new(Mutex::new(host::Host::new())),
         })
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
@@ -231,6 +274,17 @@ fn main() {
                     }
                 });
             }
+            // 测试钩子：VANTA_TEST_HOST=1 时 3 秒后模拟「被控中」
+            if std::env::var("VANTA_TEST_HOST").is_ok() {
+                let app4 = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(3000));
+                    let _ = app4.emit(
+                        "vanta:host",
+                        serde_json::json!({ "state": "controlled", "pin": "663829", "seconds": 9 }),
+                    );
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -248,6 +302,8 @@ fn main() {
             frame_data,
             clip_set,
             clip_get,
+            host_toggle,
+            host_status,
             file_list,
             file_pull,
             file_push,

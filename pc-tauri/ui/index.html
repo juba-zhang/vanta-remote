@@ -2,17 +2,16 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>VANTA 远程桌面</title>
+<title>VANTA 远程</title>
 <link rel="stylesheet" href="app.css" />
 </head>
 <body>
 
-<!-- 自绘标题栏 -->
+<!-- 自绘标题栏（48px，对照 UU 远程） -->
 <header class="titlebar" data-tauri-drag-region>
   <div class="titlebar-left" data-tauri-drag-region>
     <span class="logo" data-tauri-drag-region></span>
-    <span class="app-name" data-tauri-drag-region>VANTA 远程桌面</span>
-    <span class="app-ver" id="appVer" data-tauri-drag-region>0.1.0 · Tauri</span>
+    <span class="app-name" data-tauri-drag-region>VANTA 远程</span>
   </div>
   <div class="titlebar-right">
     <button class="winbtn" id="btnMin" title="最小化">&#x2013;</button>
@@ -21,79 +20,108 @@
   </div>
 </header>
 
-<div class="body">
-  <!-- 左侧导航 -->
+<!-- 被控中状态（整窗蓝色主视觉，对照 UU） -->
+<section class="controlled" id="controlledPage" hidden>
+  <div class="controlled-hero">
+    <div class="hero-left">
+      <div class="hero-title">本机被控中<span id="ctrlTimer">00:00:00</span></div>
+      <div class="hero-sub" id="ctrlSub">当前有 1 台设备正在控制此电脑</div>
+    </div>
+    <button class="btn light" id="btnDisconnectAll">断开所有远控</button>
+  </div>
+  <div class="controlled-body">
+    <div class="section-title">本账号设备</div>
+    <div class="list" id="ctrlDevices"></div>
+  </div>
+</section>
+
+<!-- 常规界面 -->
+<div class="body" id="mainBody">
   <nav class="sidebar">
     <div class="group">
       <div class="group-title">我的设备</div>
-      <div class="item" data-page="devices"><i class="ico ico-device"></i>全部设备</div>
+      <div class="item active" data-page="devices"><i class="ico ico-device"></i>全部设备</div>
     </div>
     <div class="group">
       <div class="group-title">远程协助</div>
-      <div class="item active" data-page="assist"><i class="ico ico-assist"></i>开始协助</div>
+      <div class="item" data-page="assist"><i class="ico ico-assist"></i>开始协助</div>
       <div class="item" data-page="fav"><i class="ico ico-star"></i>收藏设备</div>
-      <div class="item" data-page="files"><i class="ico ico-file"></i>文件传输</div>
     </div>
     <div class="group">
       <div class="group-title">更多</div>
+      <div class="item" data-page="files"><i class="ico ico-file"></i>文件传输</div>
       <div class="item" data-page="settings"><i class="ico ico-gear"></i>设置</div>
     </div>
   </nav>
 
-  <!-- 内容区 -->
   <main class="content">
 
     <!-- 全部设备 -->
-    <section class="page" id="page-devices">
-      <div class="page-head">
-        <h1>我的设备</h1>
-        <button class="btn ghost" id="clearRecent">清空记录</button>
-      </div>
+    <section class="page active" id="page-devices">
+      <div class="page-head"><h1>全部设备</h1></div>
       <div class="list" id="deviceList"></div>
-      <div class="empty" id="deviceEmpty">暂无设备记录 · 用「开始协助」连一次就会出现在这里</div>
+      <div class="empty" id="deviceEmpty">暂无设备 · 用「开始协助」连一次就会出现在这里</div>
+      <div class="stats-bar">
+        <span class="stat"><span class="k">延迟</span><span class="v" id="statDelay">--</span></span>
+        <span class="stat"><span class="k">帧率</span><span class="v" id="statFps">--</span></span>
+        <span class="stat"><span class="k">码率</span><span class="v" id="statKbps">--</span></span>
+        <span class="stat"><span class="k">画质</span><span class="v" id="statQuality">4K</span></span>
+        <span class="stat"><span class="k">防窥模式</span><span class="v" id="statPrivacy">关</span></span>
+      </div>
     </section>
 
     <!-- 开始协助 -->
-    <section class="page active" id="page-assist">
-      <div class="page-head"><h1>远程协助</h1></div>
+    <section class="page" id="page-assist">
+      <div class="page-head"><h1>开始协助</h1></div>
 
-      <div class="card self">
+      <div class="card self-card">
         <div class="self-left">
-          <div class="card-title">本设备 · 允许他人控制</div>
-          <div class="kv"><span class="k">本机识别码</span><span class="idcode" id="selfPin">------</span></div>
-          <div class="hint" id="selfAddr">未启动 · 打开右侧开关后手机即可连接</div>
+          <div class="section-title">本设备</div>
+          <div class="kv"><span class="k">验证方式</span><span class="v">仅使用临时验证码</span><span class="caret">⌄</span></div>
+          <div class="id-row">
+            <span class="k">本机识别码</span>
+            <span class="idcode" id="selfPin">------</span>
+            <button class="btn text" id="copyShare">复制并分享</button>
+          </div>
+          <div class="hint" id="selfHint">每次远控结束刷新 · 未启动被控服务</div>
         </div>
         <div class="self-right">
-          <button class="btn soft" id="copyShare">复制并分享</button>
+          <div class="switch-row">
+            <span>允许他人远程协助</span>
+            <label class="switch"><input type="checkbox" id="allowCtrl" /><span class="track"></span></label>
+          </div>
         </div>
       </div>
 
       <div class="card">
-        <div class="card-title">远控伙伴设备</div>
-        <div class="hint">通过对方的地址、端口与识别码启动远程控制</div>
-        <div class="seg" id="modeSeg">
-          <button class="seg-item active" data-mode="lan">局域网直连</button>
-          <button class="seg-item" data-mode="relay">公网中继</button>
-        </div>
+        <div class="section-title">远控伙伴设备</div>
+        <div class="hint">通过其他设备的「设备 ID」及「设备验证码」启动远程控制</div>
+        <label class="field">
+          <span>伙伴的设备 ID</span>
+          <input id="peerId" placeholder="填伙伴的地址，或中继设备码" />
+        </label>
         <div class="fields">
-          <label class="field"><span>伙伴的地址</span><input id="hostInput" placeholder="被控端 IP 或中继地址" value="127.0.0.1" /></label>
-          <label class="field narrow"><span>端口</span><input id="portInput" placeholder="8899" value="8899" /></label>
-          <label class="field"><span>识别码</span><input id="pinInput" placeholder="验证码" /></label>
-          <label class="field"><span>设备码（中继）</span><input id="deviceInput" placeholder="设备码" disabled /></label>
+          <label class="field narrow"><span>端口</span><input id="peerPort" value="8899" /></label>
+          <label class="field narrow"><span>验证码</span><input id="peerPin" placeholder="PIN" /></label>
+          <label class="field"><span>中继设备码</span><input id="peerDevice" placeholder="走公网中继时填" disabled /></label>
         </div>
         <div class="actions">
-          <label class="check"><input type="checkbox" id="tlsCheck" checked /><span>使用 TLS 加密</span></label>
+          <div class="seg" id="modeSeg">
+            <button class="seg-item active" data-mode="lan">局域网</button>
+            <button class="seg-item" data-mode="relay">公网中继</button>
+          </div>
+          <label class="check"><input type="checkbox" id="tlsCheck" checked /><span>TLS</span></label>
           <button class="btn primary" id="connectBtn">连接</button>
           <span class="status" id="connStatus">未连接</span>
         </div>
         <div class="recent-head">
-          <span class="hint">最近连接</span>
-          <button class="btn text" id="clearRecent2">清空记录</button>
+          <span class="hint">最近记录</span>
+          <button class="btn text" id="clearRecent">清空记录</button>
         </div>
         <div class="chips" id="recentChips"><span class="hint">还没有记录</span></div>
       </div>
 
-      <div class="card grow">
+      <div class="card grow log-card">
         <div class="card-title small">运行日志</div>
         <pre class="log" id="logArea"></pre>
       </div>
@@ -106,15 +134,12 @@
         <button class="btn soft" id="addFav">添加收藏设备</button>
       </div>
       <div class="list" id="favList"></div>
-      <div class="empty" id="favEmpty">暂无收藏设备</div>
+      <div class="empty show" id="favEmpty">暂无收藏</div>
     </section>
 
     <!-- 文件传输 -->
     <section class="page" id="page-files">
-      <div class="page-head">
-        <h1>文件传输</h1>
-        <button class="btn ghost" id="fileRefresh">刷新</button>
-      </div>
+      <div class="page-head"><h1>文件传输</h1><button class="btn ghost" id="fileRefresh">刷新</button></div>
       <div class="file-body">
         <div class="card grow file-list-card">
           <div class="file-head">
@@ -127,14 +152,14 @@
         <aside class="file-side">
           <div class="card">
             <div class="card-title">发送到被控端</div>
-            <div class="hint">选一个文件推给被控端（存到它的下载目录）</div>
+            <div class="hint">推送本机文件到被控端下载目录</div>
             <button class="btn soft" id="fileSend">选择文件发送</button>
             <span class="hint" id="fileSendStatus"></span>
           </div>
           <div class="card">
             <div class="card-title">下载</div>
             <div class="hint" id="pullStatus">未连接</div>
-            <div class="hint mute">下载目录：%USERPROFILE%\\Downloads\\VANTA</div>
+            <div class="hint mute">下载目录：%USERPROFILE%\Downloads\VANTA</div>
           </div>
         </aside>
       </div>
@@ -146,14 +171,14 @@
       <div class="card">
         <div class="card-title">画面解码</div>
         <div class="hint" id="decodeMode">检测中…</div>
-        <div class="hint mute">有 ffmpeg 时用 H.264/H.265（省带宽、帧率高）；找不到就自动回退 JPEG 直传</div>
+        <div class="hint mute">有 ffmpeg 时用 H.264/H.265；找不到自动回退 JPEG 直传</div>
       </div>
       <div class="card">
         <div class="card-title">版本信息</div>
         <div class="hint" id="aboutInfo">VANTA 桌面端 · Tauri</div>
-        <div class="hint mute">协议与安卓端一致（版本 1），支持局域网直连与公网 TLS 中继</div>
+        <div class="hint mute">与安卓端协议一致（版本 1），支持局域网直连与公网 TLS 中继</div>
       </div>
-      <div class="card grow">
+      <div class="card grow log-card">
         <div class="card-title small">运行日志</div>
         <pre class="log" id="logArea2"></pre>
       </div>

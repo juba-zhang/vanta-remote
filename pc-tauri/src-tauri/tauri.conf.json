@@ -11,10 +11,10 @@
     "windows": [
       {
         "title": "VANTA 远程桌面",
-        "width": 1010,
-        "height": 710,
-        "minWidth": 940,
-        "minHeight": 640,
+        "width": 920,
+        "height": 680,
+        "minWidth": 920,
+        "minHeight": 620,
         "decorations": false,
         "resizable": true,
         "center": true,
