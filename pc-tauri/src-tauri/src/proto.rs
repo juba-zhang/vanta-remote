@@ -46,6 +46,9 @@ pub const T_STATS: u8 = 0x51;
 pub const T_LOG: u8 = 0x52;
 
 pub const ST_OK: i32 = 0;
+pub const ST_BAD_PIN: i32 = 1;
+pub const ST_BUSY: i32 = 2;
+pub const ST_VERSION: i32 = 3;
 pub const CODEC_AVC: i32 = 0;
 pub const CODEC_HEVC: i32 = 1;
 
@@ -101,6 +104,20 @@ impl<'a> Reader<'a> {
             return 0;
         }
         let v = i32::from_be_bytes([
+            self.data[self.pos],
+            self.data[self.pos + 1],
+            self.data[self.pos + 2],
+            self.data[self.pos + 3],
+        ]);
+        self.pos += 4;
+        v
+    }
+
+    pub fn f32(&mut self) -> f32 {
+        if self.pos + 4 > self.data.len() {
+            return 0.0;
+        }
+        let v = f32::from_be_bytes([
             self.data[self.pos],
             self.data[self.pos + 1],
             self.data[self.pos + 2],

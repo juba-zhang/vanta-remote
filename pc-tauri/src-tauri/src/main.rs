@@ -174,7 +174,7 @@ fn host_toggle(
 ) -> Result<String, String> {
     let mut h = state.host.lock().map_err(|e| e.to_string())?;
     if on {
-        let pin = h.start()?;
+        let pin = h.start(Some(app.clone()))?;
         let _ = app.emit(
             "vanta:host",
             serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
@@ -270,6 +270,27 @@ fn main() {
                                     serde_json::json!({ "msg": format!("[测试] 推送失败: {e}") }),
                                 );
                             }
+                        }
+                    }
+                });
+            }
+            // 测试钩子：VANTA_TEST_SERVE=1 时启动被控服务并把识别码打到 stdout
+            if std::env::var("VANTA_TEST_SERVE").is_ok() {
+                let sess = app.state::<AppState>().host.clone();
+                let app5 = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    if let Ok(mut h) = sess.lock() {
+                        match h.start(Some(app5.clone())) {
+                            Ok(pin) => {
+                                println!("[serve] 被控服务已启动 端口={} PIN={}", h.port(), pin);
+                                let _ = std::io::Write::flush(&mut std::io::stdout());
+                                let _ = app5.emit(
+                                    "vanta:host",
+                                    serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
+                                );
+                            }
+                            Err(e) => println!("[serve] 启动失败: {e}"),
                         }
                     }
                 });
