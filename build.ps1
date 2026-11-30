@@ -51,7 +51,8 @@ $ResZip = Join-Path $Out 'res.zip'
 $Unsigned = Join-Path $Out 'app-unsigned.apk'
 $Aligned = Join-Path $Out 'app-aligned.apk'
 $Keystore = Join-Path $Root 'tools\debug.keystore'
-$Version = '2.4'
+# 安卓端版本号：独立于桌面端（桌面端版本在 pc/src/com/vanta/pc/VantaPc.java 的 VERSION）
+$Version = '1.7'
 $FinalApk = Join-Path $Out ("vanta-v" + $Version + ".apk")
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }

@@ -1,6 +1,8 @@
-# VANTA v2.4
+# VANTA
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
+
+> 两端各自独立发版：**桌面端 2.4** · **安卓端 1.7**，版本号互不要求一致。
 
 <p align="center">
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
@@ -67,7 +69,7 @@ java -jar dist/vanta-relay.jar --port 9000 --tls-auto   # 首次自动生成自�
 需要 JDK 17+ 与 Android SDK（build-tools 35 / platform 35）；脚本用 PowerShell：
 
 ```powershell
-.\build.ps1                 # → out\vanta-v2.4.apk
+.\build.ps1                 # → out\vanta-v1.7.apk
 .\build.ps1 -Relay -Probe    # 另外产出中继 jar 与 root 探针 jar
 ```
 
