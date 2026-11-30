@@ -161,6 +161,33 @@ impl AcctServer {
         if let Ok(mut lp) = self.log_path.lock() {
             *lp = log_path.display().to_string();
         }
+
+        // 等一小会儿：端口被占之类的问题会让子进程立刻退出，这时候要跟用户讲清楚
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let died = match self.child.lock() {
+            Ok(mut guard) => match guard.as_mut() {
+                Some(c) => matches!(c.try_wait(), Ok(Some(_))),
+                None => true,
+            },
+            Err(_) => false,
+        };
+        if died {
+            if let Ok(mut guard) = self.child.lock() {
+                *guard = None;
+            }
+            let mut tail_lines: Vec<String> = std::fs::read_to_string(&log_path)
+                .unwrap_or_default()
+                .lines()
+                .rev()
+                .take(3)
+                .map(|s| s.to_string())
+                .collect();
+            tail_lines.reverse();
+            return Err(format!(
+                "账号服务启动后立刻退出（端口 {port} 被占用了？）：{}",
+                tail_lines.join(" / ")
+            ));
+        }
         Ok(self.status())
     }
 

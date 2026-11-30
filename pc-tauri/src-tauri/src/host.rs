@@ -70,6 +70,13 @@ impl Host {
         self.port.load(Ordering::Relaxed) as u16
     }
 
+    /// 改监听端口（只在未启动时生效）
+    pub fn set_port(&self, port: u16) {
+        if !self.is_running() && port > 0 {
+            self.port.store(port as u32, Ordering::Relaxed);
+        }
+    }
+
     pub fn controlled_by(&self) -> String {
         self.device.lock().map(|d| d.clone()).unwrap_or_default()
     }
@@ -83,10 +90,22 @@ impl Host {
 
     /// 启动被控服务：生成识别码并在后台监听。
     pub fn start(&mut self, app: Option<AppHandle>) -> Result<String, String> {
+        self.start_with_pin(app, None)
+    }
+
+    /// 同上，但可以指定识别码（设置里开了「固定识别码」时用）。
+    pub fn start_with_pin(
+        &mut self,
+        app: Option<AppHandle>,
+        pin: Option<String>,
+    ) -> Result<String, String> {
         if self.is_running() {
             return Ok(self.pin());
         }
-        let pin = new_pin();
+        let pin = match pin {
+            Some(p) if p.len() == 6 && p.chars().all(|c| c.is_ascii_digit()) => p,
+            _ => new_pin(),
+        };
         if let Ok(mut p) = self.pin.lock() {
             *p = pin.clone();
         }

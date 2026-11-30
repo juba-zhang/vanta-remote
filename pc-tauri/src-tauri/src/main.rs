@@ -13,6 +13,7 @@ mod link;
 mod proto;
 mod relay;
 mod session;
+mod settings;
 
 use session::Session;
 use std::sync::{Arc, Mutex};
@@ -59,12 +60,18 @@ fn send_touch(state: State<'_, AppState>, x: i32, y: i32, action: u8) -> Result<
 
 #[tauri::command]
 fn send_key(state: State<'_, AppState>, code: i32) -> Result<(), String> {
+    if !settings::load().allow_input {
+        return Err("设置里关掉了「允许控制端发送按键与文字」".into());
+    }
     let s = state.session.lock().map_err(|e| e.to_string())?;
     s.send_key(code)
 }
 
 #[tauri::command]
 fn send_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
+    if !settings::load().allow_input {
+        return Err("设置里关掉了「允许控制端发送按键与文字」".into());
+    }
     let s = state.session.lock().map_err(|e| e.to_string())?;
     s.send_text(&text)
 }
@@ -116,11 +123,17 @@ fn decode_info(state: State<'_, AppState>) -> serde_json::Value {
 
 #[tauri::command]
 fn clip_set(state: State<'_, AppState>, text: String) -> Result<(), String> {
+    if !settings::load().allow_clipboard {
+        return Err("设置里关掉了「允许控制端同步剪贴板」".into());
+    }
     state.session.lock().map_err(|e| e.to_string())?.clip_set(&text)
 }
 
 #[tauri::command]
 fn clip_get(state: State<'_, AppState>) -> Result<(), String> {
+    if !settings::load().allow_clipboard {
+        return Err("设置里关掉了「允许控制端同步剪贴板」".into());
+    }
     state.session.lock().map_err(|e| e.to_string())?.clip_get()
 }
 
@@ -177,7 +190,9 @@ fn host_toggle(
 ) -> Result<String, String> {
     let mut h = state.host.lock().map_err(|e| e.to_string())?;
     if on {
-        let pin = h.start(Some(app.clone()))?;
+        let st = settings::load();
+        h.set_port(st.host_port);
+        let pin = h.start_with_pin(Some(app.clone()), settings::pin_for_host(&st))?;
         let _ = app.emit(
             "vanta:log",
             serde_json::json!({ "msg": format!("被控服务已启动，识别码 {pin}") }),
@@ -402,14 +417,72 @@ fn relay_code_now(host: &Arc<Mutex<host::Host>>) -> String {
     host.lock().map(|h| h.pin()).unwrap_or_default()
 }
 
-/// 中继服务器地址（VANTA_RELAY_HOST / VANTA_RELAY_PORT），没配置就上报空
+/// 中继服务器地址：设置里填的优先，其次环境变量，都没有就上报空
 fn relay_server_now() -> (String, u16) {
+    let st = settings::load();
+    if !st.relay_host.trim().is_empty() {
+        return (st.relay_host.trim().to_string(), st.relay_port);
+    }
     let host = std::env::var("VANTA_RELAY_HOST").unwrap_or_default();
     let port = std::env::var("VANTA_RELAY_PORT")
         .ok()
         .and_then(|p| p.trim().parse::<u16>().ok())
         .unwrap_or(0);
     (host.trim().to_string(), port)
+}
+
+/* ------------------------------ 设置 ------------------------------ */
+
+#[tauri::command]
+fn settings_get() -> serde_json::Value {
+    let s = settings::load();
+    let mut v = serde_json::to_value(&s).unwrap_or(serde_json::json!({}));
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("autoStartReal".into(), serde_json::json!(settings::auto_start_enabled()));
+        obj.insert("exe".into(), serde_json::json!(std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
+        obj.insert("settingsPath".into(), serde_json::json!(settings::path().display().to_string()));
+        obj.insert("version".into(), serde_json::json!(env!("CARGO_PKG_VERSION")));
+    }
+    v
+}
+
+#[tauri::command]
+fn settings_save(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    settings: settings::Settings,
+) -> Result<serde_json::Value, String> {
+    // 端口改了：被控服务没跑就同步给 host
+    if let Ok(h) = state.host.lock() {
+        h.set_port(settings.host_port);
+    }
+    settings::save(&settings)?;
+    let _ = app.emit(
+        "vanta:log",
+        serde_json::json!({ "msg": "设置已保存" }),
+    );
+    Ok(settings_get())
+}
+
+/// 在系统默认浏览器里打开链接（检查更新/帮助用）
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("只允许 http/https 链接".into());
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", &url]);
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+        cmd.spawn().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("当前平台不支持".into())
+    }
 }
 
 fn main() {
@@ -428,6 +501,40 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_millis(400));
                 let _ = handle.emit("ui-ready", ());
             });
+
+            // 设置生效：启动即开被控服务 / 阻止休眠
+            {
+                let st = settings::load();
+                let app_h = app.handle().clone();
+                let host_arc = app.state::<AppState>().host.clone();
+                settings::spawn_sleep_keeper(host_arc.clone());
+                if st.auto_host {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(1200));
+                        if let Ok(mut h) = host_arc.lock() {
+                            h.set_port(st.host_port);
+                            match h.start_with_pin(Some(app_h.clone()), settings::pin_for_host(&st)) {
+                                Ok(pin) => {
+                                    let _ = app_h.emit(
+                                        "vanta:log",
+                                        serde_json::json!({ "msg": format!("按设置自动开启被控服务，识别码 {pin}") }),
+                                    );
+                                    let _ = app_h.emit(
+                                        "vanta:host",
+                                        serde_json::json!({ "state": "idle", "pin": pin, "seconds": 0 }),
+                                    );
+                                }
+                                Err(e) => {
+                                    let _ = app_h.emit(
+                                        "vanta:log",
+                                        serde_json::json!({ "msg": format!("自动开启被控服务失败: {e}") }),
+                                    );
+                                }
+                            }
+                        }
+                    });
+                }
+            }
             // 冒烟测试入口：
             //   VANTA_AUTOCONNECT=host:port:pin               局域网直连
             //   VANTA_AUTOCONNECT=relay:host:port:pin:device[:1]   中继（末尾 1 = TLS）
@@ -569,6 +676,9 @@ fn main() {
             acct_server_status,
             acct_server_start,
             acct_server_stop,
+            settings_get,
+            settings_save,
+            open_url,
             host_name
         ])
         .build(tauri::generate_context!())
@@ -576,10 +686,11 @@ fn main() {
 
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = event {
-            // 退出时把账号服务一起关掉，别留孤儿进程
+            // 退出时把账号服务一起关掉，别留孤儿进程；顺手解掉「阻止休眠」
             if let Some(state) = handle.try_state::<AppState>() {
                 let _ = state.acct.stop();
             }
+            settings::release_sleep();
         }
     });
 }

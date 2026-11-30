@@ -2,9 +2,9 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 两端各自独立发版：**桌面端 0.3.0 / 2.4** · **安卓端 1.8**，版本号互不要求一致。
+> 两端各自独立发版：**桌面端 0.4.0 / 2.4** · **安卓端 1.8**，版本号互不要求一致。
 
-**下载**：[桌面端 Tauri 0.3.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.3.0)（安装包内置账号服务，不用另装 Java） · [安卓端 1.8](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.8) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
+**下载**：[桌面端 Tauri 0.4.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.4.0)（安装包内置账号服务，不用另装 Java） · [安卓端 1.8](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.8) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
 
 <p align="center">
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
@@ -104,6 +104,20 @@ java -jar vanta-account.jar --port 9100
 只剩识别码（PIN）要问被控端。
 
 接口与部署细节见 `docs/account-design.md`；公开部署请在前面挂 HTTPS 反向代理。
+
+## 桌面端设置
+
+「设置」分四个标签，开关都是真生效的：
+
+| 标签 | 项 | 实际行为 |
+|---|---|---|
+| 常规 | 开机自动启动 / 启动时自动开启被控服务 / 防止电脑休眠 | 写注册表 Run 键、启动即开被控、`SetThreadExecutionState` 挡休眠 |
+| 常规 | 检查更新 / 默认画质 | 打开 Releases 页；连上后自动套用省流/标准/高清 |
+| 安全 | 固定识别码 / 剪贴板 / 按键文字 / 断开所有远控 | 固定 6 位 PIN；不勾选时控制端的对应能力直接被拒 |
+| 键盘 | 会话快捷键 / 文字整段发送 | Ctrl+Alt+1~6 切画质、Ctrl+Alt+D 断开、Ctrl+Alt+V 粘贴 |
+| 网络 | 监听端口 / 默认中继 / 内置账号服务 / 账号地址 | 改端口、中继信息随心跳上报、一键启停账号服务 |
+
+设置在 `%APPDATA%\VANTA\settings.json`。
 
 ## 部署中继（可选）
 

@@ -179,31 +179,20 @@
 
     <!-- 设置 -->
     <section class="page" id="page-settings">
-      <div class="page-head"><h1>设置</h1></div>
-      <div class="card">
-        <div class="card-title">账号服务（内置）</div>
-        <div class="hint" id="acctServerState">未运行 · 点「启动」即可让本机当账号服务器</div>
-        <div class="fields">
-          <label class="field narrow"><span>端口</span><input id="acctServerPort" value="9100" /></label>
-          <label class="field"><span>数据目录</span><input id="acctServerData" disabled /></label>
-        </div>
-        <div class="actions">
-          <button class="btn primary" id="acctServerStart">启动</button>
-          <button class="btn ghost" id="acctServerStop">停止</button>
-          <button class="btn text" id="acctServerLog">打开日志目录</button>
-        </div>
-        <div class="hint mute">安装包自带精简 Java，不用另装；服务只监听本机，给局域网/公网用请自己加反向代理</div>
+      <div class="page-head"><h1>设置</h1><span class="hint" id="settingsPath"></span></div>
+
+      <div class="tabs" id="setTabs">
+        <button class="tab active" data-tab="general">常规</button>
+        <button class="tab" data-tab="security">安全</button>
+        <button class="tab" data-tab="keyboard">键盘</button>
+        <button class="tab" data-tab="network">网络</button>
       </div>
-      <div class="card">
-        <div class="card-title">画面解码</div>
-        <div class="hint" id="decodeMode">检测中…</div>
-        <div class="hint mute">有 ffmpeg 时用 H.264/H.265；找不到自动回退 JPEG 直传</div>
-      </div>
-      <div class="card">
-        <div class="card-title">版本信息</div>
-        <div class="hint" id="aboutInfo">VANTA 桌面端 · Tauri</div>
-        <div class="hint mute">与安卓端协议一致（版本 1），支持局域网直连与公网 TLS 中继</div>
-      </div>
+
+      <div class="settings-list" id="setGeneral"></div>
+      <div class="settings-list" id="setSecurity" hidden></div>
+      <div class="settings-list" id="setKeyboard" hidden></div>
+      <div class="settings-list" id="setNetwork" hidden></div>
+
       <div class="card grow log-card">
         <div class="card-title small">运行日志</div>
         <pre class="log" id="logArea2"></pre>

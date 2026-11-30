@@ -528,9 +528,25 @@ $('clipWrite').onclick = () => {
   const text = $('clipInput').value;
   if (!text) { log('剪贴板内容为空'); return; }
   invoke('clip_set', { text })
-    .then(() => { log('已写入被控端剪贴板（' + text.length + ' 字）'); return invoke('send_text', { text }); })
+    .then(() => {
+      log('已写入被控端剪贴板（' + text.length + ' 字）');
+      return sendRemoteText(text);
+    })
     .catch((e) => log('写剪贴板失败: ' + e));
 };
+
+/** 按「文字整段发送」设置决定一次发整段还是逐字符发 */
+async function sendRemoteText(text) {
+  const whole = !state.settings || state.settings.textWhole !== false;
+  if (whole) {
+    await invoke('send_text', { text });
+    return;
+  }
+  for (const ch of text) {
+    await invoke('send_text', { text: ch }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
 $('clipRead').onclick = () => {
   invoke('clip_get').then(() => log('已请求读取被控端剪贴板')).catch((e) => log('读取失败: ' + e));
 };
@@ -567,58 +583,336 @@ screenEl.addEventListener('contextmenu', (ev) => {
   ev.preventDefault();
   if (canvasReady()) invoke('send_key', { code: 4 }).catch(() => {});
 });
+/* 会话快捷键：Ctrl+Alt+1~6 切画质、Ctrl+Alt+D 断开、Ctrl+Alt+V 粘贴 */
+const HOTKEY_QUALITY = {
+  '1': [2000000, 3, '极省流'],
+  '2': [3000000, 2, '省流'],
+  '3': [4000000, 1, '标准'],
+  '4': [6000000, 1, '流畅'],
+  '5': [8000000, 1, '高清'],
+  '6': [16000000, 1, '极高'],
+};
+
 window.addEventListener('keydown', (ev) => {
   if (!state.connected) return;
+  const hot = !state.settings || state.settings.hotkeys !== false;
+  if (hot && ev.ctrlKey && ev.altKey) {
+    const key = ev.key.toLowerCase();
+    if (HOTKEY_QUALITY[key]) {
+      ev.preventDefault();
+      const [br, div, label] = HOTKEY_QUALITY[key];
+      invoke('set_quality', { bitrate: br, drop: div })
+        .then(() => { $('statQuality').textContent = label; log('快捷键切画质：' + label); })
+        .catch(() => {});
+      return;
+    }
+    if (key === 'd') {
+      ev.preventDefault();
+      invoke('disconnect', { reason: '快捷键断开' }).catch(() => {});
+      return;
+    }
+    if (key === 'v') {
+      ev.preventDefault();
+      invoke('clip_get').catch(() => {});
+      return;
+    }
+  }
   if (ev.key === 'Escape') { invoke('send_key', { code: 4 }).catch(() => {}); return; }
   if (ev.key.length === 1 && ev.key >= ' ' && ev.key <= '~') {
     invoke('send_text', { text: ev.key }).catch(() => {});
   }
 });
 
-/* ---------------- 内置账号服务（设置页） ---------------- */
-async function refreshAcctServer() {
+/* ---------------- 设置页（标签页 + 图标行 + 开关，对照 UU） ---------------- */
+const SETTING_ROWS = {
+  general: [
+    { key: 'autoStart', icon: '⚡', title: '开机自动启动', sub: '登录 Windows 时自动启动 VANTA（写注册表 Run 键）' },
+    { key: 'autoHost', icon: '▶', title: '启动时自动开启被控服务', sub: '打开 VANTA 就把本机设为可被控，识别码随即生成' },
+    { key: 'preventSleep', icon: '☾', title: '防止电脑休眠', sub: '被控服务运行期间阻止系统自动休眠' },
+    { type: 'update', icon: '↑', title: '检查更新', sub: '' },
+    { type: 'quality', icon: '◲', title: '默认画质', sub: '连上后自动套用的画质档位' },
+  ],
+  security: [
+    { key: 'fixedPin', icon: '▣', title: '使用固定识别码', sub: '关闭时每次启动随机生成 6 位识别码', pin: true },
+    { key: 'allowClipboard', icon: '▤', title: '允许控制端同步剪贴板', sub: '关闭后控制端的复制/粘贴会被直接拒绝' },
+    { key: 'allowInput', icon: '⌨', title: '允许控制端发送按键与文字', sub: '关闭后只保留触摸操作' },
+    { type: 'kick', icon: '✕', title: '断开所有远控', sub: '立即踢掉当前正在控制本机的设备' },
+  ],
+  keyboard: [
+    { key: 'hotkeys', icon: '⌘', title: '会话快捷键', sub: 'Ctrl+Alt+1~6 切画质 · Ctrl+Alt+D 断开 · Ctrl+Alt+V 粘贴' },
+    { key: 'textWhole', icon: '↵', title: '文字整段发送', sub: '关闭后逐字符发送，兼容个别输入框' },
+    { type: 'info', icon: 'i', title: '快捷键只在会话页生效', sub: '鼠标左键=点击、右键=返回、Esc=返回、滚轮暂不转发' },
+  ],
+  network: [
+    { type: 'hostPort', icon: '⌗', title: '被控端监听端口', sub: '控制端局域网直连时用的端口' },
+    { type: 'relay', icon: '⇄', title: '默认中继服务器', sub: '留空则每次手填；填了会随心跳上报给账号服务' },
+    { type: 'acctServer', icon: '☁', title: '内置账号服务', sub: '' },
+    { type: 'acctAddr', icon: '◈', title: '账号服务地址', sub: '' },
+    { type: 'dataDir', icon: '▤', title: '数据目录', sub: '' },
+  ],
+};
+
+const QUALITY_PRESETS = {
+  low: { label: '省流', br: 3000000, div: 2 },
+  std: { label: '标准', br: 6000000, div: 1 },
+  high: { label: '高清', br: 12000000, div: 1 },
+};
+
+let settingsTab = 'general';
+
+async function loadSettings() {
   try {
-    const s = await invoke('acct_server_status');
-    $('acctServerPort').value = s.port || 9100;
-    $('acctServerData').value = s.dataDir || '';
-    $('acctServerState').textContent = s.running
-      ? `运行中 · ${s.url}（PID ${s.pid}）`
-      : '未运行 · 点「启动」就能让本机当账号服务器';
-    $('acctServerState').style.color = s.running ? 'var(--ok)' : 'var(--text-sub)';
-    $('acctServerStart').disabled = !!s.running;
-    $('acctServerStop').disabled = !s.running;
-    state.acctServerRunning = !!s.running;
+    state.settings = await invoke('settings_get');
   } catch (e) {
-    $('acctServerState').textContent = '状态获取失败: ' + e;
+    log('读取设置失败: ' + e);
+    return;
+  }
+  renderSettings();
+}
+
+async function saveSettings(patch) {
+  const merged = { ...(state.settings || {}), ...patch };
+  const payload = {};
+  for (const k of ['autoStart', 'autoHost', 'preventSleep', 'fixedPin', 'customPin',
+                   'allowClipboard', 'allowInput', 'hotkeys', 'textWhole',
+                   'hostPort', 'relayHost', 'relayPort', 'relayTls', 'quality']) {
+    if (merged[k] !== undefined) payload[k] = merged[k];
+  }
+  try {
+    state.settings = await invoke('settings_save', { settings: payload });
+    log('设置已保存');
+    renderSettings();
+  } catch (e) {
+    log('保存设置失败: ' + e);
   }
 }
 
-$('acctServerStart').onclick = async () => {
-  const port = parseInt($('acctServerPort').value.trim() || '9100', 10);
-  if (!port || port <= 0 || port >= 65536) { log('端口不合法'); return; }
-  try {
-    await invoke('acct_server_start', { port });
-    log(`账号服务已启动：http://127.0.0.1:${port}`);
-  } catch (e) {
-    log('启动失败: ' + e);
-    $('acctServerState').textContent = '启动失败: ' + e;
-    $('acctServerState').style.color = 'var(--danger)';
+function switchEl(checked, onChange) {
+  const label = document.createElement('label');
+  label.className = 'switch';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = !!checked;
+  input.onchange = () => onChange(input.checked);
+  const track = document.createElement('span');
+  track.className = 'track';
+  label.appendChild(input);
+  label.appendChild(track);
+  return label;
+}
+
+function textInput(value, opts, onCommit) {
+  const o = opts || {};
+  const input = document.createElement('input');
+  input.type = o.password ? 'password' : 'text';
+  input.value = value == null ? '' : String(value);
+  if (o.wide) input.className = 'wide';
+  if (o.narrow) input.className = 'narrow';
+  if (o.placeholder) input.placeholder = o.placeholder;
+  input.onchange = () => onCommit(input.value.trim());
+  return input;
+}
+
+function makeRow(icon, title, sub, ctrlEl, subClass) {
+  const row = document.createElement('div');
+  row.className = 'srow';
+  const ic = document.createElement('div');
+  ic.className = 'sicon';
+  ic.textContent = icon || '•';
+  row.appendChild(ic);
+  const text = document.createElement('div');
+  text.className = 'stext';
+  const t = document.createElement('div');
+  t.className = 'stitle';
+  t.textContent = title;
+  text.appendChild(t);
+  if (sub) {
+    const s = document.createElement('div');
+    s.className = 'ssub' + (subClass ? ' ' + subClass : '');
+    s.textContent = sub;
+    text.appendChild(s);
   }
-  await refreshAcctServer();
-};
+  row.appendChild(text);
+  const ctrl = document.createElement('div');
+  ctrl.className = 'sctrl';
+  if (ctrlEl) {
+    if (Array.isArray(ctrlEl)) ctrlEl.forEach((c) => ctrl.appendChild(c));
+    else ctrl.appendChild(ctrlEl);
+  }
+  row.appendChild(ctrl);
+  return row;
+}
 
-$('acctServerStop').onclick = async () => {
-  try { await invoke('acct_server_stop'); log('账号服务已停止'); } catch (e) { log('停止失败: ' + e); }
-  await refreshAcctServer();
-};
+function buttonEl(text, onClick, cls) {
+  const b = document.createElement('button');
+  b.className = 'btn ' + (cls || 'text');
+  b.textContent = text;
+  b.onclick = onClick;
+  return b;
+}
 
-$('acctServerLog').onclick = async () => {
-  try {
-    const s = await invoke('acct_server_status');
-    if (s.log) { log('日志: ' + s.log); navigator.clipboard.writeText(s.log).catch(() => {}); }
-    else log('还没启动过账号服务，没有日志');
-  } catch (e) { log('取日志路径失败: ' + e); }
-};
+function segEl(options, current, onPick) {
+  const seg = document.createElement('div');
+  seg.className = 'seg';
+  options.forEach((pair) => {
+    const b = document.createElement('button');
+    b.className = 'seg-item' + (pair[0] === current ? ' active' : '');
+    b.textContent = pair[1];
+    b.onclick = () => onPick(pair[0]);
+    seg.appendChild(b);
+  });
+  return seg;
+}
+
+function askPin(current) {
+  const v = window.prompt('设置 6 位数字识别码', current || '');
+  if (v === null) return null;
+  const pin = v.replace(/\D/g, '').slice(0, 6);
+  if (pin.length !== 6) { log('识别码要 6 位数字'); return null; }
+  return pin;
+}
+
+async function renderSettings() {
+  const s = state.settings;
+  if (!s) return;
+  $('settingsPath').textContent = s.settingsPath ? '设置保存在 ' + s.settingsPath : '';
+
+  let acctSrv = null, acct = null;
+  try { acctSrv = await invoke('acct_server_status'); } catch { }
+  try { acct = await invoke('acct_status'); } catch { }
+
+  for (const tab of ['general', 'security', 'keyboard', 'network']) {
+    const box = $('set' + tab[0].toUpperCase() + tab.slice(1));
+    if (!box) continue;
+    box.innerHTML = '';
+    box.hidden = tab !== settingsTab;
+    for (const def of SETTING_ROWS[tab]) box.appendChild(buildRow(def, s, acctSrv, acct));
+  }
+  document.querySelectorAll('#setTabs .tab').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === settingsTab);
+  });
+}
+
+function buildRow(def, s, acctSrv, acct) {
+  switch (def.type) {
+    case 'update':
+      return makeRow(def.icon, def.title,
+        `当前版本 ${s.version || '?'} · 有新版本时到 GitHub 下载安装包`,
+        buttonEl('检查更新', () => invoke('open_url', {
+          url: 'https://github.com/juba-zhang/vanta-remote/releases/latest',
+        }).then(() => log('已在浏览器打开 Releases 页面')).catch((e) => log('打开失败: ' + e))));
+
+    case 'quality': {
+      const cur = QUALITY_PRESETS[s.quality] ? s.quality : 'std';
+      return makeRow(def.icon, def.title, `${def.sub} · 当前：${QUALITY_PRESETS[cur].label}`,
+        segEl([['low', '省流'], ['std', '标准'], ['high', '高清']], cur, (v) => {
+          saveSettings({ quality: v });
+          log('默认画质：' + QUALITY_PRESETS[v].label);
+        }));
+    }
+
+    case 'kick':
+      return makeRow(def.icon, def.title, def.sub,
+        buttonEl('断开', () => invoke('host_disconnect_all')
+          .then(() => log('已断开所有远控'))
+          .catch((e) => log('断开失败: ' + e)), 'ghost'));
+
+    case 'info':
+      return makeRow(def.icon, def.title, def.sub);
+
+    case 'hostPort':
+      return makeRow(def.icon, def.title, def.sub,
+        textInput(s.hostPort, { narrow: true }, (v) => {
+          const p = parseInt(v, 10);
+          if (!p || p < 1024 || p > 65535) { log('端口要 1024-65535'); return; }
+          saveSettings({ hostPort: p });
+          log('被控端端口改为 ' + p + '（下次开启被控服务生效）');
+        }));
+
+    case 'relay': {
+      const hostEl = textInput(s.relayHost, { wide: true, placeholder: 'relay.example.com' }, (v) => {
+        saveSettings({ relayHost: v });
+        log(v ? '默认中继服务器：' + v : '已清空默认中继服务器');
+      });
+      const portEl = textInput(s.relayPort, { narrow: true }, (v) => {
+        const p = parseInt(v, 10);
+        if (!p || p > 65535) { log('端口不合法'); return; }
+        saveSettings({ relayPort: p });
+      });
+      const tlsSw = switchEl(s.relayTls, (on) => { saveSettings({ relayTls: on }); log(on ? '中继默认走 TLS' : '中继默认明文'); });
+      return makeRow(def.icon, def.title, def.sub, [hostEl, portEl, tlsSw]);
+    }
+
+    case 'acctServer': {
+      const running = !!(acctSrv && acctSrv.running);
+      const sub = running
+        ? `运行中 · ${acctSrv.url}（PID ${acctSrv.pid}）`
+        : '未运行 · 安装包自带的账号服务，点「启动」即可';
+      const btn = running
+        ? buttonEl('停止', async () => {
+            try { await invoke('acct_server_stop'); log('账号服务已停止'); } catch (e) { log('停止失败: ' + e); }
+            renderSettings();
+          }, 'ghost')
+        : buttonEl('启动', async () => {
+            const port = (acctSrv && acctSrv.port) || 9100;
+            try {
+              await invoke('acct_server_start', { port });
+              log(`账号服务已启动：http://127.0.0.1:${port}`);
+            } catch (e) { log('启动失败: ' + e); }
+            renderSettings();
+          }, 'primary');
+      return makeRow(def.icon, def.title, sub, btn, running ? 'ok' : '');
+    }
+
+    case 'acctAddr': {
+      const addr = (acct && acct.server) || 'http://127.0.0.1:9100';
+      const who = acct && acct.loggedIn ? `已登录 ${acct.nickname || acct.account}` : '未登录';
+      return makeRow(def.icon, def.title, `${addr} · ${who}`, buttonEl('去账号页', () => showPage('account')));
+    }
+
+    case 'dataDir':
+      return makeRow(def.icon, def.title,
+        `设置：${s.settingsPath || '—'}　账号：${(acctSrv && acctSrv.dataDir) || '—'}`);
+
+    default: {
+      const sw = switchEl(s[def.key], (on) => {
+        const patch = { [def.key]: on };
+        if (def.key === 'fixedPin' && on && !s.customPin) {
+          const pin = askPin(s.customPin);
+          if (!pin) { log('没设置识别码，固定识别码保持关闭'); return; }
+          patch.customPin = pin;
+        }
+        saveSettings(patch);
+        if (def.key === 'autoStart') log(on ? '已加入开机自启（注册表 Run 键）' : '已取消开机自启');
+      });
+      const ctrls = [];
+      if (def.pin) {
+        ctrls.push(buttonEl(s.customPin || '设置识别码', () => {
+          const pin = askPin(s.customPin);
+          if (!pin) return;
+          saveSettings({ fixedPin: true, customPin: pin });
+          log('固定识别码已设为 ' + pin + '（下次开启被控服务生效）');
+        }));
+      }
+      ctrls.push(sw);
+      let sub = def.sub;
+      if (def.key === 'autoStart') sub += s.autoStartReal ? '（注册表项已存在）' : '（注册表里暂无）';
+      return makeRow(def.icon, def.title, sub, ctrls.length === 1 ? ctrls[0] : ctrls);
+    }
+  }
+}
+
+document.querySelectorAll('#setTabs .tab').forEach((b) => {
+  b.onclick = () => {
+    settingsTab = b.dataset.tab;
+    renderSettings();
+  };
+});
+
+// 兼容旧入口：设置页刷新
+async function refreshAcctServer() {
+  if (state.page === 'settings') await loadSettings();
+}
 
 /* ---------------- 文件页 ---------------- */
 let currentPath = '';
@@ -759,6 +1053,13 @@ async function boot() {
     showPage('session');
     currentPath = '';
     setTimeout(() => invoke('file_list', { path: '' }).catch(() => {}), 600);
+    // 套用设置里的默认画质
+    const q = QUALITY_PRESETS[(state.settings && state.settings.quality) || 'std'];
+    if (q) {
+      invoke('set_quality', { bitrate: q.br, drop: q.div })
+        .then(() => { $('statQuality').textContent = q.label; log('已套用默认画质：' + q.label); })
+        .catch(() => {});
+    }
   });
   await listen('vanta:closed', (e) => {
     state.connected = false;
@@ -797,17 +1098,17 @@ async function boot() {
     } catch { }
   }, 33);
 
-  // 设置页信息
+  // 解码信息（日志里打一句，设置页已改成开关列表）
   try {
-    const ver = await invoke('vanta_version');
     const info = await invoke('decode_info');
-    $('decodeMode').textContent = info.ffmpeg ? '已找到 ffmpeg：' + info.ffmpeg : '未找到 ffmpeg，将使用 JPEG 直传';
-    $('aboutInfo').textContent = 'VANTA 桌面端 · Tauri 版 ' + ver;
+    log(info.ffmpeg ? '画面解码：ffmpeg ' + info.ffmpeg : '画面解码：未找到 ffmpeg，使用 JPEG 直传');
   } catch { }
 
   // 账号状态
   await loadAcct();
   renderAccount();
+  // 设置
+  await loadSettings();
   // 账号设备每 30 秒刷新一次在线状态
   setInterval(() => {
     if (state.acct && state.acct.loggedIn && state.page === 'devices') renderDevices();
@@ -817,7 +1118,6 @@ async function boot() {
   renderDevices();
   renderChips();
   renderFav();
-  refreshAcctServer();
   showPage('devices');
   log('VANTA 桌面端已启动（Tauri 版）');
 }
