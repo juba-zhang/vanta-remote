@@ -14,8 +14,42 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// 账号服务地址（换域名只改这一行）
-pub const API_BASE: &str = "https://gaming-emotions-albany-fix.trycloudflare.com";
+/// 账号服务地址：局域网优先，不可达再走 ZeroTier
+pub const API_BASES: [&str; 2] = [
+    "http://192.168.1.1:9100",
+    "http://10.133.122.188:9100",
+];
+
+/// 最近一次成功的地址（界面显示用）
+static ACTIVE_BASE: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+
+fn active_slot() -> &'static std::sync::Mutex<String> {
+    ACTIVE_BASE.get_or_init(|| std::sync::Mutex::new(API_BASES[0].to_string()))
+}
+
+pub fn active_base() -> String {
+    active_slot()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| API_BASES[0].to_string())
+}
+
+fn remember_base(base: &str) {
+    if let Ok(mut g) = active_slot().lock() {
+        *g = base.to_string();
+    }
+}
+
+fn base_order() -> Vec<String> {
+    let first = active_base();
+    let mut v = vec![first.clone()];
+    for b in API_BASES {
+        if *b != first {
+            v.push(b.to_string());
+        }
+    }
+    v
+}
 
 /// 请求超时
 const TIMEOUT_SECS: u64 = 15;
@@ -41,8 +75,9 @@ fn device_id_path() -> PathBuf {
 pub struct Session {
     #[serde(default)]
     pub token: String,
+    /// 服务端返回的是字符串（9 位十六进制），老版本是数字，这里统一成字符串
     #[serde(default)]
-    pub uid: i64,
+    pub uid: String,
     #[serde(default)]
     pub username: String,
     /// 换取 token 的时间（毫秒）；过期判断用 issuedAt + TOKEN_TTL_MS
@@ -184,29 +219,67 @@ fn clip(s: &str) -> String {
     s
 }
 
+/// 逐个地址尝试：只有"连不上/超时"才切下一个，业务错误（code != 0）直接返回
+fn call_each<F>(path: &str, mut send: F) -> Result<serde_json::Map<String, serde_json::Value>, String>
+where
+    F: FnMut(&str) -> Result<serde_json::Map<String, serde_json::Value>, (String, bool)>,
+{
+    let mut last = String::new();
+    for base in base_order() {
+        match send(&base) {
+            Ok(m) => {
+                remember_base(&base);
+                return Ok(m);
+            }
+            Err((msg, retryable)) => {
+                if !retryable {
+                    return Err(msg);
+                }
+                last = msg;
+            }
+        }
+    }
+    Err(if last.is_empty() {
+        format!("账号服务不可达: {path}")
+    } else {
+        last
+    })
+}
+
 fn post_json(
     path: &str,
     body: serde_json::Value,
     token: Option<&str>,
 ) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let mut req = client()?
-        .post(format!("{API_BASE}{path}"))
-        .json(&body);
-    if let Some(t) = token {
-        req = req.bearer_auth(t);
-    }
-    check(req.send().map_err(|e| format!("请求 {path} 失败: {e}"))?)
+    call_each(path, |base| {
+        let mut req = client()
+            .map_err(|e| (e, false))?
+            .post(format!("{base}{path}"))
+            .json(&body);
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        match req.send() {
+            Ok(r) => check(r).map_err(|e| (e, false)),
+            Err(e) => Err((format!("请求 {path} 失败: {e}"), true)),
+        }
+    })
 }
 
 fn get_json(
     path_with_query: &str,
     token: Option<&str>,
 ) -> Result<serde_json::Map<String, serde_json::Value>, String> {
-    let mut req = client()?.get(format!("{API_BASE}{path_with_query}"));
-    if let Some(t) = token {
-        req = req.bearer_auth(t);
-    }
-    check(req.send().map_err(|e| format!("请求 {path_with_query} 失败: {e}"))?)
+    call_each(path_with_query, |base| {
+        let mut req = client().map_err(|e| (e, false))?.get(format!("{base}{path_with_query}"));
+        if let Some(t) = token {
+            req = req.bearer_auth(t);
+        }
+        match req.send() {
+            Ok(r) => check(r).map_err(|e| (e, false)),
+            Err(e) => Err((format!("请求 {path_with_query} 失败: {e}"), true)),
+        }
+    })
 }
 
 fn as_i64(v: &serde_json::Value) -> i64 {
@@ -231,7 +304,12 @@ fn take_session(m: &serde_json::Map<String, serde_json::Value>, username: &str) 
     if token.is_empty() {
         return Err("服务没有返回 token".into());
     }
-    let uid = m.get("uid").map(as_i64).unwrap_or(0);
+    let uid = m
+        .get("user")
+        .and_then(|u| u.get("uid"))
+        .or_else(|| m.get("uid"))
+        .map(as_str)
+        .unwrap_or_default();
     let s = Session {
         token,
         uid,

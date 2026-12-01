@@ -21,7 +21,7 @@ final class AccountStore {
     private static final String FILE = "account.json";
 
     static String token = "";
-    static long uid = 0;
+    static String uid = "";
     static String username = "";
     static long issuedAt = 0;
     static String relayHost = "";
@@ -69,7 +69,7 @@ final class AccountStore {
                 return;
             }
             token = MiniJson.str(m, "token");
-            uid = MiniJson.lng(m, "uid", 0);
+            uid = MiniJson.str(m, "uid");
             username = MiniJson.str(m, "username");
             issuedAt = MiniJson.lng(m, "issuedAt", 0);
             relayHost = MiniJson.str(m, "relayHost");
@@ -87,7 +87,7 @@ final class AccountStore {
     static void save() {
         Map<String, Object> m = new LinkedHashMap<String, Object>();
         m.put("token", token == null ? "" : token);
-        m.put("uid", uid);
+        m.put("uid", uid == null ? "" : uid);
         m.put("username", username == null ? "" : username);
         m.put("issuedAt", issuedAt);
         m.put("relayHost", relayHost == null ? "" : relayHost);
@@ -111,9 +111,9 @@ final class AccountStore {
         }
     }
 
-    static void setLogin(String newToken, long newUid, String user) {
+    static void setLogin(String newToken, String newUid, String user) {
         token = newToken == null ? "" : newToken;
-        uid = newUid;
+        uid = newUid == null ? "" : newUid;
         username = user == null ? "" : user;
         issuedAt = System.currentTimeMillis();
         save();
@@ -121,7 +121,7 @@ final class AccountStore {
 
     static void clearLogin() {
         token = "";
-        uid = 0;
+        uid = "";
         username = "";
         issuedAt = 0;
         save();

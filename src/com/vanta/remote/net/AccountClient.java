@@ -3,6 +3,7 @@ package com.vanta.remote.net;
 import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -26,13 +27,23 @@ import java.util.Map;
 public final class AccountClient {
 
     /** 账号服务地址（换域名只改这一行） */
-    public static final String API_BASE = "https://gaming-emotions-albany-fix.trycloudflare.com";
+    /**
+     * 账号服务地址：局域网优先，不可达再走 ZeroTier（手机不在家里局域网时用第二个）。
+     * 顺序不能反：局域网延迟低，ZeroTier 要过打洞。
+     */
+    public static final String[] API_BASES = {
+            "http://192.168.1.1:9100",
+            "http://10.133.122.188:9100"
+    };
+
+    /** 当前生效地址（最近一次成功的那个），界面显示用 */
+    public static volatile String API_BASE = API_BASES[0];
 
     /** token 有效期 7 天（毫秒） */
     public static final long TOKEN_TTL_MS = 7L * 24 * 3600 * 1000;
 
     private static final String TAG = "vanta-acct";
-    private static final int TIMEOUT_CONNECT = 10000;
+    private static final int TIMEOUT_CONNECT = 5000;
     private static final int TIMEOUT_READ = 15000;
 
     public static final class ApiException extends Exception {
@@ -55,6 +66,19 @@ public final class AccountClient {
 
         public long lng(String key, long def) {
             return MiniJson.lng(json, key, def);
+        }
+
+        /** 取 user.uid（服务端是 9 位十六进制字符串），兼容老版本顶层数字 uid */
+        public String uid() {
+            Object user = json.get("user");
+            if (user instanceof Map) {
+                String v = MiniJson.str((Map<String, Object>) user, "uid");
+                if (v != null && v.length() > 0) {
+                    return v;
+                }
+            }
+            String top = MiniJson.str(json, "uid");
+            return top == null ? "" : top;
         }
     }
 
@@ -155,7 +179,31 @@ public final class AccountClient {
     }
 
     private static Resp call(String path, String method, String payload, String token) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(API_BASE + path).openConnection();
+        IOException last = null;
+        // 已记录的地址优先试，避免每次都等局域网超时
+        String first = API_BASE;
+        for (int i = 0; i < API_BASES.length; i++) {
+            String base = (i == 0) ? first : API_BASES[i];
+            if (i > 0 && base.equals(first)) {
+                continue;
+            }
+            try {
+                Resp r = callOnce(base, path, method, payload, token);
+                if (!base.equals(API_BASE)) {
+                    API_BASE = base;
+                    Log.i(TAG, "账号服务切换到 " + base);
+                }
+                return r;
+            } catch (IOException e) {
+                last = e;
+                Log.w(TAG, "账号服务 " + base + " 不可达: " + e.getMessage());
+            }
+        }
+        throw last != null ? last : new ApiException("账号服务不可达");
+    }
+
+    private static Resp callOnce(String base, String path, String method, String payload, String token) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(base + path).openConnection();
         c.setRequestMethod(method);
         c.setConnectTimeout(TIMEOUT_CONNECT);
         c.setReadTimeout(TIMEOUT_READ);

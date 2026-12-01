@@ -38,11 +38,43 @@
 - 心跳拿到的新 `verify_code` 会同步写进被控服务 PIN，控制端始终用最新的 6 位数字
 - 心跳线程在应用启动（若开了「启动时自动开启被控服务」）、手动开启被控、以及退出登录/关闭被控时正确启停
 
-## 常量
+## 服务端地址（自建）
+
+客户端内置两个地址，**局域网优先、ZeroTier 兜底**，首个成功即用并记住（`apiBase` 会显示当前生效地址）：
+
+| 顺序 | 地址 | 场景 |
+|---|---|---|
+| 1 | `http://192.168.1.1:9100` | 手机/电脑在路由器局域网内 |
+| 2 | `http://10.133.122.188:9100` | 不在局域网时走 ZeroTier（网络 `cf719fd5405d23a3`） |
 
 ```rust
 // pc-tauri/src-tauri/src/api.rs
-pub const API_BASE: &str = "https://gaming-emotions-albany-fix.trycloudflare.com";
+pub const API_BASES: [&str; 2] = [
+    "http://192.168.1.1:9100",
+    "http://10.133.122.188:9100",
+];
+```
+```java
+// src/com/vanta/remote/net/AccountClient.java（1.10 / Flutter 2.0.1 共用）
+public static final String[] API_BASES = {
+        "http://192.168.1.1:9100",
+        "http://10.133.122.188:9100"
+};
 ```
 
-换域名只改这一行，重新 `cargo build` 即可（前端通过 `api_status` 的 `apiBase` 字段显示当前地址）。
+只有「连不上/超时」才切下一个；业务错误（`code != 0`）直接返回，不会把"密码错误"当成网络问题重试。
+
+### 服务端
+
+自建服务端源码在 `server/`（Go，账号后台 + FYR1 中继合并为一个二进制），部署到 OpenWrt 路由器的说明见 `server/README.md`。
+中继端口 9000（TLS 1.2，自签证书，客户端 TOFU 记指纹），证书指纹：
+
+```
+EB:C4:62:EF:EA:91:CD:68:7D:0F:3D:7C:5F:C8:38:82:17:89:47:5A:63:D0:EB:99:50:84:CA:EF:1A:9A:85:77
+```
+
+### 其他约定（自建服务端）
+
+- `uid` 在 `user.uid`，是 9 位十六进制字符串（不是数字），客户端按字符串解析并展示
+- `verify_code` 6 位、不随心跳变化；`online` = 90 秒内有心跳
+- 设备上报 `heartbeat` 返回 25（客户端按 ≤25 秒截断）

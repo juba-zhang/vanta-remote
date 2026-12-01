@@ -245,7 +245,7 @@ fn host_toggle(
         Err(e) => {
             let _ = app.emit(
                 "vanta:log",
-                serde_json::json!({ "msg": format!("上报设备失败（{:?}）：{e}", api::API_BASE) }),
+                serde_json::json!({ "msg": format!("上报设备失败（{}）：{e}", api::active_base()) }),
             );
             None
         }
@@ -317,7 +317,7 @@ fn is_connected(state: State<'_, AppState>) -> bool {
 
 fn session_json(s: &api::Session) -> serde_json::Value {
     serde_json::json!({
-        "apiBase": api::API_BASE,
+        "apiBase": api::active_base(),
         "loggedIn": s.logged_in(),
         "username": s.username,
         "uid": s.uid,

@@ -1512,9 +1512,16 @@ final class UuUi {
                             ? AccountApi.register(user, pass)
                             : AccountApi.login(user, pass);
                     String token = MiniJson.str(m, "token");
-                    long uid = MiniJson.lng(m, "uid", 0);
                     if (token == null || token.isEmpty()) {
                         throw new AccountApi.ApiException("服务没有返回 token");
+                    }
+                    String uid = "";
+                    Object uObj = m.get("user");
+                    if (uObj instanceof Map) {
+                        uid = MiniJson.str((Map<String, Object>) uObj, "uid");
+                    }
+                    if (uid == null || uid.isEmpty()) {
+                        uid = MiniJson.str(m, "uid");
                     }
                     AccountStore.setLogin(token, uid, user);
                     SwingUtilities.invokeLater(() -> {

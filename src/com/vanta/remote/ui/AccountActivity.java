@@ -171,7 +171,7 @@ public final class AccountActivity extends Activity {
         name.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 2));
         card.addView(name);
 
-        card.addView(Ui.kvRow(this, "UID", String.valueOf(s.uid)));
+        card.addView(Ui.kvRow(this, "UID", s.uid == null || s.uid.isEmpty() ? "—" : s.uid));
         card.addView(Ui.kvRow(this, "登录有效期", remainText(s.remainSecs())));
         card.addView(Ui.kvRow(this, "本机设备 ID", s.deviceId == null || s.deviceId.isEmpty()
                 ? AccountStore.ensureDeviceId(this) : s.deviceId));
@@ -264,7 +264,7 @@ public final class AccountActivity extends Activity {
                             ? AccountClient.register(username, password)
                             : AccountClient.login(username, password);
                     String token = r.str("token");
-                    long uid = r.lng("uid", 0);
+                    String uid = r.uid();
                     if (token == null || token.length() == 0) {
                         throw new AccountClient.ApiException("服务没有返回 token");
                     }

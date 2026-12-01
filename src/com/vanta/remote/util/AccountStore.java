@@ -17,7 +17,7 @@ public final class AccountStore {
 
     public static final class Snapshot {
         public String token = "";
-        public long uid = 0;
+        public String uid = "";
         public String username = "";
         /** 换取 token 的时间（毫秒） */
         public long issuedAt = 0;
@@ -60,7 +60,7 @@ public final class AccountStore {
         SharedPreferences p = prefs(c);
         Snapshot s = new Snapshot();
         s.token = p.getString("token", "");
-        s.uid = p.getLong("uid", 0);
+        s.uid = p.getString("uid", "");
         s.username = p.getString("username", "");
         s.issuedAt = p.getLong("issuedAt", 0);
         s.deviceId = p.getString("deviceId", "");
@@ -71,7 +71,7 @@ public final class AccountStore {
     public static void save(Context c, Snapshot s) {
         prefs(c).edit()
                 .putString("token", s.token == null ? "" : s.token)
-                .putLong("uid", s.uid)
+                .putString("uid", s.uid == null ? "" : s.uid)
                 .putString("username", s.username == null ? "" : s.username)
                 .putLong("issuedAt", s.issuedAt)
                 .putString("deviceId", s.deviceId == null ? "" : s.deviceId)
@@ -80,10 +80,10 @@ public final class AccountStore {
     }
 
     /** 登录/注册成功后落盘（保留本机 device_id 与验证码） */
-    public static void saveLogin(Context c, String token, long uid, String username) {
+    public static void saveLogin(Context c, String token, String uid, String username) {
         Snapshot s = load(c);
         s.token = token;
-        s.uid = uid;
+        s.uid = uid == null ? "" : uid;
         s.username = username;
         s.issuedAt = System.currentTimeMillis();
         save(c, s);
