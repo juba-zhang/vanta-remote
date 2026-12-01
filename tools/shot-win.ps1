@@ -31,5 +31,5 @@ if ($hwnd -eq [IntPtr]::Zero) {
   # 找该进程任意可见顶层窗口
   $hwnd = (Get-Process -Id $ProcId).MainWindowHandle
 }
-$out = [Shot3]::Cap($hwnd, "F:\Feiyu\out\$Name.png")
+$out = [Shot3]::Cap($hwnd, (Join-Path (Join-Path $PSScriptRoot '..') ("out\$Name.png")))
 "窗口位置(左,上,宽,高): $out"

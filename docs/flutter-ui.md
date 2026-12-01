@@ -30,7 +30,7 @@ flutter_app/
 | Flutter | 3.24.5 → `F:\flutter324\flutter` | 与设计包 AGP 8.6.1 匹配；3.50 要求 Gradle 9.3+/AGP 9，编不过 |
 | JDK | 17.0.2 → `F:\feiyu-tools\jdk17\jdk-17.0.2` | AGP 8.6 需要 JDK 17 |
 | Gradle | 8.12（wrapper） | 走腾讯镜像 `mirrors.cloud.tencent.com/gradle/` |
-| Android SDK | `F:\Feiyu\tools\sdk`（platform 35 / build-tools 35） | 仓库自带 |
+| Android SDK | `D:\deepseek\Feiyu\tools\sdk`（platform 35 / build-tools 35） | 仓库自带 |
 | pub 缓存 | `PUB_CACHE=F:\feiyu-tools\pub-cache` | **必须是纯英文路径**，否则 Kotlin 编译插件的源码路径会因 GBK 编码损坏 |
 | Gradle 缓存 | `GRADLE_USER_HOME=F:\feiyu-tools\gradle-home` | 含阿里云镜像 init 脚本 |
 
@@ -39,13 +39,13 @@ flutter_app/
 ```powershell
 $env:PATH = 'F:\flutter324\flutter\bin;F:\feiyu-tools\jdk17\jdk-17.0.2\bin;' + $env:PATH
 $env:JAVA_HOME='F:\feiyu-tools\jdk17\jdk-17.0.2'
-$env:ANDROID_HOME='F:\Feiyu\tools\sdk'; $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
+$env:ANDROID_HOME='D:\deepseek\Feiyu\tools\sdk'; $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
 $env:PUB_CACHE='F:\feiyu-tools\pub-cache'
 $env:PUB_HOSTED_URL='https://pub.flutter-io.cn'
 $env:FLUTTER_STORAGE_BASE_URL='https://storage.flutter-io.cn'
 $env:GRADLE_USER_HOME='F:\feiyu-tools\gradle-home'
 
-cd F:\Feiyu\flutter_app
+cd D:\deepseek\Feiyu\flutter_app
 flutter pub get
 flutter build apk --release
 # 产物：flutter_app\build\app\outputs\flutter-apk\app-release.apk
