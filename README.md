@@ -2,9 +2,9 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 两端各自独立发版：**桌面端 0.5.0 / 2.4** · **安卓端 1.9**，版本号互不要求一致。
+> 两端各自独立发版：**桌面端 0.5.0 / 2.4** · **安卓端 2.0.0（Flutter 界面）/ 1.9（Java 界面）**，版本号互不要求一致。
 
-**下载**：[桌面端 Tauri 0.5.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.5.0) · [安卓端 1.9](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.9) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
+**下载**：[桌面端 Tauri 0.5.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.5.0) · [安卓端 2.0.0（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.0) · [安卓端 1.9（Java 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.9) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
 
 <p align="center">
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
