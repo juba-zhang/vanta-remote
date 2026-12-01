@@ -27,23 +27,23 @@ flutter_app/
 
 | 组件 | 版本 / 位置 | 说明 |
 |---|---|---|
-| Flutter | 3.24.5 → `F:\flutter324\flutter` | 与设计包 AGP 8.6.1 匹配；3.50 要求 Gradle 9.3+/AGP 9，编不过 |
-| JDK | 17.0.2 → `F:\feiyu-tools\jdk17\jdk-17.0.2` | AGP 8.6 需要 JDK 17 |
+| Flutter | 3.24.5 → `D:\1ruanjian\vanta-dev\flutter324\flutter` | 与设计包 AGP 8.6.1 匹配；3.50 要求 Gradle 9.3+/AGP 9，编不过 |
+| JDK | 17.0.2 → `D:\1ruanjian\vanta-dev\jdk17\jdk-17.0.2` | AGP 8.6 需要 JDK 17 |
 | Gradle | 8.12（wrapper） | 走腾讯镜像 `mirrors.cloud.tencent.com/gradle/` |
 | Android SDK | `D:\deepseek\Feiyu\tools\sdk`（platform 35 / build-tools 35） | 仓库自带 |
-| pub 缓存 | `PUB_CACHE=F:\feiyu-tools\pub-cache` | **必须是纯英文路径**，否则 Kotlin 编译插件的源码路径会因 GBK 编码损坏 |
-| Gradle 缓存 | `GRADLE_USER_HOME=F:\feiyu-tools\gradle-home` | 含阿里云镜像 init 脚本 |
+| pub 缓存 | `PUB_CACHE=D:\1ruanjian\vanta-dev\pub-cache` | **必须是纯英文路径**，否则 Kotlin 编译插件的源码路径会因 GBK 编码损坏 |
+| Gradle 缓存 | `GRADLE_USER_HOME=D:\1ruanjian\vanta-dev\gradle-home` | 含阿里云镜像 init 脚本 |
 
 ## 构建命令
 
 ```powershell
-$env:PATH = 'F:\flutter324\flutter\bin;F:\feiyu-tools\jdk17\jdk-17.0.2\bin;' + $env:PATH
-$env:JAVA_HOME='F:\feiyu-tools\jdk17\jdk-17.0.2'
+$env:PATH = 'D:\1ruanjian\vanta-dev\flutter324\flutter\bin;D:\1ruanjian\vanta-dev\jdk17\jdk-17.0.2\bin;' + $env:PATH
+$env:JAVA_HOME='D:\1ruanjian\vanta-dev\jdk17\jdk-17.0.2'
 $env:ANDROID_HOME='D:\deepseek\Feiyu\tools\sdk'; $env:ANDROID_SDK_ROOT=$env:ANDROID_HOME
-$env:PUB_CACHE='F:\feiyu-tools\pub-cache'
+$env:PUB_CACHE='D:\1ruanjian\vanta-dev\pub-cache'
 $env:PUB_HOSTED_URL='https://pub.flutter-io.cn'
 $env:FLUTTER_STORAGE_BASE_URL='https://storage.flutter-io.cn'
-$env:GRADLE_USER_HOME='F:\feiyu-tools\gradle-home'
+$env:GRADLE_USER_HOME='D:\1ruanjian\vanta-dev\gradle-home'
 
 cd D:\deepseek\Feiyu\flutter_app
 flutter pub get
@@ -58,8 +58,8 @@ flutter build apk --release
 3. **shrinkResources**：`minifyEnabled false` 时不允许 shrinkResources，显式关掉。
 4. **签名**：`storeFile` 相对路径写成 `../../../tools/debug.keystore`（从 app 模块往上 3 级是仓库根），与现有 APK 共用 debug 证书，可覆盖安装。
 5. **图标名**：`CupertinoIcons.gearshape_fill` / `paintpalette` 在 Flutter 3.24 不存在，换成 `settings` / `paintbrush_fill`。
-6. **中文用户目录**：pub 缓存放在 `C:\Users\张天淼\...` 时 Kotlin 编译器报 `source file not found: C:\Users\u5F20u5929u6DFC\...`，改用 ASCII 的 `F:\feiyu-tools\pub-cache` 解决；同时在 gradle.properties 里指定 `-Dfile.encoding=UTF-8`。
-7. **Gradle/Maven 自建镜像**：`F:\feiyu-tools\gradle-home\init.d\mirrors.gradle` 把插件与依赖仓库指向阿里云；wrapper 指向腾讯镜像。
+6. **中文用户目录**：pub 缓存放在 `C:\Users\张天淼\...` 时 Kotlin 编译器报 `source file not found: C:\Users\u5F20u5929u6DFC\...`，改用 ASCII 的 `D:\1ruanjian\vanta-dev\pub-cache` 解决；同时在 gradle.properties 里指定 `-Dfile.encoding=UTF-8`。
+7. **Gradle/Maven 自建镜像**：`D:\1ruanjian\vanta-dev\gradle-home\init.d\mirrors.gradle` 把插件与依赖仓库指向阿里云；wrapper 指向腾讯镜像。
 
 ## 实测（Redmi K20 Pro / Android 11）
 
