@@ -108,6 +108,16 @@ Tauri 版需要 Windows 10+（Rust 1.78 起不再支持 Win7，WebView2 也已�
 
 > 旧版自研账号服务（`vanta-account.jar`）的说明保留在 `docs/account-design.md`，客户端已不再使用。
 
+## 安卓端界面（Flutter · iOS 风格）
+
+安卓端界面按 `VANTA_Flutter_Android_仿iOS.zip` 的设计实现（深/浅主题、底部胶囊标签栏、圆角分组卡片、
+渐变 Hero 卡），界面在 Flutter，远控/被控/账号仍走现有 Java Activity。
+
+- 工程：`flutter_app/`（独立 Gradle 工程，applicationId `com.vanta.remote`，复用仓库 `src/` 与 `res/`）
+- 桥接：MethodChannel `vanta/native` → `ControllerActivity` / `HostActivity` / `AccountActivity`
+- 构建环境与踩坑记录见 `docs/flutter-ui.md`
+- 旧的纯 Java 界面 APK 仍可用 `build.ps1` 构建
+
 ## 桌面端设置
 
 「设置」分四个标签，开关都是真生效的：

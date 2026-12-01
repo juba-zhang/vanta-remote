@@ -1,0 +1,49 @@
+plugins {
+    id "com.android.application"
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+android {
+    namespace "com.vanta.remote"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.vanta.remote"
+        minSdk 24
+        targetSdk 34
+        versionCode 21
+        versionName "2.0.0"
+    }
+
+    signingConfigs {
+        feiyu {
+            storeFile file("../../../tools/debug.keystore")
+            storePassword "feiyu123"
+            keyAlias "feiyu"
+            keyPassword "feiyu123"
+        }
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.feiyu
+            minifyEnabled false
+            shrinkResources false
+        }
+        debug {
+            signingConfig signingConfigs.feiyu
+        }
+    }
+
+    sourceSets {
+        main.java.srcDirs += ["../../../src"]
+        main.res.srcDirs += ["../../../res"]
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+flutter { source "../.." }
