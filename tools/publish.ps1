@@ -281,12 +281,13 @@ if ($dirty.Count -gt 0) {
     if ($Commit) {
         Write-Host ''
         Write-Host "== 提交工作区改动（$($dirty.Count) 项）"
-        & git -C $RepoRoot add -A
+        $add = Invoke-GitNative @('-C', $RepoRoot, 'add', '-A')
+        if ($add.Code -ne 0) { throw "git add 失败：$($add.Out)" }
         $msgPath = Join-Path $env:TEMP ('vanta-commit-' + [guid]::NewGuid().ToString('N') + '.txt')
         Write-Utf8NoBom $msgPath ("release: " + ($tags -join ', ') + "`n`n自动发版提交（tools/publish.ps1）")
-        & git -C $RepoRoot commit -F $msgPath --quiet
+        $commit = Invoke-GitNative @('-C', $RepoRoot, 'commit', '-F', $msgPath, '--quiet')
         Remove-Item $msgPath -Force -ErrorAction SilentlyContinue
-        if ($LASTEXITCODE -ne 0) { throw '提交失败' }
+        if ($commit.Code -ne 0) { throw "提交失败：$($commit.Out)" }
         Write-Host '   已提交'
     }
     elseif (-not $AllowDirty) {
@@ -313,8 +314,8 @@ foreach ($s in $specs) {
 
     $exists = @(& git -C $RepoRoot tag --list $s.Tag 2>$null) | Where-Object { $_ }
     if ($exists) { Write-Host "   $($s.Tag) 本地已存在，复用"; continue }
-    & git -C $RepoRoot tag -a $s.Tag -m $s.Tag
-    if ($LASTEXITCODE -ne 0) { throw "打 tag 失败: $($s.Tag)" }
+    $tg = Invoke-GitNative @('-C', $RepoRoot, 'tag', '-a', $s.Tag, '-m', $s.Tag)
+    if ($tg.Code -ne 0) { throw "打 tag 失败: $($s.Tag)（$($tg.Out)）" }
     Write-Host "   已创建 $($s.Tag)"
 }
 

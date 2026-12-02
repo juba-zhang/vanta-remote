@@ -22,6 +22,20 @@ function Read-Utf8 {
     return [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
 }
 
+function Invoke-GitNative {
+    # 跑 git 并返回 @{ Code; Out }。git 会把进度/换行符警告写到 stderr，
+    # 在 $ErrorActionPreference='Stop' 下会被 PowerShell 当成终止性错误，所以这里临时放宽。
+    param([string[]]$GitArgs)
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = (& git @GitArgs 2>&1) | Out-String
+        $code = $LASTEXITCODE
+    }
+    finally { $ErrorActionPreference = $old }
+    return [pscustomobject]@{ Code = $code; Out = $out }
+}
+
 function Get-VantaToken {
     # 优先环境变量，其次 git 凭据管理器（Windows 凭据里存的 GitHub PAT）。
     if ($env:VANTA_GH_TOKEN) { return $env:VANTA_GH_TOKEN.Trim() }
@@ -189,19 +203,25 @@ function Push-VantaGit {
                 $done = $false
                 for ($i = 1; $i -le $Retry -and -not $done; $i++) {
                     Write-Host "   git push $ref （第 $i 次）"
-                    # 不用 2>&1：$ErrorActionPreference='Stop' 下 git 的 stderr 会被包成 ErrorRecord
-                    # 直接终止脚本。重定向到文件再读，稳定。
-                    $errFile = Join-Path $dir 'push.err'
-                    $log = & git push $script:VantaSshUrl $ref 2> $errFile
-                    $code = $LASTEXITCODE
-                    $errText = if (Test-Path $errFile) { (Read-Utf8 $errFile) } else { '' }
+                    # git 把正常进度也写到 stderr，而 $ErrorActionPreference='Stop' 下 PowerShell 会把
+                    # native stderr 包成 NativeCommandError 直接终止脚本。临时放宽成 Continue，
+                    # 用 2>&1 合并后再判断 exit code。
+                    $old = $ErrorActionPreference
+                    $ErrorActionPreference = 'Continue'
+                    try {
+                        $log = (& git -C $RepoRoot push --porcelain $script:VantaSshUrl $ref 2>&1) | Out-String
+                        $code = $LASTEXITCODE
+                    }
+                    finally { $ErrorActionPreference = $old }
+
                     if ($code -eq 0) {
                         $done = $true
-                        @($log) | Where-Object { $_ -and $_ -match '->' } | ForEach-Object { Write-Host "   $_" }
+                        ($log -split "`r?`n") | Where-Object { $_ -and $_.Trim() -and $_ -notmatch '^To ' } |
+                            ForEach-Object { Write-Host "   $_" }
                     }
                     else {
                         Write-Host "   push 失败（exit $code）"
-                        @(($log + ($errText -split "`r?`n")) | Where-Object { $_ -and $_.Trim() } | Select-Object -Last 4) |
+                        (($log -split "`r?`n") | Where-Object { $_ -and $_.Trim() } | Select-Object -Last 4) |
                             ForEach-Object { Write-Host "   $_" }
                         if ($i -lt $Retry) { Start-Sleep -Seconds 3 }
                     }
