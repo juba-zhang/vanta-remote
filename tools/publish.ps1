@@ -299,9 +299,20 @@ if ($dirty.Count -gt 0) {
 
 Write-Host ''
 Write-Host '== 打 tag'
+$remoteTags = @{}
 foreach ($s in $specs) {
+    # 先问远端：tag 已经在远端（例如上次只建了 Release，GitHub 自动打的 tag）就不再本地造一个
+    # 指向新提交的同名 tag，否则 push 会因非快进而失败。
+    $probe = Invoke-Gh -Path "/repos/$script:VantaRepo/git/ref/tags/$($s.Tag)" -Token $token
+    if ($probe.Status -eq 200) {
+        $remoteTags[$s.Tag] = $true
+        Write-Host "   $($s.Tag) 远端已存在，跳过创建与推送"
+        continue
+    }
+    if ($probe.Status -ne 404) { throw "查询远端 tag 失败（HTTP $($probe.Status)）: $($s.Tag)" }
+
     $exists = @(& git -C $RepoRoot tag --list $s.Tag 2>$null) | Where-Object { $_ }
-    if ($exists) { Write-Host "   $($s.Tag) 已存在，复用"; continue }
+    if ($exists) { Write-Host "   $($s.Tag) 本地已存在，复用"; continue }
     & git -C $RepoRoot tag -a $s.Tag -m $s.Tag
     if ($LASTEXITCODE -ne 0) { throw "打 tag 失败: $($s.Tag)" }
     Write-Host "   已创建 $($s.Tag)"
@@ -310,7 +321,7 @@ foreach ($s in $specs) {
 # ------------------------------------------------------------------ 推送
 Write-Host ''
 Write-Host '== 推送到 GitHub'
-$pushRefs = @('main') + @($specs | ForEach-Object { $_.Tag })
+$pushRefs = @('main') + @($specs | Where-Object { -not $remoteTags.ContainsKey($_.Tag) } | ForEach-Object { $_.Tag })
 Push-VantaGit -Token $token -RefSpecs $pushRefs
 
 # ------------------------------------------------------------------ release + 资产

@@ -184,18 +184,25 @@ function Push-VantaGit {
         Write-Host "   临时 deploy key id=$keyId"
 
         try {
-            $env:GIT_SSH_COMMAND = "ssh -i `"$keyPath`" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=`"$dir/known_hosts`" -p 443"
+            $env:GIT_SSH_COMMAND = "ssh -i `"$keyPath`" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o LogLevel=ERROR -o UserKnownHostsFile=`"$dir/known_hosts`" -p 443"
             foreach ($ref in $RefSpecs) {
                 $done = $false
                 for ($i = 1; $i -le $Retry -and -not $done; $i++) {
                     Write-Host "   git push $ref （第 $i 次）"
-                    $log = & git push $script:VantaSshUrl $ref 2>&1
-                    if ($LASTEXITCODE -eq 0) {
+                    # 不用 2>&1：$ErrorActionPreference='Stop' 下 git 的 stderr 会被包成 ErrorRecord
+                    # 直接终止脚本。重定向到文件再读，稳定。
+                    $errFile = Join-Path $dir 'push.err'
+                    $log = & git push $script:VantaSshUrl $ref 2> $errFile
+                    $code = $LASTEXITCODE
+                    $errText = if (Test-Path $errFile) { (Read-Utf8 $errFile) } else { '' }
+                    if ($code -eq 0) {
                         $done = $true
-                        ($log | Where-Object { $_ -match '->' }) | ForEach-Object { Write-Host "   $_" }
+                        @($log) | Where-Object { $_ -and $_ -match '->' } | ForEach-Object { Write-Host "   $_" }
                     }
                     else {
-                        ($log | Select-Object -Last 3) | ForEach-Object { Write-Host "   $_" }
+                        Write-Host "   push 失败（exit $code）"
+                        @(($log + ($errText -split "`r?`n")) | Where-Object { $_ -and $_.Trim() } | Select-Object -Last 4) |
+                            ForEach-Object { Write-Host "   $_" }
                         if ($i -lt $Retry) { Start-Sleep -Seconds 3 }
                     }
                 }
