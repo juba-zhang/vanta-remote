@@ -5,6 +5,8 @@ Tauri 版跑不了 Win7：Rust 1.78 起不再支持 Win7，WebView2 在 Win7 上
 
 ## 产物
 
+打包出完整包与 Lite 包后运行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\archive-win7.ps1`，归档到 `D:\deepseek\VANTA-安装包\Windows 7\`；仓库 `out/` 的源包保留。
+
 | 包 | 内容 | 大小 |
 |---|---|---|
 | `VANTA-PC-2.5-win7-full.zip` | jar + 自带 JRE8 + ffmpeg.exe | 77 MB |

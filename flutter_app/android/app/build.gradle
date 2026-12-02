@@ -44,6 +44,25 @@ android {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
     }
+
+    // release 打包完成后，自动把 APK 复制到 D:\deepseek\VANTA-安装包\安卓-Flutter
+    // 注意：这里只用纯 Groovy 文件操作，不调外部进程（Gradle daemon 没有控制台，
+    // 用 ProcessBuilder.inheritIO() 调 PowerShell 会卡住不返回）。
+    afterEvaluate {
+        tasks.matching { it.name == 'assembleRelease' }.configureEach {
+            doLast {
+                def apk = file("${project.buildDir}/outputs/flutter-apk/app-release.apk")
+                if (!apk.exists()) { throw new GradleException("APK 未生成: ${apk}") }
+                def archiveRoot = System.getenv('VANTA_INSTALLERS_DIR') ?: 'D:/deepseek/VANTA-安装包'
+                def targetDir = file("${archiveRoot}/安卓-Flutter")
+                targetDir.mkdirs()
+                def target = new File(targetDir, "vanta-flutter-v${android.defaultConfig.versionName}.apk")
+                java.nio.file.Files.copy(apk.toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                logger.lifecycle("已归档: ${target}")
+            }
+        }
+    }
 }
 
 flutter { source "../.." }

@@ -1,10 +1,10 @@
-/* VANTA 桌面端前端 v0.7.0
- * 界面来自高保真原型，逻辑全部接真实后端：
- *  - 窗口控制走 Tauri 原生窗口 API（右上角三个圆点 + data-tauri-drag-region 拖拽）
- *  - 账号 / 设备列表走本地账号服务（api_status / api_devices / lookup / rename / delete）
- *  - 工作区画布渲染真实远程画面帧（frame_seq + frame_data），鼠标键盘回传被控端
- *  - 文件传输走真实分片通道（file_push / file_pull + transfer_status 进度）
- *  - 隐私黑屏下发 T_PRIVACY 指令，被控端物理屏幕熄灭
+/* VANTA 桌面端前端 v0.8.0 — 旗舰交互版
+ * 完整对接 Rust Tauri 后端命令：
+ *  - 窗口控制：最小化 / 最大化 / 关闭 + data-tauri-drag-region
+ *  - 账号系统：api_status / api_login / api_register / api_logout
+ *  - 设备管理：api_devices / device_ping / api_lookup / api_rename / api_delete
+ *  - 远程工作区：Canvas 实时帧渲染 + 鼠标触控 & 键盘回传 + 隐私黑屏 + 高清截屏
+ *  - 文件传输：local_list / file_list / file_push / file_pull / transfer_status
  */
 
 const invoke = window.__TAURI__.core.invoke;
@@ -22,7 +22,6 @@ const state = {
   connected: false,
   privacy: false,
   quality: true,
-  rtt: 0,
   fps: 0,
   kbps: 0,
   wsName: '',
@@ -44,14 +43,14 @@ const state = {
 
 const pageMeta = {
   dashboard: { title: '首页仪表盘', subtitle: '端到端 ChaCha20-Poly1305 加密通道' },
-  devices: { title: '我的设备', subtitle: '统一管理账号下的在线节点' },
-  assist: { title: '远程协助', subtitle: '一次性授权与屏幕共享' },
+  devices:   { title: '我的设备', subtitle: '统一管理账号下的在线节点' },
+  assist:    { title: '远程协助', subtitle: '一次性动态验证码与屏幕共享' },
   workspace: { title: '远程控制工作区', subtitle: '实时桌面流 · 硬件解码' },
-  files: { title: '文件传输', subtitle: '分片校验的点对点文件通道' },
-  settings: { title: '设置', subtitle: '编解码器、网络与安全策略' },
+  files:     { title: '文件传输', subtitle: '分片校验的点对点文件通道' },
+  settings:  { title: '设置', subtitle: '编解码器、网络与安全策略' },
 };
 
-/* ==================== 小工具 ==================== */
+/* ==================== 工具函数 ==================== */
 function fmtBytes(n) {
   n = Number(n) || 0;
   if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(1) + ' GB';
@@ -78,6 +77,10 @@ function showToast(message) {
 }
 
 function copyText(text, msg) {
+  if (!text || text === '—' || text === '未登录') {
+    showToast('暂无可复制内容，请先登录账号');
+    return;
+  }
   const t = document.createElement('textarea');
   t.value = text;
   document.body.appendChild(t);
@@ -87,11 +90,33 @@ function copyText(text, msg) {
   showToast(msg || '已复制到剪贴板');
 }
 
-function copyLocalCode(msg) {
-  copyText(state.host && state.host.deviceId ? state.host.deviceId : '', msg);
+function getLocalDeviceId() {
+  return (state.acct && state.acct.deviceId) || (state.host && state.host.deviceId) || '';
 }
 
-/* ==================== 窗口控制（真实原生 API） ==================== */
+function copyLocalCode(msg) {
+  copyText(getLocalDeviceId(), msg);
+}
+
+function copyAssistInvite() {
+  const id = getLocalDeviceId();
+  const h = state.host || {};
+  const pin = h.verifyCode || h.pin || '';
+  if (!id) {
+    showToast('请先登录账号获取本机识别码');
+    return;
+  }
+  const text = pin ? `VANTA 远程协助邀请\n设备识别码：${id}\n验证码：${pin}` : `VANTA 设备识别码：${id}`;
+  copyText(text, '已复制识别码与验证码，可直接粘贴发送');
+}
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+}
+
+/* ==================== 窗口控制 ==================== */
 async function syncMaxClass() {
   try {
     const max = await win.isMaximized();
@@ -111,7 +136,7 @@ if ($('btnMax')) $('btnMax').onclick = async () => {
 if ($('btnClose')) $('btnClose').onclick = () => win.close();
 window.addEventListener('resize', () => { syncMaxClass(); resizeRemoteCanvas(); });
 
-/* ==================== 主题 ==================== */
+/* ==================== 主题切换 ==================== */
 function applyTheme(light) {
   document.documentElement.classList.toggle('light-theme', !!light);
   const sun = $('iconSun'), moon = $('iconMoon');
@@ -133,7 +158,7 @@ function setTheme(mode) {
   showToast(isLight ? '已切换至柔和冷白外观' : '已切换至高级石墨黑外观');
 }
 
-/* ==================== 页面切换 ==================== */
+/* ==================== 页面导航 ==================== */
 function switchPage(pageKey) {
   if (!pageMeta[pageKey]) pageKey = 'dashboard';
   state.page = pageKey;
@@ -161,10 +186,10 @@ document.querySelectorAll('.nav-item[data-page]').forEach((el) => {
   el.addEventListener('click', () => switchPage(el.dataset.page));
 });
 
-/* ==================== 账号 ==================== */
+/* ==================== 账号管理 ==================== */
 function initials(name) {
-  const s = (name || '?').trim();
-  return s.slice(0, 2).toUpperCase();
+  const s = (name || '').trim();
+  return s ? s.slice(0, 2).toUpperCase() : 'VA';
 }
 
 async function refreshAccount() {
@@ -184,18 +209,47 @@ async function refreshAccount() {
 function renderAccount() {
   const a = state.acct || {};
   const logged = !!a.loggedIn;
-  const name = logged ? a.username || '已登录' : '未登录';
+  const name = logged ? (a.username || '已登录') : '未登录';
   const init = logged ? initials(a.username) : 'VA';
+
   ['sideAcctName', 'topAcctName', 'popAcctName'].forEach((id) => { if ($(id)) $(id).textContent = name; });
   ['sideAcctInitial', 'topAcctInitial'].forEach((id) => { if ($(id)) $(id).textContent = init; });
-  if ($('sideAcctMail')) $('sideAcctMail').textContent = logged ? 'UID ' + (a.uid || '—') : '点此登录账号';
-  if ($('popAcctMail')) $('popAcctMail').textContent = logged ? 'api · ' + (a.apiBase || '') : '登录后同步设备列表';
+
+  if ($('sideAcctMail')) $('sideAcctMail').textContent = logged ? 'UID ' + (a.uid || '—') : '点击登录同步设备';
+  if ($('sideAcctTag')) $('sideAcctTag').textContent = logged ? 'ONLINE' : 'GUEST';
+  if ($('topAcctDot')) $('topAcctDot').classList.toggle('online', logged);
+  if ($('popAcctMail')) $('popAcctMail').textContent = logged ? '节点 · ' + (a.apiBase || '默认服务器') : '登录后同步设备列表';
   if ($('popSyncText')) $('popSyncText').textContent = logged ? `设备云同步已开启（${state.devices.length} 台）` : '设备云同步未开启';
-  if ($('popAcctPlan')) $('popAcctPlan').textContent = logged ? '已连接' : '未登录';
-  ['topAcctInitial'].forEach(() => {});
+  if ($('popAcctPlan')) $('popAcctPlan').textContent = logged ? '已登录' : '未登录';
 }
 
-/* ---------- 账号弹窗（登录 / 注册 / 退出） ---------- */
+function handleTopAccountClick(e) {
+  if (e) e.stopPropagation();
+  if (!(state.acct && state.acct.loggedIn)) {
+    openAccountModal();
+    return;
+  }
+  toggleAccountMenu(e);
+}
+
+function toggleAccountMenu(e) {
+  if (e) e.stopPropagation();
+  const pop = $('accountPopover');
+  if (pop) pop.classList.toggle('hidden');
+}
+
+function closeAccountMenu() {
+  const pop = $('accountPopover');
+  if (pop) pop.classList.add('hidden');
+}
+
+document.addEventListener('click', (e) => {
+  const pop = $('accountPopover');
+  if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target)) {
+    pop.classList.add('hidden');
+  }
+});
+
 function ensureAccountModal() {
   if ($('acctModal')) return $('acctModal');
   const wrap = document.createElement('div');
@@ -208,7 +262,7 @@ function ensureAccountModal() {
           <h3 class="text-[16px] font-semibold">VANTA 账号</h3>
           <p class="text-[12px] mt-0.5" style="color: var(--text-secondary);">登录后设备列表与验证码自动同步</p>
         </div>
-        <button id="acctClose" class="btn-native w-7 h-7 rounded-full flex items-center justify-center" style="background: var(--surface-2); color: var(--text-secondary);">✕</button>
+        <button id="acctClose" class="btn-native close-circle-btn">✕</button>
       </div>
       <div class="flex gap-1.5 p-1 rounded-xl" style="background: var(--surface-2);">
         <div class="acct-tab active" data-mode="login">登录</div>
@@ -217,7 +271,7 @@ function ensureAccountModal() {
       <div class="space-y-3">
         <div>
           <label class="field-label">用户名</label>
-          <input id="acctUser" class="acct-input" autocomplete="username" placeholder="例如 zhangtf" />
+          <input id="acctUser" class="acct-input" autocomplete="username" placeholder="输入用户名" />
         </div>
         <div>
           <label class="field-label">密码</label>
@@ -229,6 +283,7 @@ function ensureAccountModal() {
       <div id="acctFoot" class="text-[11.5px] text-center" style="color: var(--text-muted);"></div>
     </div>`;
   document.body.appendChild(wrap);
+
   let mode = 'login';
   wrap.querySelectorAll('.acct-tab').forEach((tab) => {
     tab.onclick = () => {
@@ -271,7 +326,7 @@ function openAccountModal() {
   m.classList.remove('hidden');
   m.classList.add('flex');
   const a = state.acct || {};
-  $('acctFoot').textContent = a.loggedIn ? `当前已登录 ${a.username}（UID ${a.uid || '—'}）` : '账号服务：' + (a.apiBase || '内置地址');
+  $('acctFoot').textContent = a.loggedIn ? `当前已登录 ${a.username}（UID ${a.uid || '—'}）` : '账号服务：' + (a.apiBase || '内置节点');
   $('acctUser').focus();
 }
 
@@ -281,22 +336,6 @@ function closeAccountModal() {
   m.classList.add('hidden');
   m.classList.remove('flex');
 }
-
-function toggleAccountMenu(e) {
-  if (e) e.stopPropagation();
-  const pop = $('accountPopover');
-  if (pop) pop.classList.toggle('hidden');
-}
-
-function closeAccountMenu() {
-  const pop = $('accountPopover');
-  if (pop) pop.classList.add('hidden');
-}
-
-document.addEventListener('click', (e) => {
-  const pop = $('accountPopover');
-  if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target)) pop.classList.add('hidden');
-});
 
 async function logoutAccount() {
   try {
@@ -310,7 +349,35 @@ async function logoutAccount() {
   } catch (e) { showToast('退出失败: ' + e); }
 }
 
-/* ==================== 设备 ==================== */
+/* ==================== 发起连接弹窗 ==================== */
+function openConnectModal() {
+  const m = $('connectModal');
+  if (!m) return;
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+  $('modalDeviceId').focus();
+}
+
+function closeConnectModal() {
+  const m = $('connectModal');
+  if (!m) return;
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+}
+
+function submitConnectModal() {
+  const rawId = ($('modalDeviceId').value || '').trim().replace(/\s/g, '');
+  const name = ($('modalDeviceName').value || '').trim() || ('远程节点 ' + rawId.slice(0, 6));
+  const pin = ($('modalDevicePin').value || '').trim();
+  if (!rawId) {
+    showToast('请输入目标设备识别码');
+    return;
+  }
+  closeConnectModal();
+  connectToDevice(name, rawId, pin);
+}
+
+/* ==================== 设备列表 ==================== */
 async function refreshDevices() {
   if (!(state.acct && state.acct.loggedIn)) {
     state.devices = [];
@@ -330,6 +397,7 @@ async function refreshDevices() {
     state.devices = [];
     showToast('设备列表拉取失败: ' + e);
   }
+  renderAccount();
   renderDevices();
   renderDashboard();
   return state.devices;
@@ -338,14 +406,15 @@ async function refreshDevices() {
 function deviceCard(d) {
   const online = d.online;
   const ping = state.pings[d.id];
-  const pingText = online ? (ping == null ? '测量中…' : ping + 'ms') : '--';
+  const pingText = online ? (ping == null ? '测速中…' : ping + 'ms') : '--';
   const statusDot = online
     ? '<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span class="text-emerald-400 font-medium">在线</span>'
     : '<span class="w-2 h-2 rounded-full bg-zinc-500"></span><span style="color: var(--text-muted);">离线</span>';
-  const sub = d.os ? escapeHtml(d.os) : '设备 ' + String(d.id).slice(0, 8);
+  const sub = d.os ? escapeHtml(d.os) : '节点 ' + String(d.id).slice(0, 8);
   const code = d.verify ? ` · 验证码 ${d.verify}` : '';
+
   return `
-    <div class="vanta-card vanta-device-card p-4 flex flex-col justify-between gap-3" data-dev="${escapeHtml(d.id)}">
+    <div class="vanta-card vanta-device-card p-4 flex flex-col justify-between gap-3.5" data-dev="${escapeHtml(d.id)}">
       <div class="flex items-start justify-between gap-2">
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background: var(--surface-2); color: var(--accent-blue);">
@@ -356,15 +425,15 @@ function deviceCard(d) {
           </div>
           <div class="min-w-0">
             <div class="text-[13.5px] font-semibold leading-snug truncate">${escapeHtml(d.name)}</div>
-            <div class="text-[11.5px] mt-0.5" style="color: var(--text-secondary);">${sub}${code}</div>
+            <div class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-secondary);">${sub}${code}</div>
           </div>
         </div>
       </div>
       <div class="flex items-center justify-between text-[11.5px] px-3 py-2 rounded-lg" style="background: var(--surface-2);">
-        <span class="font-mono-code font-medium truncate">${escapeHtml(String(d.id).slice(0, 14))}</span>
+        <span class="font-mono-code font-medium truncate" title="${escapeHtml(d.id)}">${escapeHtml(String(d.id).slice(0, 14))}…</span>
         <span class="flex items-center gap-1.5 shrink-0">${statusDot} · <span class="font-mono-code">${pingText}</span></span>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5">
         <button data-act="connect" ${online ? '' : 'disabled'}
           class="btn-native flex-1 h-8 rounded-lg text-[12.5px] font-medium ${online ? 'btn-primary' : 'opacity-40 cursor-not-allowed btn-secondary'}">
           ${online ? '连接桌面' : '设备离线'}
@@ -376,12 +445,6 @@ function deviceCard(d) {
     </div>`;
 }
 
-function escapeHtml(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
-  ));
-}
-
 function bindDeviceCard(root) {
   const id = root.dataset.dev;
   const d = state.devices.find((x) => x.id === id);
@@ -389,16 +452,16 @@ function bindDeviceCard(root) {
   const q = (sel) => root.querySelector(sel);
   if (q('[data-act="connect"]')) q('[data-act="connect"]').onclick = () => connectToDevice(d.name, d.id, d.verify);
   if (q('[data-act="rename"]')) q('[data-act="rename"]').onclick = async () => {
-    const v = window.prompt('新的设备名', d.name);
+    const v = window.prompt('输入新的设备名称', d.name);
     if (!v || !v.trim()) return;
     try {
       await invoke('api_rename', { deviceId: d.id, name: v.trim() });
-      showToast('已改名：' + v.trim());
+      showToast('已重命名为：' + v.trim());
       await refreshDevices();
     } catch (e) { showToast('改名失败: ' + e); }
   };
   if (q('[data-act="delete"]')) q('[data-act="delete"]').onclick = async () => {
-    if (!window.confirm(`确认从账号里删除「${d.name}」？`)) return;
+    if (!window.confirm(`确认从账号中移除「${d.name}」？`)) return;
     try {
       await invoke('api_delete', { deviceId: d.id });
       showToast('已删除设备');
@@ -413,16 +476,27 @@ function filteredDevices() {
   return state.devices.filter((d) => {
     if (f === 'online') return d.online;
     if (f === 'macos') return /mac|darwin|ios/i.test(d.os);
-    if (f === 'linux') return /linux|windows|win/i.test(d.os);
+    if (f === 'linux') return /linux|windows|win|android/i.test(d.os);
     return true;
   });
+}
+
+function notLoggedHint() {
+  const logged = !!(state.acct && state.acct.loggedIn);
+  return `<div class="vanta-card p-6 text-[13px] text-center" style="color: var(--text-secondary); grid-column: 1 / -1;">
+    <div>${logged ? '账号下暂无上报设备：在被控端打开 VANTA 并开启「允许控制本机」即可自动出现' : '登录 VANTA 账号后，名下所有在线设备将自动同步至此'}</div>
+    <div class="mt-3">
+      <button onclick="${logged ? 'refreshDevices()' : 'openAccountModal()'}" class="btn-native btn-primary px-4 py-1.5 rounded-lg text-[12.5px] font-medium">
+        ${logged ? '刷新列表' : '立即登录账号'}
+      </button>
+    </div>
+  </div>`;
 }
 
 function renderDevices() {
   const recent = $('dashboardRecentGrid');
   if (recent) {
-    recent.innerHTML = state.devices.slice(0, 3).map(deviceCard).join('') ||
-      notLoggedHint();
+    recent.innerHTML = state.devices.slice(0, 3).map(deviceCard).join('') || notLoggedHint();
     recent.querySelectorAll('[data-dev]').forEach(bindDeviceCard);
   }
   const grid = $('allDevicesGrid');
@@ -439,14 +513,6 @@ function renderDevices() {
   if ($('metricTotal')) $('metricTotal').textContent = String(state.devices.length);
 }
 
-function notLoggedHint() {
-  const logged = !!(state.acct && state.acct.loggedIn);
-  return `<div class="vanta-card p-6 text-[13px] text-center" style="color: var(--text-secondary);grid-column:1/-1;">
-    ${logged ? '账号下还没有上报的设备：在被控端打开 VANTA 并点「允许控制本机」' : '登录账号后，这里会显示你名下所有在线的设备'}
-    <div class="mt-3"><button onclick="${logged ? 'refreshDevices()' : 'openAccountModal()'}" class="mini-btn">${logged ? '刷新' : '立即登录'}</button></div>
-  </div>`;
-}
-
 function filterDevices(filterKey) {
   state.filter = filterKey;
   document.querySelectorAll('.filter-pill').forEach((btn) => {
@@ -457,7 +523,7 @@ function filterDevices(filterKey) {
   renderDevices();
 }
 
-/* ---------- 真实延迟：用一次 lookup 往返测量 ---------- */
+/* ==================== 真实延迟探测 ==================== */
 let pingTimer = null;
 async function pingAllDevices() {
   if (!(state.acct && state.acct.loggedIn)) return;
@@ -483,8 +549,7 @@ function startPingLoop() {
   if (pingTimer) clearInterval(pingTimer);
   pingAllDevices();
   pingTimer = setInterval(() => {
-    if (document.hidden) return;
-    pingAllDevices();
+    if (!document.hidden) pingAllDevices();
   }, 15000);
   setInterval(() => { if (!document.hidden) refreshDevicesIfIdle(); }, 20000);
 }
@@ -500,13 +565,14 @@ async function refreshDevicesIfIdle() {
       online: !!d.online,
       verify: d.verify_code || '',
     }));
-    const changed = JSON.stringify(list) !== JSON.stringify(state.devices);
-    state.devices = list;
-    if (changed) renderDevices();
+    if (JSON.stringify(list) !== JSON.stringify(state.devices)) {
+      state.devices = list;
+      renderDevices();
+    }
   } catch (e) {}
 }
 
-/* ==================== 连接 ==================== */
+/* ==================== 连接会话 ==================== */
 function parseCode(raw) {
   return String(raw || '').replace(/\D/g, '');
 }
@@ -517,14 +583,14 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
     openAccountModal();
     return;
   }
-  let code = '';
+  let code = parseCode(verify);
   try {
-    await invoke('api_lookup', { deviceId, code: '' });
+    await invoke('api_lookup', { deviceId, code });
   } catch (e) {
-    const input = window.prompt(`校验「${name}」失败（${e}）\n请输入对方屏幕上显示的 6 位验证码：`, verify || '');
+    const input = window.prompt(`校验「${name}」（${e}）\n请输入对方屏幕上显示的 6 位验证码：`, code);
     if (input === null) return;
     code = parseCode(input).slice(0, 6);
-    if (code.length !== 6) { showToast('验证码要 6 位数字'); return; }
+    if (code.length !== 6) { showToast('验证码必须是 6 位数字'); return; }
     try {
       await invoke('api_lookup', { deviceId, code });
     } catch (e2) {
@@ -536,7 +602,7 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
   const relayHost = (s.relayHost || '').trim();
   if (!relayHost) {
     switchPage('settings');
-    showToast('先在「设置 → 网络」里填中继服务器地址');
+    showToast('请先在「设置 → 网络与中继」填写中继服务器地址');
     return;
   }
 
@@ -545,7 +611,7 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
   $('workspaceDeviceName').textContent = name;
   $('workspaceDeviceId').textContent = deviceId;
   switchPage('workspace');
-  showToast(`正在与「${name}」建立加密会话…`);
+  showToast(`正在与「${name}」建立端到端加密会话…`);
 
   try {
     await invoke('connect', {
@@ -557,58 +623,67 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
       tls: s.relayTls !== false,
     });
     state.connected = true;
-    $('workspaceDeviceName').textContent = name;
-    $('workspaceDeviceId').textContent = deviceId;
+    updateWorkspaceLiveUI(true);
     startFrameLoop();
-    showToast(`已建立与「${name}」的加密远程会话`);
+    showToast(`已建立与「${name}」的远程会话`);
   } catch (e) {
     showToast('连接失败: ' + e);
   }
 }
 
-function connectToLAN(host, port, pin) {
-  return invoke('connect', { host, port: Number(port) || 8899, pin: pin || '', relay: false, deviceCode: '', tls: false });
+function disconnectSession() {
+  invoke('disconnect', { reason: '控制端主动断开' }).catch(() => {});
+  state.connected = false;
+  stopFrameLoop();
+  updateWorkspaceLiveUI(false);
+  switchPage('dashboard');
+  showToast('已安全断开远程桌面会话');
 }
 
 function handleQuickConnect() {
   const raw = ($('quickConnectInput').value || '').trim();
   if (!raw) {
-    showToast('请输入设备码后重试');
+    showToast('请输入对方设备识别码');
     return;
   }
   if (!state.acct || !state.acct.loggedIn) {
     openAccountModal();
     return;
   }
-  const dev = state.devices.find((d) => d.id === raw || d.id.startsWith(raw.replace(/\s/g, '')));
+  const cleaned = raw.replace(/\s/g, '');
+  const dev = state.devices.find((d) => d.id === cleaned || d.id.startsWith(cleaned));
   if (dev) {
     connectToDevice(dev.name, dev.id, dev.verify);
     return;
   }
-  // 允许直接填 24 位设备 ID
-  const cleaned = raw.replace(/\s/g, '');
   if (/^[0-9a-f]{8,32}$/i.test(cleaned)) {
     connectToDevice('远程节点 ' + cleaned.slice(0, 6), cleaned, '');
   } else {
-    showToast('没找到这个设备码：' + raw);
+    showToast('无效的设备识别码：' + raw);
   }
 }
 
-/* ==================== 仪表盘 ==================== */
+/* ==================== 仪表盘 & 被控服务 ==================== */
 async function renderDashboard() {
-  const logged = !!(state.acct && state.acct.loggedIn);
-  if ($('hostMachine')) $('hostMachine').textContent = '本机 · ' + (state.acct && state.acct.deviceId ? state.acct.deviceId.slice(0, 8) : '未上报');
-  if ($('sideLocalCode')) $('sideLocalCode').textContent = state.acct && state.acct.deviceId ? state.acct.deviceId : '未登录';
-  if ($('dashLocalCode')) $('dashLocalCode').textContent = state.acct && state.acct.deviceId ? state.acct.deviceId : '未登录';
-  if ($('dashPinText')) $('dashPinText').textContent = state.host && state.host.verifyCode ? state.host.verifyCode : (state.host && state.host.pin ? state.host.pin : '未启动');
+  const localId = getLocalDeviceId();
+  if ($('hostMachine')) {
+    $('hostMachine').textContent = localId ? '节点 ID · ' + localId.slice(0, 10) + '…' : '登录后自动分配识别码';
+  }
+  if ($('sideLocalCode')) $('sideLocalCode').textContent = localId || '未登录';
+  if ($('dashLocalCode')) $('dashLocalCode').textContent = localId || '未登录';
+
+  const h = state.host || {};
+  const running = !!h.running;
+  const pin = h.verifyCode || h.pin || '';
+  if ($('dashPinText')) $('dashPinText').textContent = running ? (pin || '已生成') : '未启动';
+
   const codec = (state.acct && state.acct.codec) || '';
   if ($('metricCodec')) $('metricCodec').textContent = codec ? codec.toUpperCase() : 'JPEG';
-  if ($('metricCodecSub')) $('metricCodecSub').textContent = state.connected ? '解码中' : '直传';
+  if ($('metricCodecSub')) $('metricCodecSub').textContent = state.connected ? '硬件解码中' : '就绪';
   if ($('metricBytes')) $('metricBytes').textContent = ((state.totalUp + state.totalDown) / (1024 * 1024)).toFixed(1);
   renderDevices();
 }
 
-/* ==================== 远程协助 ==================== */
 async function refreshHostStatus() {
   try {
     state.host = await invoke('host_status');
@@ -616,16 +691,28 @@ async function refreshHostStatus() {
     state.host = null;
   }
   const h = state.host || {};
+  const running = !!h.running;
+  const code = h.verifyCode || h.pin || '------';
+
   if ($('assistCodeDisplay')) {
-    const code = h.verifyCode || h.pin || '------';
     $('assistCodeDisplay').textContent = String(code).replace(/(\d{3})(?=\d)/g, '$1 ').trim();
   }
-  if ($('hostPill')) {
-    const running = !!h.running;
-    $('hostPill').textContent = running ? '服务运行中' : '未启动';
-    $('hostPill').className = 'px-2 py-0.5 rounded-full text-[11px] font-medium ' + (running ? 'badge-online' : 'badge-offline');
+  if ($('assistHostStateText')) {
+    $('assistHostStateText').textContent = running ? '被控服务运行中 · 等待连接' : '服务未启动 · 点击右侧启动';
   }
-  if ($('dashPinText')) $('dashPinText').textContent = h.verifyCode || h.pin || '未启动';
+  if ($('hostToggleBtn')) {
+    $('hostToggleBtn').className = 'btn-native host-toggle-pill ' + (running ? 'badge-online' : 'badge-offline');
+    const dot = $('hostToggleBtn').querySelector('.status-dot-sm');
+    if (dot) dot.classList.toggle('online', running);
+  }
+  if ($('hostPillText')) $('hostPillText').textContent = running ? '运行中 (点击停止)' : '未启动 (点击开启)';
+
+  if ($('sideHostStatus')) {
+    $('sideHostStatus').innerHTML = running
+      ? '<span class="status-dot-sm online"></span><span class="text-emerald-400">可被控</span>'
+      : '<span class="status-dot-sm"></span><span>待机</span>';
+  }
+  if ($('dashPinText')) $('dashPinText').textContent = running ? code : '未启动';
   return h;
 }
 
@@ -634,14 +721,14 @@ async function regenerateAssistCode() {
     const h = state.host || (await invoke('host_status'));
     if (h && h.running) {
       await invoke('host_toggle', { on: false });
-      await new Promise((r) => setTimeout(r, 600));
+      await new Promise((r) => setTimeout(r, 500));
     }
     await invoke('host_toggle', { on: true });
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, 1000));
     await refreshHostStatus();
-    showToast('已刷新一次性协助识别码');
     renderDashboard();
-  } catch (e) { showToast('刷新失败: ' + e); }
+    showToast('已刷新本机动态验证码');
+  } catch (e) { showToast('操作失败: ' + e); }
 }
 
 async function toggleHostService() {
@@ -649,22 +736,39 @@ async function toggleHostService() {
     const h = state.host || (await invoke('host_status'));
     const on = !(h && h.running);
     await invoke('host_toggle', { on });
-    await new Promise((r) => setTimeout(r, 800));
+    await new Promise((r) => setTimeout(r, 700));
     await refreshHostStatus();
     renderDashboard();
-    showToast(on ? '已开始接受远程控制' : '已停止被控服务');
-  } catch (e) { showToast('操作失败: ' + e); }
+    showToast(on ? '已开启本机被控服务' : '已停止本机被控服务');
+  } catch (e) { showToast('切换失败: ' + e); }
 }
 
 function assistConnect(readonly) {
-  const raw = ($('assistPartnerInput').value || '').trim();
-  if (!raw) { showToast('先填对方给的中继设备码'); return; }
-  connectToDevice(readonly ? '伙伴（只读）' : '远程伙伴', raw.replace(/\s/g, ''), '');
+  const raw = ($('assistPartnerInput').value || '').trim().replace(/\s/g, '');
+  const pin = ($('assistPartnerPin') ? $('assistPartnerPin').value : '').trim();
+  if (!raw) {
+    showToast('请先输入伙伴的设备识别码');
+    return;
+  }
+  connectToDevice(readonly ? '远程伙伴（只读观察）' : '远程伙伴', raw, pin);
 }
 
-/* ==================== 工作区：真实画面 + 输入回传 ==================== */
+/* ==================== 工作区 Canvas 画面与键鼠回传 ==================== */
 const canvas = $('remoteDesktopCanvas');
 const ctx = canvas.getContext('2d');
+
+function updateWorkspaceLiveUI(isLive) {
+  if ($('workspaceEmpty')) $('workspaceEmpty').classList.toggle('hidden', isLive);
+  if ($('wsControlHint')) $('wsControlHint').classList.toggle('hidden', !isLive);
+  if ($('wsNavDot')) $('wsNavDot').classList.toggle('live', isLive);
+  if ($('wsLiveDot')) $('wsLiveDot').classList.toggle('live', isLive);
+  if (!isLive) {
+    if ($('workspaceDeviceName')) $('workspaceDeviceName').textContent = '未连接远程会话';
+    if ($('workspaceDeviceId')) $('workspaceDeviceId').textContent = '等待连接';
+    if ($('wsFps')) $('wsFps').textContent = '0 fps';
+    if ($('wsKbps')) $('wsKbps').textContent = '0.0 Mbps';
+  }
+}
 
 function resizeRemoteCanvas() {
   const container = $('canvasContainer');
@@ -705,7 +809,6 @@ async function startFrameLoop() {
       if (seq !== state.lastSeq) {
         state.lastSeq = seq;
         const buf = await invoke('frame_data');
-        // Tauri 返回的是 ArrayBuffer（用 byteLength），老版本可能给数组（用 length）
         const len = buf ? (buf.byteLength != null ? buf.byteLength : buf.length) : 0;
         if (len > 0) {
           const blob = new Blob([new Uint8Array(buf)], { type: 'image/jpeg' });
@@ -718,7 +821,6 @@ async function startFrameLoop() {
         }
       }
     } catch (e) {
-      // 连接断开后停止轮询
       frameLoopRunning = false;
       return;
     }
@@ -786,7 +888,6 @@ canvas.addEventListener('mouseleave', () => {
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// 键盘：可打印字符走文字通道，特殊键走键码
 const SPECIAL_KEYS = {
   Enter: 66, Backspace: 67, Escape: 4, Tab: 61, Delete: 112, ' ': 62,
   ArrowUp: 19, ArrowDown: 20, ArrowLeft: 21, ArrowRight: 22,
@@ -810,20 +911,18 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-/* 画质 */
 function toggleCanvasQuality() {
   state.quality = !state.quality;
   $('qualityLabel').textContent = state.quality ? '画质: 高清 60fps' : '画质: 流畅优先';
   showToast(state.quality ? '已切换至高清画质' : '已切换至低带宽流畅优先');
   if (state.connected) {
-    invoke('set_quality', state.quality ? { bitrate: 24_000_000, divisor: 1 } : { bitrate: 8_000_000, divisor: 2 })
+    invoke('set_quality', state.quality ? { bitrate: 24_000_000, drop: 1 } : { bitrate: 8_000_000, drop: 2 })
       .catch(() => {});
   }
 }
 
-/* 隐私黑屏：真实指令下发到被控端 */
 async function togglePrivacyCurtain() {
-  if (!state.connected) { showToast('先连上被控端再开启隐私黑屏'); return; }
+  if (!state.connected) { showToast('请先建立远程连接再开启隐私黑屏'); return; }
   const next = !state.privacy;
   try {
     await invoke('privacy_set', { on: next });
@@ -832,9 +931,9 @@ async function togglePrivacyCurtain() {
     btn.classList.toggle('btn-primary', next);
     btn.classList.toggle('btn-secondary', !next);
     setPrivacyHint(next);
-    showToast(next ? '已让被控端物理屏幕黑屏（画面仅本机可见）' : '已恢复被控端屏幕显示');
+    showToast(next ? '已开启被控端物理屏幕隐私黑屏' : '已恢复被控端屏幕显示');
   } catch (e) {
-    showToast('下发失败（被控端版本可能不支持）: ' + e);
+    showToast('下发失败（被控端可能不支持）: ' + e);
   }
 }
 
@@ -843,13 +942,12 @@ function setPrivacyHint(on) {
   if (hint) hint.classList.toggle('show', !!on);
 }
 
-/* 高清截屏：把画布存成 PNG */
 async function triggerRemoteScreenshot() {
-  if (!state.drawImage) { showToast('还没有画面可以截图'); return; }
+  if (!state.drawImage) { showToast('当前画面为空，无法截屏'); return; }
   try {
     const dataUrl = canvas.toDataURL('image/png');
     const path = await invoke('save_screenshot', { dataUrl });
-    showToast('已保存截图: ' + path);
+    showToast('已保存高清截图: ' + path);
   } catch (e) {
     showToast('截图保存失败: ' + e);
   }
@@ -869,7 +967,7 @@ function fileRow(f, dir) {
         <div class="file-sub">${f.dir ? '文件夹' : fmtBytes(f.size || 0)}</div>
       </div>
     </div>
-    <button class="mini-btn shrink-0 ml-2">${f.dir ? '进入' : act}</button>
+    <button class="mini-btn shrink-0 ml-2">${f.dir ? '打开' : act}</button>
   </div>`;
 }
 
@@ -880,28 +978,47 @@ async function refreshLocalList(dir) {
     state.localPath = r.path;
     state.locals = r.rows || [];
     const box = $('localFileList');
-    if (box) box.innerHTML = state.locals.map((f) => fileRow(f, 'up')).join('') ||
-      '<div class="text-[12px] p-3" style="color: var(--text-muted);">目录是空的</div>';
-    if ($('localPaneTitle')) $('localPaneTitle').textContent = '本地 · ' + (state.acct && state.acct.deviceId ? state.acct.deviceId.slice(0, 8) : '本机');
+    if (box) {
+      box.innerHTML = state.locals.map((f) => fileRow(f, 'up')).join('') ||
+        '<div class="text-[12px] p-4 text-center" style="color: var(--text-muted);">当前目录为空</div>';
+      box.querySelectorAll('.file-row').forEach((row) => {
+        const f = state.locals.find((x) => x.name === row.dataset.name);
+        if (!f) return;
+        row.querySelector('button').onclick = () => {
+          if (f.dir) refreshLocalList(f.path);
+          else pushFile(f.path);
+        };
+        if (f.dir) row.ondblclick = () => refreshLocalList(f.path);
+      });
+    }
+    if ($('localPaneTitle')) $('localPaneTitle').textContent = '本地磁盘';
     if ($('localPanePath')) $('localPanePath').textContent = state.localPath;
-    box.querySelectorAll('.file-row').forEach((row) => {
-      const f = state.locals.find((x) => x.name === row.dataset.name);
-      if (!f) return;
-      row.querySelector('button').onclick = () => {
-        if (f.dir) refreshLocalList(f.path);
-        else pushFile(f.path);
-      };
-      if (f.dir) row.ondblclick = () => refreshLocalList(f.path);
-    });
   } catch (e) {
     showToast('读取本地目录失败: ' + e);
   }
 }
 
+function goLocalParent() {
+  if (!state.localPath) return;
+  const p = state.localPath.replace(/[\\/]+$/, '');
+  const idx = Math.max(p.lastIndexOf('\\'), p.lastIndexOf('/'));
+  if (idx > 0) {
+    const parent = idx === 2 && p[1] === ':' ? p.slice(0, 3) : p.slice(0, idx);
+    refreshLocalList(parent);
+  }
+}
+
+function goRemoteParent() {
+  if (!state.connected || !state.remotePath || state.remotePath === '/') return;
+  const p = state.remotePath.replace(/\/+$/, '');
+  const idx = p.lastIndexOf('/');
+  refreshRemoteList(idx <= 0 ? '/' : p.slice(0, idx));
+}
+
 async function refreshRemoteList(dir) {
   if (!state.connected) {
     const box = $('remoteFileList');
-    if (box) box.innerHTML = '<div class="text-[12px] p-3" style="color: var(--text-muted);">连上被控端后才能浏览远程文件</div>';
+    if (box) box.innerHTML = '<div class="text-[12px] p-6 text-center" style="color: var(--text-muted);">建立远程桌面连接后，可在此浏览并互传远程设备文件</div>';
     return;
   }
   try {
@@ -912,7 +1029,7 @@ async function refreshRemoteList(dir) {
 }
 
 async function pushFile(path) {
-  if (!state.connected) { showToast('先连接被控端'); return; }
+  if (!state.connected) { showToast('请先连接远程设备'); return; }
   try {
     $('transferStatusText').textContent = '正在发送: ' + path.split(/[\\/]/).pop();
     await invoke('file_push', { path });
@@ -923,20 +1040,9 @@ async function pushFile(path) {
 }
 
 function pullFile(name) {
-  if (!state.connected) { showToast('先连接被控端'); return; }
+  if (!state.connected) { showToast('请先连接远程设备'); return; }
   const p = state.remotePath.endsWith('/') ? state.remotePath + name : state.remotePath + '/' + name;
   invoke('file_pull', { path: p }).catch((e) => showToast('下载失败: ' + e));
-}
-
-function simulateFileTransfer(name, dir) {
-  // 原型里的入口：本地列表 → 真实上传；远程列表 → 真实下载
-  if (dir === 'up') {
-    const f = state.locals.find((x) => x.name === name);
-    if (f) pushFile(f.path);
-    else showToast('本地文件列表已刷新，请重新选择');
-  } else {
-    pullFile(name);
-  }
 }
 
 let lastTransfer = { up: 0, down: 0, at: Date.now() };
@@ -955,19 +1061,19 @@ async function pollTransfer(burst) {
     const deltaBytes = ((up.done || 0) - lastTransfer.up) + ((down.done || 0) - lastTransfer.down);
     const speed = deltaBytes / dt;
     lastTransfer = { up: up.done || 0, down: down.done || 0, at: now };
-    if (speed > 0) state.bytes += 0;
-    if (bar && total > 0) bar.style.width = Math.min(100, Math.round((done / total) * 100)) + '%';
+
+    if (bar) bar.style.width = total > 0 ? Math.min(100, Math.round((done / total) * 100)) + '%' : '0%';
     if (status) {
       if (up.name && (up.done || 0) < (up.total || 0)) status.textContent = `正在上传: ${up.name}（${fmtBytes(up.done)} / ${fmtBytes(up.total)}）`;
       else if (down.name && (down.done || 0) < (down.total || 0)) status.textContent = `正在下载: ${down.name}（${fmtBytes(down.done)} / ${fmtBytes(down.total)}）`;
       else if (up.name || down.name) status.textContent = `传输完成: ${up.name || down.name}`;
-      else status.textContent = '传输队列空闲 · 点击文件右侧按钮开始直传';
+      else status.textContent = '传输队列空闲 · 点击文件右侧按钮开始点对点直传';
     }
-    if (speedText && speed > 0) {
-      speedText.textContent = '当前 ' + fmtSpeed(speed);
-      state.totalUp = Math.max(state.totalUp, up.done || 0);
-      state.totalDown = Math.max(state.totalDown, down.done || 0);
+    if (speedText) {
+      speedText.textContent = speed > 0 ? '当前 ' + fmtSpeed(speed) : '当前 —';
     }
+    state.totalUp = Math.max(state.totalUp, up.done || 0);
+    state.totalDown = Math.max(state.totalDown, down.done || 0);
   } catch (e) {}
   if (burst) setTimeout(() => pollTransfer(false), 300);
 }
@@ -980,48 +1086,48 @@ function injectSettingsCards() {
   card.id = 'netSettingsCard';
   card.className = 'vanta-card p-5 space-y-4';
   card.innerHTML = `
-    <h3 class="text-[14.5px] font-semibold">网络与中继</h3>
-    <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+    <h3 class="settings-card-title">网络、中继与账号</h3>
+    <div class="settings-row">
       <div>
-        <div class="text-[13.5px] font-medium">中继服务器</div>
-        <div class="text-[12px]" style="color: var(--text-secondary);">控制别人时走这个地址（TLS 指纹首次连接自动记住）</div>
+        <div class="settings-row-title">中继服务器</div>
+        <div class="settings-row-sub">跨网控制时走此中继节点（TLS 证书指纹首次连接自动信任）</div>
       </div>
       <div class="flex items-center gap-2">
-        <input id="setRelayHost" class="acct-input" style="width:150px;height:34px;font-family:monospace;" placeholder="192.168.1.1" />
-        <input id="setRelayPort" class="acct-input" style="width:78px;height:34px;" placeholder="9000" />
+        <input id="setRelayHost" class="acct-input font-mono-code" style="width:155px;height:34px;" placeholder="中继 IP 或域名" />
+        <input id="setRelayPort" class="acct-input font-mono-code" style="width:76px;height:34px;" placeholder="9000" />
         <label class="flex items-center gap-1.5 text-[12px]" style="color: var(--text-secondary);">
           <input id="setRelayTls" type="checkbox" class="w-4 h-4" /> TLS
         </label>
       </div>
     </div>
-    <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+    <div class="settings-row">
       <div>
-        <div class="text-[13.5px] font-medium">本机监听端口</div>
-        <div class="text-[12px]" style="color: var(--text-secondary);">别人直连本机时用的端口</div>
+        <div class="settings-row-title">本机直连监听端口</div>
+        <div class="settings-row-sub">局域网直连本机时使用的 TCP 端口</div>
       </div>
-      <input id="setHostPort" class="acct-input" style="width:90px;height:34px;" placeholder="8899" />
+      <input id="setHostPort" class="acct-input font-mono-code" style="width:92px;height:34px;" placeholder="8899" />
     </div>
-    <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+    <div class="settings-row">
       <div>
-        <div class="text-[13.5px] font-medium">开机自启 / 防休眠</div>
-        <div class="text-[12px]" style="color: var(--text-secondary);">长时间挂机被控时建议都打开</div>
+        <div class="settings-row-title">开机自启与防休眠</div>
+        <div class="settings-row-sub">无人值守挂机被控时建议开启</div>
       </div>
-      <div class="flex items-center gap-3 text-[12px]" style="color: var(--text-secondary);">
-        <label class="flex items-center gap-1.5"><input id="setAutoStart" type="checkbox" class="w-4 h-4" /> 自启</label>
-        <label class="flex items-center gap-1.5"><input id="setPreventSleep" type="checkbox" class="w-4 h-4" /> 防休眠</label>
+      <div class="flex items-center gap-4 text-[12.5px]" style="color: var(--text-secondary);">
+        <label class="flex items-center gap-1.5 cursor-pointer"><input id="setAutoStart" type="checkbox" class="w-4 h-4" /> 开机自启</label>
+        <label class="flex items-center gap-1.5 cursor-pointer"><input id="setPreventSleep" type="checkbox" class="w-4 h-4" /> 阻止系统休眠</label>
       </div>
     </div>
-    <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+    <div class="settings-row">
       <div>
-        <div class="text-[13.5px] font-medium">被控服务</div>
-        <div class="text-[12px]" style="color: var(--text-secondary);">允许别人控制本机，并在账号里显示验证码</div>
+        <div class="settings-row-title">本机被控服务</div>
+        <div class="settings-row-sub">允许其他授权设备通过识别码控制本机</div>
       </div>
-      <button id="setHostToggle" class="mini-btn">切换</button>
+      <button id="setHostToggle" class="mini-btn">开启 / 停止</button>
     </div>
-    <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+    <div class="settings-row">
       <div>
-        <div class="text-[13.5px] font-medium">账号</div>
-        <div id="setAcctText" class="text-[12px]" style="color: var(--text-secondary);">未登录</div>
+        <div class="settings-row-title">当前 VANTA 账号</div>
+        <div id="setAcctText" class="settings-row-sub">未登录</div>
       </div>
       <div class="flex gap-2">
         <button id="setAcctBtn" class="mini-btn">登录 / 切换</button>
@@ -1029,13 +1135,14 @@ function injectSettingsCards() {
       </div>
     </div>`;
   page.prepend(card);
+
   $('setHostToggle').onclick = () => toggleHostService();
   if ($('codecSelect')) {
     $('codecSelect').onchange = async () => {
       const id = Number($('codecSelect').value);
       try {
         await invoke('set_codec', { codec: id });
-        showToast(id === 1 ? '已请求 H.265 编码' : '已切回 H.264 编码');
+        showToast(id === 1 ? '已请求 H.265 编码' : '已切换至 H.264 编码');
       } catch (e) { showToast('切换编码失败: ' + e); }
     };
   }
@@ -1043,7 +1150,7 @@ function injectSettingsCards() {
   $('setLogoutBtn').onclick = () => logoutAccount();
   ['setRelayHost', 'setRelayPort', 'setRelayTls', 'setHostPort', 'setAutoStart', 'setPreventSleep'].forEach((id) => {
     const el = $(id);
-    el.onchange = saveSettingsFromUI;
+    if (el) el.onchange = saveSettingsFromUI;
   });
 }
 
@@ -1084,18 +1191,20 @@ async function saveSettingsFromUI() {
   }
 }
 
-/* ==================== 事件 ==================== */
+/* ==================== 事件监听 ==================== */
 function bindEvents() {
   listen('vanta:connected', (e) => {
     state.connected = true;
     const p = e.payload || {};
     if (p.device) { state.wsName = p.device; $('workspaceDeviceName').textContent = p.device; }
-    // 设备 ID 用账号里的真实 ID（连上后覆盖原型里的假码）
-    const realId = (state.wsId || (state.acct && state.acct.deviceId) || '');
+    const realId = (state.wsId || getLocalDeviceId());
     if (realId && $('workspaceDeviceId')) $('workspaceDeviceId').textContent = realId;
-    if ($('workspaceEmpty')) $('workspaceEmpty').classList.add('hidden');
+    updateWorkspaceLiveUI(true);
     if ($('remotePaneTitle')) $('remotePaneTitle').textContent = '远程 · ' + (state.wsName || '设备');
-    if ($('remotePaneBadge')) { $('remotePaneBadge').textContent = '已连接'; $('remotePaneBadge').className = 'text-[11px] px-2 py-0.5 rounded-md badge-online'; }
+    if ($('remotePaneBadge')) {
+      $('remotePaneBadge').textContent = '已连接';
+      $('remotePaneBadge').className = 'text-[11px] px-2 py-0.5 rounded-md badge-online';
+    }
     startFrameLoop();
     refreshRemoteList(state.remotePath);
   });
@@ -1103,8 +1212,11 @@ function bindEvents() {
   listen('vanta:closed', () => {
     state.connected = false;
     stopFrameLoop();
-    if ($('workspaceEmpty')) $('workspaceEmpty').classList.remove('hidden');
-    if ($('remotePaneBadge')) { $('remotePaneBadge').textContent = '未连接'; $('remotePaneBadge').className = 'text-[11px] px-2 py-0.5 rounded-md badge-offline'; }
+    updateWorkspaceLiveUI(false);
+    if ($('remotePaneBadge')) {
+      $('remotePaneBadge').textContent = '未连接';
+      $('remotePaneBadge').className = 'text-[11px] px-2 py-0.5 rounded-md badge-offline';
+    }
     state.privacy = false;
     setPrivacyHint(false);
     const btn = $('curtainBtn');
@@ -1127,7 +1239,7 @@ function bindEvents() {
     const box = $('remoteFileList');
     if (box) {
       box.innerHTML = state.remotes.map((f) => fileRow(f, 'down')).join('') ||
-        '<div class="text-[12px] p-3" style="color: var(--text-muted);">目录是空的</div>';
+        '<div class="text-[12px] p-4 text-center" style="color: var(--text-muted);">远程目录为空</div>';
       box.querySelectorAll('.file-row').forEach((row) => {
         const f = state.remotes.find((x) => x.name === row.dataset.name);
         if (!f) return;
@@ -1150,7 +1262,7 @@ function bindEvents() {
   listen('vanta:pull', (e) => {
     const p = e.payload || {};
     if (p.state === 'begin') showToast('开始接收 ' + p.name);
-    if (p.state === 'done') { showToast('文件已保存到 Downloads\\VANTA'); refreshLocalList(); }
+    if (p.state === 'done') { showToast('文件已保存至 Downloads\\VANTA'); refreshLocalList(); }
     if (p.state === 'error') showToast('下载失败: ' + (p.msg || ''));
   });
 
@@ -1158,11 +1270,11 @@ function bindEvents() {
 
   listen('vanta:clip', (e) => {
     const t = (e.payload || {}).text || '';
-    if (t) showToast('对端剪贴板: ' + String(t).slice(0, 40));
+    if (t) showToast('对端剪贴板已同步: ' + String(t).slice(0, 36));
   });
 }
 
-/* ==================== 启动 ==================== */
+/* ==================== 启动入口 ==================== */
 async function boot() {
   const theme = localStorage.getItem('vanta.theme');
   if (theme === 'light') applyTheme(true);
@@ -1173,24 +1285,24 @@ async function boot() {
   await loadSettings();
   await refreshHostStatus();
   startPingLoop();
-  startFrameLoop();
   renderDashboard();
   pollTransfer(false);
   setInterval(() => pollTransfer(false), 2000);
   setInterval(() => { if (state.connected) refreshHostStatus(); }, 8000);
-  // 账号弹层里的三个按钮改成真实行为
-  const pop = $('accountPopover');
-  if (pop) {
-    const btns = pop.querySelectorAll('button');
-    if (btns[0]) btns[0].onclick = () => { closeAccountMenu(); openAccountModal(); };
-    if (btns[1]) btns[1].onclick = () => { closeAccountMenu(); refreshAccount().then(() => showToast('已同步最新设备列表')); };
-    if (btns[2]) btns[2].onclick = () => { closeAccountMenu(); logoutAccount(); };
+
+  // 账号下拉菜单按钮绑定
+  if ($('popSwitchBtn')) $('popSwitchBtn').onclick = () => { closeAccountMenu(); openAccountModal(); };
+  if ($('popSyncBtn')) $('popSyncBtn').onclick = () => { closeAccountMenu(); refreshAccount().then(() => showToast('已同步最新设备列表')); };
+  if ($('popLogoutBtn')) $('popLogoutBtn').onclick = () => { closeAccountMenu(); logoutAccount(); };
+
+  // 侧边栏账号卡片点击
+  if ($('sideAccountCard')) {
+    $('sideAccountCard').onclick = (e) => {
+      e.stopPropagation();
+      openAccountModal();
+    };
   }
-  // 侧栏账号卡
-  const sideCard = document.querySelector('aside .btn-native');
-  if (sideCard) sideCard.onclick = (e) => { e.stopPropagation(); openAccountModal(); };
-  // 首页被控开关
-  if ($('hostPill')) $('hostPill').onclick = () => toggleHostService();
+
   syncMaxClass();
 }
 

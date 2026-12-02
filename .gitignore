@@ -1,4 +1,4 @@
-# 构建产物（可重新生成）
+﻿# 构建产物（可重新生成）
 out/
 
 # 下载的 Android SDK / 构建工具链（体积大，可复现）
@@ -38,3 +38,9 @@ account.key
 *.iml
 .DS_Store
 Thumbs.db
+
+# PowerShell 里 "2>NUL" 会生成名为 NUL 的文件，git 无法索引
+NUL
+
+# memsearch 索引
+.memsearch/

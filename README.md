@@ -2,9 +2,9 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 两端各自独立发版：**桌面端 0.7.0（macOS 风格新界面）** · **安卓端 2.0.2（Flutter 界面）/ 1.11（Java 界面）**，版本号互不要求一致。
+> 两端各自独立发版：**桌面端 0.8.0（macOS Sonoma 风格新界面）** · **安卓端 2.0.2（Flutter 界面）/ 1.11（Java 界面）**，版本号互不要求一致。
 
-**下载**：[桌面端 Tauri 0.7.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.7.0) · [安卓端 2.0.2（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
+**下载**：[桌面端 Tauri 0.8.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.8.0) · [安卓端 2.0.2（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
 
 <p align="center">
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
@@ -24,7 +24,7 @@
 | 文件 | 双向：控制端推送文件到被控端；控制端浏览被控端目录并下载 |
 | 连接 | 局域网直连（PIN 鉴权）；公网中继（TLS 1.2 + 设备码，支持多设备与一次性码） |
 | 安全 | PIN 可自定义 + 有效期、单控制端、前台常驻通知、中继证书指纹固定、被控端强制 root |
-| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；界面按**网易 UU 远程**的桌面端风格重做：自绘标题栏 + 左侧分组导航（我的设备 / 远程协助 / 收藏设备 / 设置），浅色底 `#F0F5F8` + 卡片 `#F8FBFD` + 蓝色主色 `#3384FF`；「开始协助」页一屏搞定本机识别码、允许他人控制开关与对方连接四项；会话页画面 + 悬浮工具条 + 右侧画质/编码/声音/日志；文件页支持浏览下载、拖放上传、剪贴板；也可作为被控端被手机控制 |
+| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；界面按**网易 UU 远程**的桌面端风格重做：自绘标题栏 + 左侧分组导航（我的设备 / 远程协助 / 收藏设备 / 设置），浅色底 `#F0F5F8` + 卡片 `#F8FBFD` + 蓝色主色 `#3384FF`；「开始协助」页一屏搞定本机识别码、允许他人控制开关与对方连接四项；会话页画面 + 悬浮工具条 + 右侧画质/编码/声音/日志；文件页支持浏览下载、拖放上传、剪贴板；也可作为被控端被手机控制。安装包按 `Windows-Tauri` / `Windows-Java` / `Windows 7` / `安卓-Flutter` / `安卓-Java` 分类归档到 `D:\deepseek\VANTA-安装包` |
 | 界面 | 手机端按《VANTA 安卓端 UI 设计稿》：近黑底 `#0A0B0D` + 面板 `#121418` + 蓝色强调 `#6EA8FF` + 在线绿，系统字体、等宽数字、触控目标 ≥48dp |
 
 ### 手机端界面（手机端设计）
@@ -35,6 +35,16 @@
 
 设计稿文字版见 `docs/android-ui-spec.txt`，截图在 `docs/screenshots/`（`60`–`63`）。
 **不依赖 Gradle / AndroidX / Material**，`build.ps1` 直接调 aapt2、javac、d8、apksigner 打包。
+
+## 安装包分类归档
+
+构建成功后，新安装包会自动归档至 `D:\deepseek\VANTA-安装包`，按 `Windows-Tauri`、`Windows-Java`、`Windows 7`、`安卓-Flutter`、`安卓-Java` 分目录保存。原始构建产物保留在 `out/` 或各构建输出目录；归档会校验 SHA-256，同名不同内容时会加 hash 后缀保存。
+
+- Android Java：`build.ps1` 签名成功后自动归档；Flutter：Gradle `assembleRelease` 后自动归档。
+- Tauri：从 `pc-tauri/` 运行 `npm run build:archive`；普通 `npm run build` 只构建。
+- Java PC 安装器：`tools/pc-installer/build-installer.ps1` 构建后自动归档；Win7 包在完整/Lite 两个 ZIP 生成后运行 `tools/archive-win7.ps1`。
+- 手动补扫：`tools/archive-all-installers.ps1`。
+- 可设置 `VANTA_INSTALLERS_DIR` 覆盖默认归档根目录。
 
 ## 快速开始
 
@@ -118,36 +128,43 @@ Tauri 版需要 Windows 10+（Rust 1.78 起不再支持 Win7，WebView2 也已�
 - 构建环境与踩坑记录见 `docs/flutter-ui.md`
 - 旧的纯 Java 界面 APK 仍可用 `build.ps1` 构建
 
-## 桌面端界面（macOS 风格 · 0.7.0）
+## 桌面端界面（macOS Sonoma 风格 · 0.8.0）
 
-桌面端界面按定稿的高保真原型实现：磨砂侧栏 + 渐变卡片 + 底部胶囊标签 + 右上三色窗口圆点，
-原型里的模拟逻辑已全部换成真实调用。
+整块界面按 macOS Sonoma 视觉重写：246px 毛玻璃侧栏（`backdrop-filter: blur(28px) saturate(1.6)`）、
+14px 圆角无边框窗口 + 可拖拽标题栏、右上三色窗口圆点、渐变 Hero 卡、胶囊标签与底部弹出层，
+内置石墨黑与冷白两套主题。原型里的模拟数据已全部换成真实后端调用，控制台零报错。
 
-- **窗口**：三个圆点接原生最小化/最大化/关闭，标题栏与侧栏可拖拽，最大化自动切直角
-- **账号/设备**：登录注册、设备增删改查、在线心跳、每台设备真实 ping（lookup 往返毫秒）
-- **画面**：`#remoteDesktopCanvas` 渲染真实远程帧，鼠标移动/点击/键盘回传被控端，实时 RTT/fps/kbps
-- **文件**：本机目录浏览 + 远程目录浏览，分片真实传输，进度条与速度来自 `transfer_status`
+- **窗口**：三色圆点接原生最小化/最大化/关闭，标题栏与侧栏可拖拽，最大化自动切直角
+- **账号/设备**：登录注册、设备增删改查、在线心跳、每台设备真实 ping（lookup 往返毫秒），空列表有引导文案
+- **画面**：`#remoteDesktopCanvas` 渲染真实远程帧，鼠标移动/点击/键盘回传被控端，实时 fps / kbps / RTT
+- **文件**：左右双栏浏览本机与远程目录，分片真实传输，进度条与速度来自 `transfer_status`
 - **隐私黑屏**：下发 `T_PRIVACY` 指令，被控端物理屏幕亮度归零（断开自动恢复）
+- **外观**：顶部太阳/月亮按钮或设置页一键切换深浅色，选择存 `localStorage`
+
+<p align="center">
+  <img src="docs/screenshots/90-tauri-dashboard.png" width="60%" alt="桌面端 · 首页仪表盘">
+  <img src="docs/screenshots/91-tauri-devices.png" width="60%" alt="桌面端 · 我的设备">
+</p>
 
 细节与调试脚本见 `docs/desktop-ui.md`。
 
 ## 桌面端设置
 
-「设置」分四个标签，开关都是真生效的：
+设置页是一整页三张卡片，所有开关都是真生效的：
 
 <p align="center">
-  <img src="docs/screenshots/80-tauri-settings-general.png" width="46%" alt="设置 · 常规">
-  <img src="docs/screenshots/81-tauri-settings-security.png" width="46%" alt="设置 · 安全">
-  <img src="docs/screenshots/82-tauri-settings-network.png" width="46%" alt="设置 · 网络">
+  <img src="docs/screenshots/94-tauri-settings.png" width="46%" alt="设置页 · 石墨黑">
+  <img src="docs/screenshots/95-tauri-light.png" width="46%" alt="界面 · 冷白主题">
 </p>
 
-| 标签 | 项 | 实际行为 |
+| 卡片 | 项 | 实际行为 |
 |---|---|---|
-| 常规 | 开机自动启动 / 启动时自动开启被控服务 / 防止电脑休眠 | 写注册表 Run 键、启动即开被控、`SetThreadExecutionState` 挡休眠 |
-| 常规 | 检查更新 / 默认画质 | 打开 Releases 页；连上后自动套用省流/标准/高清 |
-| 安全 | 固定识别码 / 剪贴板 / 按键文字 / 断开所有远控 | 固定 6 位 PIN；不勾选时控制端的对应能力直接被拒 |
-| 键盘 | 会话快捷键 / 文字整段发送 | Ctrl+Alt+1~6 切画质、Ctrl+Alt+D 断开、Ctrl+Alt+V 粘贴 |
-| 网络 | 监听端口 / 默认中继 / 账号地址 | 改端口、中继地址（账号设备连接时用它） |
+| 连接与账号 | 中继服务器 / 本机直连监听端口 | 存入 `settings.json`，账号设备连接时用这套中继与端口 |
+| 连接与账号 | 开机自启 / 防止休眠 | 写注册表 Run 键、`SetThreadExecutionState` 挡休眠 |
+| 连接与账号 | 本机被控服务 / 当前账号 | 一键开关被控服务；登录、切换、退出账号 |
+| 外观与界面质感 | 窗口主题外观 | 石墨黑 / 冷白即时切换，重开沿用 |
+| 视频编码与安全协议 | 首选视频编码器 | 下发 `set_codec`，H.265 省带宽或 H.264 低延迟 |
+| 视频编码与安全协议 | 端到端零知识加密 | 协议内置 ChaCha20-Poly1305 + 证书指纹，固定开启 |
 
 设置在 `%APPDATA%\VANTA\settings.json`。
 

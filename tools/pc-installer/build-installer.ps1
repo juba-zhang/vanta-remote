@@ -1,4 +1,4 @@
-﻿# VANTA PC —— 打 Windows 单文件安装器（.exe）
+# VANTA PC —— 打 Windows 单文件安装器（.exe）
 #
 # 流程：jlink 精简运行时 → jpackage 生成原生启动器 → 7z 打包 → IExpress 封成单文件安装器
 # 不需要管理员权限，也不依赖 WiX / Inno Setup（jpackage --type exe 才需要 WiX，这里绕开）。
@@ -130,6 +130,14 @@ if (Test-Path $targetExe) { Remove-Item $targetExe -Force }
 & $iexpress /N /Q $sedPath | Out-Null
 Start-Sleep -Seconds 8
 if (-not (Test-Path $targetExe)) { throw "IExpress 未生成安装器: $targetExe" }
+
+$archiveScript = Join-Path $Root 'tools\archive-installers.ps1'
+if (-not (Test-Path -LiteralPath $archiveScript -PathType Leaf)) { throw "安装包归档脚本不存在：$archiveScript" }
+$archivedInstallers = @(& $archiveScript -Files $targetExe)
+if ($archivedInstallers.Count -ne 1 -or -not (Test-Path -LiteralPath $archivedInstallers[0] -PathType Leaf)) {
+    throw '安装器生成成功，但归档失败'
+}
+Write-Host "已归档: $($archivedInstallers[0])" -ForegroundColor Green
 
 $size = [math]::Round((Get-Item $targetExe).Length / 1MB, 1)
 Write-Host ""

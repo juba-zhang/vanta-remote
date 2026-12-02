@@ -159,6 +159,13 @@ if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
 Step '校验'
 & (Join-Path $BuildTools 'apksigner.bat') verify --print-certs $FinalApk 2>&1 | Select-Object -First 6 |
     ForEach-Object { Write-Host $_ }
+if ($LASTEXITCODE -ne 0) { throw 'APK 签名校验失败' }
+
+$archivedApks = @(& (Join-Path $Root 'tools\archive-installers.ps1') -Files $FinalApk)
+if ($archivedApks.Count -ne 1 -or -not (Test-Path -LiteralPath $archivedApks[0] -PathType Leaf)) {
+    throw 'APK 归档失败'
+}
+Write-Host "已归档: $($archivedApks[0])" -ForegroundColor Green
 
 $size = [math]::Round((Get-Item $FinalApk).Length / 1KB, 1)
 Write-Host "`n构建成功: $FinalApk ($size KB)" -ForegroundColor Green

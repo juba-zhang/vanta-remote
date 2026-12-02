@@ -49,6 +49,7 @@ cd D:\deepseek\Feiyu\flutter_app
 flutter pub get
 flutter build apk --release
 # 产物：flutter_app\build\app\outputs\flutter-apk\app-release.apk
+# Gradle assembleRelease 会自动归档到 D:\deepseek\VANTA-安装包\安卓-Flutter\
 ```
 
 ## 已踩过并修掉的坑

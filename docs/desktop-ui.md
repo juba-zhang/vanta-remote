@@ -1,14 +1,32 @@
-# 桌面端新版界面（高保真原型 → 生产接线）
+# 桌面端新版界面（macOS Sonoma 风格 · 0.8.0）
 
-界面来自 `VANTA-Remot新版UI-版本3.html`（macOS 风格：磨砂侧栏、渐变卡片、底部胶囊标签、
-右上三色窗口圆点）。原型里的模拟逻辑已全部替换为真实后端调用，文件在 `pc-tauri/ui/`：
+0.8.0 起界面换成 macOS Sonoma 视觉：246px 毛玻璃侧栏、14px 圆角无边框窗口、右上三色窗口圆点、
+渐变 Hero 卡、胶囊标签与底部弹出层，并内置石墨黑 / 冷白两套主题。文件在 `pc-tauri/ui/`：
 
 ```
-ui/index.html      原型结构（去掉了 Tailwind CDN 与 Google 字体）
-ui/tailwind.css    Tailwind CLI 预编译产物，离线可用
-ui/app.css         应用外壳样式（透明圆角窗口、长设备 ID 截断、登录弹窗等）
-ui/app.js          全部接线逻辑
+ui/index.html        页面结构（六个 page-view + 账号弹层 + 连接弹层）
+ui/tailwind.css      Tailwind CLI 预编译产物，离线可用
+ui/tailwind.src.css  Tailwind 源（改完样式用 npm run css 重新编译）
+ui/tailwind.config.js
+ui/app.css           设计系统：CSS 变量、毛玻璃、卡片、按钮、主题
+ui/app.js            全部接线逻辑
 ```
+
+历史备份：0.7.0 的旧界面在 `out/ui-v0.7.0-backup/`（不入库）。
+
+## 0. 接线修正记录
+
+新版界面由前端生成，最初有两处参数名与 Rust 命令签名不符，会静默失败，已修：
+
+| 位置 | 问题 | 修正 |
+|---|---|---|
+| `ui/app.js:635` | `invoke('disconnect')` 漏传必填 `reason`，被 `.catch(() => {})` 吞掉，Rust 侧实际没断 | `invoke('disconnect', { reason: '控制端主动断开' })` |
+| `ui/app.js:919` | `set_quality` 传 `{ bitrate, divisor }` | `{ bitrate: 24000000, drop: 1 }` / `{ bitrate: 8000000, drop: 2 }` |
+
+## 0.1 主题
+
+`applyTheme(light)` 切 `html.light-theme`，`toggleTheme()`（顶栏太阳/月亮按钮）与
+`setTheme('dark'|'light')`（设置页两个按钮）都写 `localStorage['vanta.theme']`，启动时恢复。
 
 ## 1. 窗口控制接管
 
@@ -63,6 +81,9 @@ ui/app.js          全部接线逻辑
 ## 冒烟脚本
 
 ```
+tools/account/ui-check.js        刷新后收集控制台错误 + 逐页截图 + 账号/文件/设置/弹窗体检
+tools/account/ui-layout.js       样式表加载、计算样式、逐页越界/横向滚动、文字裁切
+tools/account/ui-content.js      真实数据渲染（账号、设备、画布、设置回显、非法输入）
 tools/account/ui-smoke.js        界面元素 / 账号绑定
 tools/account/ui-visual.js       逐页截图 + 窗口最大化验证
 tools/account/final-check.js     连接 → 画面 → 文件 → 断开

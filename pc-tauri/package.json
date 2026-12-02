@@ -1,10 +1,11 @@
 {
   "name": "vanta-desktop",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "scripts": {
     "tauri": "tauri",
-    "build": "tauri build"
+    "build": "tauri build",
+    "build:archive": "tauri build && powershell -NoProfile -ExecutionPolicy Bypass -File ../tools/archive-tauri.ps1 -Root .."
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
