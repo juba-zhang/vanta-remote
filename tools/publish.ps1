@@ -1,5 +1,5 @@
 ﻿param(
-    # 要发布的端；all = 桌面 Tauri + 安卓 Flutter + 安卓 Java + 桌面 Java(Win7)
+    # 要发布的端；all = 桌面 Tauri + 安卓 Flutter（android / pc 为已停止维护的 Java 版本，仅在需要补发存档时显式指定）
     [ValidateSet('tauri', 'flutter', 'android', 'pc', 'all')]
     [string[]]$Target = @('all'),
 
@@ -21,11 +21,13 @@
 
 # VANTA 一条命令发版：构建 -> 归档 -> 提交 -> 打 tag -> 推送 -> 建 Release -> 上传资产
 #
-#   .\tools\publish.ps1                       # 四端全发（版本号各自从各自文件读）
+#   .\tools\publish.ps1                       # 发两端（桌面 Tauri + 安卓 Flutter，版本号各自从各自文件读）
 #   .\tools\publish.ps1 -Target tauri         # 只发桌面端
 #   .\tools\publish.ps1 -Target flutter -NoBuild
-#   .\tools\publish.ps1 -Commit -Target pc    # 顺手把改动提交掉再发
+#   .\tools\publish.ps1 -Commit -Target tauri # 顺手把改动提交掉再发
 #   .\tools\publish.ps1 -DryRun               # 只看计划
+#
+# 注：android（Java 轻量版）与 pc（Java/Win7 版）已停止维护，仍可显式 -Target 发存档版本。
 #
 # 重复执行是安全的：tag 已存在就复用、release 已存在就复用、同名同大小的资产跳过。
 
@@ -191,7 +193,10 @@ function Get-AutoNotes {
 
 function Get-TargetSpecs {
     param([string[]]$Keys)
-    if ($Keys -contains 'all') { $Keys = @('tauri', 'flutter', 'android', 'pc') }
+    if ($Keys -contains 'all') { $Keys = @('tauri', 'flutter') }
+    foreach ($k in @('android', 'pc')) {
+        if ($Keys -contains $k) { Write-Host "  注意：$k 版已停止维护，本次为存档版本补发" -ForegroundColor Yellow }
+    }
 
     $specs = @()
     if ($Keys -contains 'tauri') {

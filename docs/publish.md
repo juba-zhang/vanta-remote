@@ -1,17 +1,22 @@
 # 一条命令发版
 
 `tools/publish.ps1` 把「构建 → 归档 → 提交 → 打 tag → 推送 → 建 Release → 上传资产」串成一条命令，
-每一端各自从自己的版本号文件读版本，四端互不影响。
+每一端各自从自己的版本号文件读版本，互不影响。
+
+> 当前维护的是两端：`tauri`（桌面）与 `flutter`（安卓）。`android`（Java 轻量版）与 `pc`（Java / Win7 版）
+> **已停止维护**，默认的 `all` 不再包含它们；确实要补发存档版本时显式 `-Target android` / `-Target pc`。
 
 ## 用法
 
 ```powershell
-# 四端全发
+# 发两端（桌面 Tauri + 安卓 Flutter）
 .\tools\publish.ps1
 
 # 只发某端
 .\tools\publish.ps1 -Target tauri
 .\tools\publish.ps1 -Target flutter
+
+# 已停止维护的 Java 版本（仅补发存档）
 .\tools\publish.ps1 -Target android
 .\tools\publish.ps1 -Target pc
 
@@ -32,12 +37,12 @@
 
 ## 版本号与 tag
 
-| 端 | 版本号来源 | tag | 产物 → 归档目录 |
-|---|---|---|---|
-| `tauri` | `pc-tauri/src-tauri/tauri.conf.json` → `version` | `tauri-v<ver>` | `VANTA-Tauri-<ver>-Setup.exe` → `Windows-Tauri\` |
-| `flutter` | `flutter_app/android/app/build.gradle` → `versionName` | `android-v<ver>` | `vanta-flutter-v<ver>.apk` → `安卓-Flutter\` |
-| `android` | `AndroidManifest.xml` → `android:versionName` | `android-v<ver>` | `vanta-v<ver>.apk` → `安卓-Java\` |
-| `pc` | `pc/src/com/vanta/pc/VantaPc.java` → `VERSION` | `pc-v<ver>` | `VANTA-PC-<ver>-win7-{full,lite}.zip` → `Windows 7\` |
+| 端 | 版本号来源 | tag | 产物 → 归档目录 | 状态 |
+|---|---|---|---|---|
+| `tauri` | `pc-tauri/src-tauri/tauri.conf.json` → `version` | `tauri-v<ver>` | `VANTA-Tauri-<ver>-Setup.exe` → `Windows-Tauri\` | 维护中 |
+| `flutter` | `flutter_app/android/app/build.gradle` → `versionName` | `android-v<ver>` | `vanta-flutter-v<ver>.apk` → `安卓-Flutter\` | 维护中 |
+| `android` | `AndroidManifest.xml` → `android:versionName` | `android-v<ver>` | `vanta-v<ver>.apk` → `安卓-Java\` | 已停止维护 |
+| `pc` | `pc/src/com/vanta/pc/VantaPc.java` → `VERSION` | `pc-v<ver>` | `VANTA-PC-<ver>-win7-{full,lite}.zip` → `Windows 7\` | 已停止维护 |
 
 归档根目录默认 `D:\deepseek\VANTA-安装包`，可用 `$env:VANTA_INSTALLERS_DIR` 覆盖；
 工具链根目录默认 `D:\1ruanjian\vanta-dev`，可用 `$env:VANTA_DEV_ROOT` 覆盖。

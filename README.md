@@ -1,18 +1,22 @@
 # VANTA
 
-安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
+安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 两端各自独立发版：**桌面端 0.8.0（macOS Sonoma 风格新界面）** · **安卓端 2.0.2（Flutter 界面）/ 1.11（Java 界面）**，版本号互不要求一致。
+> 目前维护的只有两端：**桌面端 0.8.0（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.0.2（Flutter 界面）**，版本号互不要求一致。
+> 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.8.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.8.0) · [安卓端 2.0.2（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
+**下载**：[桌面端 Tauri 0.8.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.8.0) · [安卓端 2.0.2（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2)
+
+<sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 
 <p align="center">
-  <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
-  <img src="docs/screenshots/32-new-host.png" width="30%" alt="被控端">
-  <img src="docs/screenshots/35-immersive.png" width="30%" alt="会话">
-  <img src="docs/screenshots/70-pc-uu-assist.png" width="60%" alt="PC 客户端 · 远程协助">
-  <img src="docs/screenshots/72-pc-uu-session.png" width="60%" alt="PC 客户端 · 远程控制">
+  <img src="docs/screenshots/90-tauri-dashboard.png" width="49%" alt="桌面端 · 首页">
+  <img src="docs/screenshots/91-tauri-devices.png" width="49%" alt="桌面端 · 我的设备">
+  <img src="docs/screenshots/92-tauri-workspace.png" width="49%" alt="桌面端 · 远程会话">
+  <img src="docs/screenshots/95-tauri-light.png" width="49%" alt="桌面端 · 浅色主题">
 </p>
+
+<sub>安卓端 Flutter 界面截图待补（`docs/screenshots/30`–`35` 是上一代 Java 界面，仅存档）。</sub>
 
 ## 特性
 
@@ -24,89 +28,83 @@
 | 文件 | 双向：控制端推送文件到被控端；控制端浏览被控端目录并下载 |
 | 连接 | 局域网直连（PIN 鉴权）；公网中继（TLS 1.2 + 设备码，支持多设备与一次性码） |
 | 安全 | PIN 可自定义 + 有效期、单控制端、前台常驻通知、中继证书指纹固定、被控端强制 root |
-| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；界面按**网易 UU 远程**的桌面端风格重做：自绘标题栏 + 左侧分组导航（我的设备 / 远程协助 / 收藏设备 / 设置），浅色底 `#F0F5F8` + 卡片 `#F8FBFD` + 蓝色主色 `#3384FF`；「开始协助」页一屏搞定本机识别码、允许他人控制开关与对方连接四项；会话页画面 + 悬浮工具条 + 右侧画质/编码/声音/日志；文件页支持浏览下载、拖放上传、剪贴板；也可作为被控端被手机控制。安装包按 `Windows-Tauri` / `Windows-Java` / `Windows 7` / `安卓-Flutter` / `安卓-Java` 分类归档到 `D:\deepseek\VANTA-安装包` |
-| 界面 | 手机端按《VANTA 安卓端 UI 设计稿》：近黑底 `#0A0B0D` + 面板 `#121418` + 蓝色强调 `#6EA8FF` + 在线绿，系统字体、等宽数字、触控目标 ≥48dp |
+| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；界面按 **macOS Sonoma** 风格重做：毛玻璃侧栏 + 圆角无边框窗口 + 渐变 Hero 卡 + 深浅两套主题；安装包按 `Windows-Tauri`、`安卓-Flutter` 分类归档到 `D:\deepseek\VANTA-安装包`（`Windows-Java`、`Windows 7`、`安卓-Java` 为历史存档） |
+| 界面 | 手机端按《VANTA Flutter Android 仿 iOS》设计：深/浅双主题（`#000` 底 + `#222` 卡片 / `#F4F5F8` 底 + 白卡）、底部胶囊标签栏、圆角分组卡片、渐变 Hero 卡、底部弹出连接面板，系统字体、等宽数字、触控目标 ≥48dp |
 
-### 手机端界面（手机端设计）
+### 手机端界面（Flutter · iOS 风格）
 
-- **首页**：两张大卡片二选一 —— 主控端（免 root）/ 被控端（标「需 root」）；最近连接在下方，**点一下回填参数、长按删除**
-- **被控端**：顶部状态 → 大号等宽 PIN（点按复制）→ 剩余有效期 → 「本机信息」卡（地址 / 传输方式 / root 状态 + 声音转发开关）→ 设置与日志 → 最底部「启动被控服务」（运行中变为红色描边的「停止被控服务」）
-- **主控会话**：沿用原版布局（`≡` 菜单、顶部帧率码率、底部五个按钮），连上自动全屏
+- **底部胶囊标签栏**：首页 / 设备 / 传输 / 设置，深色与浅色两套主题可切换
+- **首页**：渐变 Hero 卡 + 两张入口卡（开始远程控制 / 被控模式，后者标「需 root」）+「设备状态」指标卡 + 最近连接
+- **设备**：添加设备（IP / 设备码）、开启被控模式、账号设备列表
+- **传输**：发送文件、浏览远程文件、传输任务列表
+- **设置**：账号与设备同步入口 + 偏好设置
 
-设计稿文字版见 `docs/android-ui-spec.txt`，截图在 `docs/screenshots/`（`60`–`63`）。
-**不依赖 Gradle / AndroidX / Material**，`build.ps1` 直接调 aapt2、javac、d8、apksigner 打包。
+界面全部在 `flutter_app/lib/main.dart`；被控端与主控会话是**原生 Activity**（视频帧不跨 MethodChannel 传），点入口后经 `vanta/native` 拉起，那部分仍是 `src/com/vanta/remote/` 的 Java 代码。
+构建与踩坑记录见 `docs/flutter-ui.md`；`docs/screenshots/` 的 `30`–`35` 是上一代纯 Java 界面，仅作存档。
 
 ## 安装包分类归档
 
-构建成功后，新安装包会自动归档至 `D:\deepseek\VANTA-安装包`，按 `Windows-Tauri`、`Windows-Java`、`Windows 7`、`安卓-Flutter`、`安卓-Java` 分目录保存。原始构建产物保留在 `out/` 或各构建输出目录；归档会校验 SHA-256，同名不同内容时会加 hash 后缀保存。
+构建成功后，新安装包会自动归档至 `D:\deepseek\VANTA-安装包`，当前维护的只有 `Windows-Tauri` 与 `安卓-Flutter` 两个目录；`Windows-Java`、`Windows 7`、`安卓-Java` 是历史存档目录，不会再新增文件。原始构建产物保留在 `out/` 或各构建输出目录；归档会校验 SHA-256，同名不同内容时会加 hash 后缀保存。
 
-- Android Java：`build.ps1` 签名成功后自动归档；Flutter：Gradle `assembleRelease` 后自动归档。
+- Android Flutter：Gradle `assembleRelease` 后自动归档。
 - Tauri：从 `pc-tauri/` 运行 `npm run build:archive`；普通 `npm run build` 只构建。
-- Java PC 安装器：`tools/pc-installer/build-installer.ps1` 构建后自动归档；Win7 包在完整/Lite 两个 ZIP 生成后运行 `tools/archive-win7.ps1`。
 - 手动补扫：`tools/archive-all-installers.ps1`。
 - 可设置 `VANTA_INSTALLERS_DIR` 覆盖默认归档根目录。
 - 改过 `tools/*.ps1` 后跑一次 `tools/check-ps1-bom.ps1`：Windows PowerShell 5.1 读无 BOM 的 UTF-8 中文脚本会按 GBK 解析而报「字符串缺少终止符」，很多编辑器保存时会丢 BOM。
 
 ## 快速开始
 
-1. 下载 APK：[**Releases → 最新版 APK**](https://github.com/juba-zhang/vanta-remote/releases/latest)（或仓库内 `dist/`），两台手机都安装（Android 7.0+）。
-2. **被控端**：打开 App → 点「被控端」大卡片 → 允许 root 授权（KernelSU / Magisk）→ 点底部「启动被控服务」，记下屏幕上的大号 PIN。
-3. **控制端**：点「主控端」大卡片 → 填被控端局域网 IP + PIN → 点「连接」。
+1. 下载 APK：[**Releases → 安卓端 2.0.2**](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2)，两台手机都安装（Android 7.0+）。
+2. **被控端**：打开 App → 底部「设备」→ 开启被控模式 → 允许 root 授权（KernelSU / Magisk）→ 点「启动被控服务」，记下屏幕上的大号 PIN。
+3. **控制端**：在「首页」点「开始远程控制」→ 填被控端局域网 IP / 端口 / PIN → 点「连接」。
 
 跨网时把被控端切到「公网中继」：填中继地址、端口、设备码；控制端填同样的三项 + PIN。
 
-### PC 端（可选）
+### 桌面端（可选）
 
-两种方式任选：
+装 Tauri 版即可（需要 Windows 10+ 与 WebView2）：
 
-- **安装包（推荐）**：双击 `out/VANTA-PC-2.4-Setup.exe`，按提示安装。会装到 `%LOCALAPPDATA%\Programs\VANTA PC`，自动创建桌面与开始菜单快捷方式，可从「应用和功能」卸载（也可用安装目录里的 `uninstall.cmd`）。无需单独装 JDK。
-- **便携版**：`java -jar dist/vanta-pc.jar`（需 JDK 17+）；也可命令行直连：`java -jar vanta-pc.jar 192.168.1.23 8899 123456`。
+- 下载 [`VANTA-Tauri-0.8.0-Setup.exe`](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.8.0) 双击安装；`/S` 可静默安装。
+- 控制手机：「我的设备」里点账号设备直接连，或在「远程协助」页填对方 24 位设备识别码 + 6 位验证码。
+- 被手机控制：「远程协助」页点「开启本机被控服务」，把本机识别码与 6 位验证码发给手机端即可。
 
-- **控制手机**：左侧「开始协助」页填对方地址 / 端口 / 识别码，点「连接」；鼠标点击拖拽即触摸，键盘直接输入。
-- **被手机控制**：同一个「开始协助」页，右上「允许他人远程协助」打开即可，屏幕上的本机识别码与「复制并分享」给手机端；手机连过来就能看到电脑画面并操作鼠标键盘。
-
-**画面解码**：安装包内置 `ffmpeg.exe`，PC 端直接解手机发来的 H.264/H.265（4–8 Mbps、30 fps 级），比 JPEG 直传省带宽、帧率更高；便携版需要自备 ffmpeg（放在 `vanta-pc.jar` 同目录，或加入 PATH）。设置页可在「自动 / ffmpeg / JPEG」间切换，找不到 ffmpeg 时自动回退 JPEG（约 8–10 fps、100–200 KB/帧）。
+> 旧的纯 Java 桌面端（含 Win7 包）**已停止维护**：安装包在 [`pc-v2.5`](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)，源码在 `pc/`，仅作存档，不再修 bug 也不再发版。
 
 
 ## 桌面端（Tauri 版，推荐）
 
-`pc-tauri/` 是用 Tauri（Rust + Web 前端）重写的桌面客户端，界面沿用网易 UU 远程的设计语言：
+`pc-tauri/` 是用 Tauri（Rust + Web 前端）写的桌面客户端，0.8.0 起界面按 macOS Sonoma 风格重做：
 
 | 项 | 说明 |
 |---|---|
 | 技术栈 | Rust 负责协议/解码/中继，HTML+CSS 负责界面；WebView2 渲染 |
-| 安装包 | `VANTA_0.1.0_x64-setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
+| 安装包 | `VANTA-Tauri-0.8.0-Setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
 | 主程序 | `vanta-desktop.exe`（约 6.4 MB，无需安装 JDK） |
-| 页面 | 我的设备 / 开始协助 / 收藏设备 / 文件传输 / 设置 / 远程会话 |
-| 连接 | 局域网直连 + 公网中继（TLS 1.2、证书指纹 TOFU、FYR1 设备码配对） |
+| 页面 | 首页仪表盘 / 我的设备 / 远程协助 / 远程控制工作区 / 文件传输 / 设置 |
+| 连接 | 局域网直连 + 公网中继（TLS 1.2、证书指纹 TOFU、设备码配对） |
 | 画面 | ffmpeg 解 H.264/H.265（找不到 ffmpeg 自动回退 JPEG 直传） |
 | 文件 | 浏览被控端目录、下载到 `%USERPROFILE%\Downloads\VANTA`、推送本机文件 |
-| 其它 | 触摸/键盘注入、剪贴板读写、画质 6 档、编码切换、心跳保活 |
-| 被控端 | PC 也能被手机控制：`允许他人远程协助` 开启后监听端口并生成 6 位识别码，ffmpeg gdigrab 采集桌面推 JPEG 帧，手机端的触摸/按键映射为 Windows 鼠标键盘（SendInput） |
+| 其它 | 触摸/键盘注入、剪贴板读写、画质 6 档、编码切换、隐私黑屏、心跳保活 |
+| 被控端 | PC 也能被手机控制：「远程协助」页开启本机被控服务后监听端口并生成 6 位验证码，ffmpeg gdigrab 采集桌面推 JPEG 帧，手机端的触摸/按键映射为 Windows 鼠标键盘（SendInput） |
 
-构建（需要 Rust 1.77+ 与 VS Build Tools）：
+构建与调试命令见下面的[构建](#构建)一节。
 
-```powershell
-cd pc-tauri
-npm install
-npx tauri build      # 产物在 src-tauri/target/release/
-```
+## 已停止维护的版本
 
-调试：`VANTA_DEBUG=1` 打印解码帧统计；`VANTA_AUTOCONNECT=host:port:pin` 或 `VANTA_AUTOCONNECT=relay:host:port:pin:device:1` 可直接连。
+纯 Java 的两端自 2026-12 起停止维护：代码留在仓库里作存档，不再修 bug、不再发版。
 
-旧版纯 Java 客户端仍在 `pc/`，功能等价，保留用于对照。
-## Windows 7 兼容版
+| 版本 | 最后发布 | 说明 |
+|---|---|---|
+| 安卓 Java 界面版 | [`android-v1.11`](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) | `src/` 里的自绘 UI + `build.ps1`（无需 Gradle / AndroidX） |
+| 桌面 Java 版 | [`pc-v2.5`](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5) | `pc/`，JDK 8 即可运行 |
+| Windows 7 包 | [`pc-v2.5`](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5) | `VANTA-PC-2.5-win7-{full,lite}.zip`，内含 JRE 8，解压双击 `VANTA PC.bat` |
 
-Tauri 版需要 Windows 10+（Rust 1.78 起不再支持 Win7，WebView2 也已停止支持 Win7）。
-跑 Win7 请用纯 Java 桌面端：解压 `VANTA-PC-2.5-win7-full.zip`（自带 Java 8 运行时和 ffmpeg）
-或 `-lite.zip`（不带 ffmpeg，回退 JPEG），双击 `VANTA PC.bat` 启动，不用装 Java。
-2.5 起该版本也接了账号体系（登录 / 账号设备列表 / lookup 校验 / 连接）。
-
-构建方法与已验证项见 `docs/win7.md`。
+Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7，WebView2 也已停止支持 Win7）。
+存档文档：`docs/win7.md`（Win7 构建与实测）、`docs/android-ui-spec.txt`（Java 界面设计稿）。
 
 ## 账号体系
 
-桌面端（Tauri 0.5.0）接的是统一账号服务，服务器地址写死在常量 `API_BASE`（`pc-tauri/src-tauri/src/api.rs`），
+桌面端（Tauri 0.8.0）接的是统一账号服务，服务器地址写死在常量 `API_BASES`（`pc-tauri/src-tauri/src/api.rs`，局域网 `http://192.168.1.1:9100` 优先、不可达自动切 `http://10.133.122.188:9100`），
 界面里不提供自定义地址：
 
 - 启动自动检查本地 token（有效期 7 天），没登录直接进登录页
@@ -127,7 +125,7 @@ Tauri 版需要 Windows 10+（Rust 1.78 起不再支持 Win7，WebView2 也已�
 - 工程：`flutter_app/`（独立 Gradle 工程，applicationId `com.vanta.remote`，复用仓库 `src/` 与 `res/`）
 - 桥接：MethodChannel `vanta/native` → `ControllerActivity` / `HostActivity` / `AccountActivity`
 - 构建环境与踩坑记录见 `docs/flutter-ui.md`
-- 旧的纯 Java 界面 APK 仍可用 `build.ps1` 构建
+- 旧的纯 Java 界面 APK **已停止维护**，最后版本在 `android-v1.11` 存档；`build.ps1` 保留仍能构建老界面
 
 ## 桌面端界面（macOS Sonoma 风格 · 0.8.0）
 
@@ -181,21 +179,31 @@ java -jar dist/vanta-relay.jar --port 9000 --tls-auto   # 首次自动生成自�
 
 ## 构建
 
-需要 JDK 17+ 与 Android SDK（build-tools 35 / platform 35）；脚本用 PowerShell：
+**安卓端（Flutter，当前版本）**：需要 Flutter 3.24.x + JDK 17 + Gradle 8.12（工程自带 wrapper），缓存路径必须纯英文，细节见 `docs/flutter-ui.md`：
 
 ```powershell
-.\build.ps1                 # → out\vanta-v1.7.apk
-.\build.ps1 -Relay -Probe    # 另外产出中继 jar 与 root 探针 jar
+cd flutter_app
+flutter build apk --release      # → build/app/outputs/flutter-apk/app-release.apk
 ```
 
-SDK 与 JDK 路径可用 `-SdkRoot` / `-JdkHome` 指定。签名默认使用自动生成的调试证书，正式分发请换成自己的。
+**桌面端（Tauri）**：需要 Rust 1.77+ 与 VS Build Tools：
+
+```powershell
+cd pc-tauri
+npm install
+npx tauri build                  # 产物在 src-tauri/target/release/
+```
+
+调试：`VANTA_DEBUG=1` 打印解码帧统计；`VANTA_AUTOCONNECT=host:port:pin` 或 `VANTA_AUTOCONNECT=relay:host:port:pin:device:1` 可直接连。
+
+**存档版本（不再维护）**：Java 安卓版用 `.\build.ps1`（JDK 17+ 与 Android SDK build-tools 35 / platform 35，脚本直接调 aapt2、javac、d8、apksigner，不依赖 Gradle），路径可用 `-SdkRoot` / `-JdkHome` 指定；Java 桌面端与 Win7 包见 `docs/win7.md`。
 
 ## 发版（一条命令）
 
 版本号改完之后跑一条命令，自动完成：构建 → 归档安装包 → 提交 → 打 tag → 推送 → 建 GitHub Release → 上传安装包。
 
 ```powershell
-.\tools\publish.ps1                     # 四端全发（各端版本号各读各的）
+.\tools\publish.ps1                     # 发两端（桌面 Tauri + 安卓 Flutter，各读各的版本号）
 .\tools\publish.ps1 -Target tauri       # 只发桌面 Tauri 端
 .\tools\publish.ps1 -Target flutter     # 只发安卓 Flutter 端
 .\tools\publish.ps1 -Target tauri -NoBuild   # 不重新构建，用现有产物补发
@@ -204,13 +212,14 @@ SDK 与 JDK 路径可用 `-SdkRoot` / `-JdkHome` 指定。签名默认使用自�
 
 版本号从哪读、对应什么 tag：
 
-| 端 | 版本号文件 | tag |
-|---|---|---|
-| 桌面 Tauri | `pc-tauri/src-tauri/tauri.conf.json` | `tauri-v*` |
-| 安卓 Flutter | `flutter_app/android/app/build.gradle`（versionName） | `android-v*` |
-| 安卓 Java | `AndroidManifest.xml`（android:versionName） | `android-v*` |
-| 桌面 Java（Win7） | `pc/src/com/vanta/pc/VantaPc.java`（`VERSION`） | `pc-v*` |
+| 端 | 版本号文件 | tag | 状态 |
+|---|---|---|---|
+| 桌面 Tauri | `pc-tauri/src-tauri/tauri.conf.json` | `tauri-v*` | 维护中 |
+| 安卓 Flutter | `flutter_app/android/app/build.gradle`（versionName） | `android-v*` | 维护中 |
+| 安卓 Java | `AndroidManifest.xml`（android:versionName） | `android-v*` | 已停止维护 |
+| 桌面 Java（Win7） | `pc/src/com/vanta/pc/VantaPc.java`（`VERSION`） | `pc-v*` | 已停止维护 |
 
+- 默认的 `all` 只包含 **tauri + flutter**；`-Target android` / `-Target pc` 仍可用（发历史存档版本），但不再主动发。
 - **重复执行是安全的**：tag / release 已存在就复用，同名同大小资产跳过，同名不同大小先删后传。
 - 工作区有未提交改动时**默认拒绝发版**（发出去的包必须和仓库对得上）；加 `-Commit` 让脚本自动提交，或 `-AllowDirty` 强行继续。
 - 发版说明默认自动生成：上一个同前缀 tag 到 HEAD 的提交列表；要手写就 `-NotesFile notes.md`。
@@ -231,13 +240,16 @@ SDK 与 JDK 路径可用 `-SdkRoot` / `-JdkHome` 指定。签名默认使用自�
 ## 目录结构
 
 ```
+flutter_app/     安卓端 Flutter UI（当前版本：独立 Gradle 工程，复用下面的 src/ 与 res/）
 src/com/vanta/remote/
   net/    协议、帧读写、中继客户端、文件发送
   host/   被控端服务、会话、采集、注入、文件接收
   root/   根代理：注入 / 虚拟屏编码 / 音频 / 文件（以 app_process 运行）
-  ui/     三个界面 + 设计系统 + 视频解码 + 音频播放
-tools/    中继服务器、桌面冒烟测试
-probe/    root 侧探针（含假被控端）
+  ui/     原生 Activity：控制端会话、被控端、账号（含上一代自绘 UI）
+pc-tauri/        桌面端 Tauri（当前版本：src-tauri/ 后端 + ui/ 前端）
+pc/              桌面端 Java 版（已停止维护，存档）
+tools/           中继服务器、发版 publish.ps1、安装包归档
+probe/           root 侧探针（含假被控端）
 res/ docs/ dist/
 ```
 
