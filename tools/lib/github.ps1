@@ -193,6 +193,11 @@ function Push-VantaGit {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $keyPath = Join-Path $dir 'id_ed25519'
 
+    # 调用方（publish.ps1 / release.ps1）会提供 $RepoRoot；单独 dot-source 本库时回落到仓库根，
+    # 否则 git -C '' 会把后面的 'push' 当成目录，报 "fatal: cannot change to 'push'"。
+    $repo = $RepoRoot
+    if (-not $repo) { $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
+
     try {
         & ssh-keygen -q -t ed25519 -f $keyPath -N '""' -C 'vanta-deploy-temp' | Out-Null
         if (-not (Test-Path $keyPath)) { throw 'ssh-keygen 失败，生成的私钥不存在' }
@@ -219,7 +224,7 @@ function Push-VantaGit {
                     $old = $ErrorActionPreference
                     $ErrorActionPreference = 'Continue'
                     try {
-                        $log = (& git -C $RepoRoot push --porcelain $script:VantaSshUrl $ref 2>&1) | Out-String
+                        $log = (& git -C $repo push --porcelain $script:VantaSshUrl $ref 2>&1) | Out-String
                         $code = $LASTEXITCODE
                     }
                     finally { $ErrorActionPreference = $old }
