@@ -44,6 +44,7 @@ pub const T_PONG: u8 = 0x41;
 pub const T_BYE: u8 = 0x50;
 pub const T_STATS: u8 = 0x51;
 pub const T_LOG: u8 = 0x52;
+pub const T_PRIVACY: u8 = 0x54;
 
 pub const ST_OK: i32 = 0;
 pub const ST_BAD_PIN: i32 = 1;

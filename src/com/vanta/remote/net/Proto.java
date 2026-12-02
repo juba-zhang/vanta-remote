@@ -81,6 +81,8 @@ public final class Proto {
     public static final int T_PONG = 0x41;
     /** 任一方: 结束会话 */
     public static final int T_BYE = 0x50;
+    /** controller -> host: [u8 on] 隐私黑屏，1=把物理屏幕亮度调到 0（画面照常传输），0=恢复原亮度 */
+    public static final int T_PRIVACY = 0x54;
     /** controller -> host: [str name][i64 size] 开始推送文件 */
     public static final int T_FILE_BEGIN = 0x33;
     /** controller -> host: [bytes chunk] 文件数据块 */
@@ -175,6 +177,7 @@ public final class Proto {
             case T_PING: return "PING";
             case T_PONG: return "PONG";
             case T_BYE: return "BYE";
+            case T_PRIVACY: return "PRIVACY";
             case T_STATS: return "STATS";
             case T_LOG: return "LOG";
             default: return "0x" + Integer.toHexString(t);

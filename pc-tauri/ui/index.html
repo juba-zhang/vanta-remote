@@ -1,299 +1,943 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8" />
-<title>VANTA 远程</title>
-<link rel="stylesheet" href="app.css" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VANTA 远程</title>
+  <link rel="stylesheet" href="tailwind.css" />
+  <link rel="stylesheet" href="app.css" />
+  <style>
+    :root {
+      --bg-wallpaper: radial-gradient(circle at 18% 20%, #2a3346 0%, #16181f 48%, #0d0e12 100%);
+      --window-bg: rgba(24, 25, 29, 0.86);
+      --sidebar-bg: rgba(32, 33, 39, 0.62);
+      --surface-1: rgba(38, 40, 47, 0.65);
+      --surface-2: rgba(48, 50, 58, 0.55);
+      --surface-hover: rgba(58, 61, 71, 0.72);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --text-primary: #f5f6f8;
+      --text-secondary: #9ea4b0;
+      --text-muted: #686e7a;
+      --accent-blue: #0a84ff;
+      --accent-blue-hover: #2492ff;
+      --accent-blue-soft: rgba(10, 132, 255, 0.16);
+      --window-shadow: 0 36px 90px -15px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.11);
+      --pill-active: rgba(255, 255, 255, 0.12);
+    }
+
+    html.light-theme {
+      --bg-wallpaper: radial-gradient(circle at 20% 15%, #dce6f5 0%, #e9eef6 45%, #d6dfec 100%);
+      --window-bg: rgba(246, 248, 252, 0.88);
+      --sidebar-bg: rgba(235, 239, 246, 0.68);
+      --surface-1: rgba(255, 255, 255, 0.82);
+      --surface-2: rgba(240, 243, 249, 0.85);
+      --surface-hover: rgba(255, 255, 255, 0.98);
+      --border-subtle: rgba(15, 23, 42, 0.07);
+      --border-strong: rgba(15, 23, 42, 0.14);
+      --text-primary: #14171f;
+      --text-secondary: #535b6b;
+      --text-muted: #8a93a4;
+      --accent-blue: #007aff;
+      --accent-blue-hover: #0066d6;
+      --accent-blue-soft: rgba(0, 122, 255, 0.12);
+      --window-shadow: 0 32px 80px -15px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(255, 255, 255, 0.85);
+      --pill-active: rgba(15, 23, 42, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+      background: var(--bg-wallpaper);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      transition: background 0.45s cubic-bezier(0.22, 1, 0.36, 1), color 0.3s ease;
+      overflow-x: hidden;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    /* macOS Native Window Shell */
+    .macos-window {
+      width: 100%;
+      max-width: 1280px;
+      height: 820px;
+      max-height: calc(100vh - 32px);
+      background: var(--window-bg);
+      backdrop-filter: blur(36px) saturate(180%);
+      -webkit-backdrop-filter: blur(36px) saturate(180%);
+      border-radius: 20px;
+      box-shadow: var(--window-shadow);
+      display: flex;
+      overflow: hidden;
+      position: relative;
+      transition: background 0.35s ease, box-shadow 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Frosted Translucent Sidebar */
+    .macos-sidebar {
+      width: 244px;
+      flex-shrink: 0;
+      background: var(--sidebar-bg);
+      backdrop-filter: blur(28px) saturate(160%);
+      -webkit-backdrop-filter: blur(28px) saturate(160%);
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px 14px 16px;
+      user-select: none;
+      transition: background 0.35s ease, border-color 0.35s ease;
+    }
+
+    /* Sidebar Navigation Items */
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.18s cubic-bezier(0.25, 1, 0.5, 1);
+      position: relative;
+    }
+
+    .nav-item:hover {
+      background: var(--pill-active);
+      color: var(--text-primary);
+    }
+
+    .nav-item:active {
+      transform: scale(0.98);
+    }
+
+    .nav-item.active {
+      background: var(--accent-blue);
+      color: #ffffff;
+      box-shadow: 0 4px 14px rgba(10, 132, 255, 0.32);
+    }
+
+    .nav-item.active svg {
+      stroke: #ffffff;
+    }
+
+    /* Cards & Surfaces */
+    .vanta-card {
+      background: var(--surface-1);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), background 0.24s ease, border-color 0.24s ease, box-shadow 0.24s ease;
+    }
+
+    .vanta-device-card:hover {
+      transform: translateY(-2px);
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.22);
+    }
+
+    /* Tactile Native Buttons */
+    .btn-native {
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+      cursor: pointer;
+    }
+
+    .btn-native:active {
+      transform: scale(0.96);
+    }
+
+    .btn-primary {
+      background: var(--accent-blue);
+      color: #ffffff;
+      box-shadow: 0 2px 10px rgba(10, 132, 255, 0.28);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-blue-hover);
+      box-shadow: 0 4px 16px rgba(10, 132, 255, 0.4);
+    }
+
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    /* Page Transition Animation */
+    .page-view {
+      display: none;
+      animation: pageFadeSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .page-view.active {
+      display: block;
+    }
+
+    @keyframes pageFadeSlide {
+      from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.994);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    /* Traffic Lights (Top-Right per spec) */
+    .traffic-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 9999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.15s ease, filter 0.15s ease;
+      cursor: pointer;
+      position: relative;
+    }
+
+    .traffic-dot:hover {
+      filter: brightness(1.08);
+      transform: scale(1.06);
+    }
+
+    .traffic-dot svg {
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .traffic-group:hover .traffic-dot svg {
+      opacity: 0.75;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(130, 140, 160, 0.25);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(130, 140, 160, 0.42);
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      background: rgba(8, 10, 14, 0.55);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      animation: fadeIn 0.2s ease forwards;
+    }
+
+    .modal-panel {
+      background: var(--window-bg);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 28px 65px rgba(0, 0, 0, 0.55);
+      animation: modalScaleIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    @keyframes modalScaleIn {
+      from { opacity: 0; transform: scale(0.95) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    /* Pulse indicator */
+    @keyframes statusPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.55; transform: scale(1.25); }
+    }
+    .dot-pulse {
+      animation: statusPulse 2.4s infinite ease-in-out;
+    }
+  </style>
 </head>
 <body>
 
-<!-- 自绘标题栏（48px，对照 UU 远程） -->
-<header class="titlebar" data-tauri-drag-region>
-  <div class="titlebar-left" data-tauri-drag-region>
-    <span class="logo" data-tauri-drag-region></span>
-    <span class="app-name" data-tauri-drag-region>VANTA 远程</span>
-  </div>
-  <div class="titlebar-right">
-    <button class="winbtn" id="btnMin" title="最小化">&#x2013;</button>
-    <button class="winbtn" id="btnMax" title="最大化">&#x25A1;</button>
-    <button class="winbtn close" id="btnClose" title="关闭">&#x2715;</button>
-  </div>
-</header>
+  <!-- Main macOS Desktop Window -->
+  <main id="appWindow" class="macos-window">
 
-<!-- 被控中状态（整窗蓝色主视觉，对照 UU） -->
-<section class="controlled" id="controlledPage" hidden>
-  <div class="controlled-hero">
-    <div class="hero-left">
-      <div class="hero-title">本机被控中<span id="ctrlTimer">00:00:00</span></div>
-      <div class="hero-sub" id="ctrlSub">当前有 1 台设备正在控制此电脑</div>
-    </div>
-    <button class="btn light" id="btnDisconnectAll">断开所有远控</button>
-  </div>
-  <div class="controlled-body">
-    <div class="section-title">本账号设备</div>
-    <div class="list" id="ctrlDevices"></div>
-  </div>
-</section>
-
-<!-- 常规界面 -->
-<div class="body" id="mainBody">
-  <nav class="sidebar">
-    <div class="group">
-      <div class="group-title">我的设备</div>
-      <div class="item active" data-page="devices"><i class="ico ico-device"></i>全部设备</div>
-    </div>
-    <div class="group">
-      <div class="group-title">远程协助</div>
-      <div class="item" data-page="assist"><i class="ico ico-assist"></i>开始协助</div>
-      <div class="item" data-page="fav"><i class="ico ico-star"></i>收藏设备</div>
-    </div>
-    <div class="group">
-      <div class="group-title">更多</div>
-      <div class="item" data-page="files"><i class="ico ico-file"></i>文件传输</div>
-      <div class="item" data-page="settings"><i class="ico ico-gear"></i>设置</div>
-    </div>
-
-    <div class="side-account" id="sideAccount">
-      <div class="avatar" id="sideAvatar">登</div>
-      <div class="side-meta">
-        <div class="name" id="sideName">未登录</div>
-        <div class="sub" id="sideSub">登录后同步设备列表</div>
-      </div>
-      <button class="btn text" id="sideAcctBtn">登录</button>
-    </div>
-  </nav>
-
-  <main class="content">
-
-    <!-- 全部设备 -->
-    <section class="page active" id="page-devices">
-      <div class="page-head">
-        <h1>全部设备</h1>
-        <button class="btn ghost" id="deviceRefresh">刷新</button>
-      </div>
-      <div class="list" id="deviceList"></div>
-      <div class="empty" id="deviceEmpty">暂无设备 · 登录账号后这里会列出你的设备</div>
-      <div class="stats-bar">
-        <span class="stat"><span class="k">延迟</span><span class="v" id="statDelay">--</span></span>
-        <span class="stat"><span class="k">帧率</span><span class="v" id="statFps">--</span></span>
-        <span class="stat"><span class="k">码率</span><span class="v" id="statKbps">--</span></span>
-        <span class="stat"><span class="k">画质</span><span class="v" id="statQuality">4K</span></span>
-        <span class="stat"><span class="k">防窥模式</span><span class="v" id="statPrivacy">关</span></span>
-      </div>
-    </section>
-
-    <!-- 开始协助 -->
-    <section class="page" id="page-assist">
-      <div class="page-head"><h1>开始协助</h1></div>
-
-      <div class="card self-card">
-        <div class="self-left">
-          <div class="section-title">本设备</div>
-          <div class="kv"><span class="k">验证方式</span><span class="v">仅使用临时验证码</span><span class="caret">⌄</span></div>
-          <div class="id-row">
-            <span class="k">本机识别码</span>
-            <span class="idcode" id="selfPin">------</span>
-            <button class="btn text" id="copyShare">复制并分享</button>
-          </div>
-          <div class="hint" id="selfHint">每次远控结束刷新 · 未启动被控服务</div>
-        </div>
-        <div class="self-right">
-          <div class="switch-row">
-            <span>允许他人远程协助</span>
-            <label class="switch"><input type="checkbox" id="allowCtrl" /><span class="track"></span></label>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="section-title">远控伙伴设备</div>
-        <div class="hint">通过其他设备的「设备 ID」及「设备验证码」启动远程控制</div>
-        <label class="field">
-          <span>伙伴的设备 ID</span>
-          <input id="peerId" placeholder="填伙伴的地址，或中继设备码" />
-        </label>
-        <div class="fields">
-          <label class="field narrow"><span>端口</span><input id="peerPort" value="8899" /></label>
-          <label class="field narrow"><span>验证码</span><input id="peerPin" placeholder="PIN" /></label>
-          <label class="field"><span>中继设备码</span><input id="peerDevice" placeholder="走公网中继时填" disabled /></label>
-        </div>
-        <div class="actions">
-          <div class="seg" id="modeSeg">
-            <button class="seg-item active" data-mode="lan">局域网</button>
-            <button class="seg-item" data-mode="relay">公网中继</button>
-          </div>
-          <label class="check"><input type="checkbox" id="tlsCheck" checked /><span>TLS</span></label>
-          <button class="btn primary" id="connectBtn">连接</button>
-          <span class="status" id="connStatus">未连接</span>
-        </div>
-        <div class="recent-head">
-          <span class="hint">最近记录</span>
-          <button class="btn text" id="clearRecent">清空记录</button>
-        </div>
-        <div class="chips" id="recentChips"><span class="hint">还没有记录</span></div>
-      </div>
-
-      <div class="card grow log-card">
-        <div class="card-title small">运行日志</div>
-        <pre class="log" id="logArea"></pre>
-      </div>
-    </section>
-
-    <!-- 收藏设备 -->
-    <section class="page" id="page-fav">
-      <div class="page-head">
-        <h1>收藏设备</h1>
-        <button class="btn soft" id="addFav">添加收藏设备</button>
-      </div>
-      <div class="list" id="favList"></div>
-      <div class="empty show" id="favEmpty">暂无收藏</div>
-    </section>
-
-    <!-- 文件传输 -->
-    <section class="page" id="page-files">
-      <div class="page-head"><h1>文件传输</h1><button class="btn ghost" id="fileRefresh">刷新</button></div>
-      <div class="file-body">
-        <div class="card grow file-list-card">
-          <div class="file-head">
-            <button class="btn text" id="fileUp">‹ 返回上级</button>
-            <span class="path" id="filePath">/</span>
-          </div>
-          <div class="list" id="fileList"></div>
-          <div class="empty" id="fileEmpty">未连接或没有权限</div>
-        </div>
-        <aside class="file-side">
-          <div class="card">
-            <div class="card-title">发送到被控端</div>
-            <div class="hint">推送本机文件到被控端下载目录</div>
-            <button class="btn soft" id="fileSend">选择文件发送</button>
-            <span class="hint" id="fileSendStatus"></span>
-          </div>
-          <div class="card">
-            <div class="card-title">下载</div>
-            <div class="hint" id="pullStatus">未连接</div>
-            <div class="hint mute">下载目录：%USERPROFILE%\Downloads\VANTA</div>
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <!-- 设置 -->
-    <section class="page" id="page-settings">
-      <div class="page-head"><h1>设置</h1><span class="hint" id="settingsPath"></span></div>
-
-      <div class="tabs" id="setTabs">
-        <button class="tab active" data-tab="general">常规</button>
-        <button class="tab" data-tab="security">安全</button>
-        <button class="tab" data-tab="keyboard">键盘</button>
-        <button class="tab" data-tab="network">网络</button>
-      </div>
-
-      <div class="settings-list" id="setGeneral"></div>
-      <div class="settings-list" id="setSecurity" hidden></div>
-      <div class="settings-list" id="setKeyboard" hidden></div>
-      <div class="settings-list" id="setNetwork" hidden></div>
-
-      <div class="card grow log-card">
-        <div class="card-title small">运行日志</div>
-        <pre class="log" id="logArea2"></pre>
-      </div>
-    </section>
-
-    <!-- 账号 -->
-    <section class="page" id="page-account">
-      <div class="page-head"><h1>账号</h1><span class="hint" id="apiBaseHint"></span></div>
-
-      <div class="card" id="acctLoginPane">
-        <div class="seg" id="acctSeg">
-          <button class="seg-item active" data-mode="login">登录</button>
-          <button class="seg-item" data-mode="register">注册</button>
-        </div>
-        <label class="field"><span>用户名</span><input id="acctUsername" placeholder="用户名" autocomplete="username" /></label>
-        <label class="field"><span>密码</span><input id="acctPassword" type="password" placeholder="密码" autocomplete="current-password" /></label>
-        <div class="actions">
-          <button class="btn primary" id="acctSubmit">登录</button>
-          <span class="status" id="acctStatus"></span>
-        </div>
-        <div class="hint mute">token 存在 %APPDATA%\VANTA\token.json，有效期 7 天，启动时自动检查</div>
-      </div>
-
-      <div id="acctHome" hidden>
-        <div class="card">
-          <div class="self-card-inner">
-            <div class="self-left">
-              <div class="section-title" id="acctHomeName">—</div>
-              <div class="kv"><span class="k">UID</span><span class="v" id="acctHomeUid">—</span></div>
-              <div class="kv"><span class="k">登录有效期</span><span class="v" id="acctHomeRemain">—</span></div>
-              <div class="kv"><span class="k">本机设备 ID</span><span class="v mono" id="acctHomeDevice">—</span></div>
-              <div class="kv"><span class="k">被控验证码</span><span class="v mono" id="acctHomeCode">—</span></div>
+    <!-- Left Frosted Glass Sidebar -->
+    <aside class="macos-sidebar" data-tauri-drag-region>
+      <div>
+        <!-- Brand Header -->
+        <div class="flex items-center justify-between px-2 mb-6">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-[10px] flex items-center justify-center shadow-md" style="background: linear-gradient(135deg, #0a84ff 0%, #0055d4 100%);">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="3" width="20" height="14" rx="2.5"></rect>
+                <path d="M8 21h8"></path>
+                <path d="M12 17v4"></path>
+                <path d="M9 10l2.5 2L15 8.5"></path>
+              </svg>
             </div>
-            <div class="acct-ops">
-              <button class="btn soft" id="acctToggleHost">设为被控 / 停止</button>
-              <button class="btn ghost" id="acctReportNow">立即上报</button>
-              <button class="btn danger" id="acctLogout">退出登录</button>
+            <div>
+              <div class="text-[14px] font-semibold tracking-tight leading-none">VANTA Remote</div>
+              <div class="text-[10.5px] mt-1 font-medium" style="color: var(--text-muted);">Windows · v0.7.0</div>
             </div>
           </div>
-          <div class="hint mute" id="acctHomeHint">被控端每 25 秒自动上报一次，验证码由服务端下发</div>
         </div>
 
-        <div class="card">
-          <div class="section-title">本账号设备</div>
-          <div class="list" id="acctDeviceList"></div>
-          <div class="empty" id="acctDeviceEmpty">还没有设备 · 在被控的电脑上打开 VANTA 并设为被控</div>
+        <!-- Primary Navigation -->
+        <div class="text-[10.5px] font-semibold uppercase tracking-wider px-3 mb-2" style="color: var(--text-muted);">工作台</div>
+        <nav class="space-y-1" id="sidebarNav">
+          <div class="nav-item active" data-page="dashboard">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+            </svg>
+            <span>首页仪表盘</span>
+          </div>
+
+          <div class="nav-item" data-page="devices">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="13" rx="2"></rect>
+              <path d="M8 21h8"></path>
+              <path d="M12 17v4"></path>
+            </svg>
+            <span>我的设备</span>
+            <span id="onlineBadge" class="ml-auto text-[11px] px-1.5 py-0.5 rounded-md font-medium" style="background: rgba(128,136,150,0.18);">4</span>
+          </div>
+
+          <div class="nav-item" data-page="assist">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <path d="M9 12l2 2 4-4"></path>
+            </svg>
+            <span>远程协助</span>
+          </div>
+
+          <div class="nav-item" data-page="workspace">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="5 3 19 12 5 21 5 3"></polygon>
+            </svg>
+            <span>远程控制工作区</span>
+            <span class="ml-auto w-2 h-2 rounded-full bg-emerald-400 dot-pulse"></span>
+          </div>
+
+          <div class="nav-item" data-page="files">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>文件传输</span>
+          </div>
+        </nav>
+      </div>
+
+      <!-- Bottom Section: Settings & Local Node Status -->
+      <div class="space-y-2">
+        <div class="nav-item" data-page="settings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>设置</span>
+        </div>
+
+        <!-- Account Profile Card -->
+        <div onclick="toggleAccountMenu(event)" class="btn-native p-2.5 rounded-xl border flex items-center justify-between cursor-pointer select-none" style="background: var(--surface-1); border-color: var(--border-subtle);">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div id="sideAcctInitial" class="w-8 h-8 rounded-full flex items-center justify-center text-[12px] font-semibold text-white shrink-0 shadow-sm" style="background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);">
+              JZ
+            </div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span id="sideAcctName" class="text-[12.5px] font-semibold truncate">未登录</span>
+                <span class="text-[9.5px] px-1.5 py-0.2 rounded font-semibold tracking-wide" style="background: var(--accent-blue-soft); color: var(--accent-blue);">PRO</span>
+              </div>
+              <div id="sideAcctMail" class="text-[10.5px] truncate" style="color: var(--text-muted);">点此登录账号</div>
+            </div>
+          </div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);" class="shrink-0">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </div>
+
+        <!-- Local Node Info Card -->
+        <div class="p-3 rounded-xl border" style="background: var(--surface-1); border-color: var(--border-subtle);">
+          <div class="flex items-center justify-between text-[11px] mb-1" style="color: var(--text-muted);">
+            <span>本机识别码</span>
+            <span class="text-emerald-400 font-medium flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>在线
+            </span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span id="sideLocalCode" class="font-mono-code text-[13px] font-semibold tracking-wide">849 201 734</span>
+            <button onclick="copyLocalCode('已复制本机识别码')" class="btn-native p-1.5 rounded-lg hover:bg-white/10" title="复制识别码">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
-    </section>
+    </aside>
 
-    <!-- 远程会话 -->
-    <section class="page session" id="page-session">
-      <div class="session-top">
-        <button class="btn text" id="btnBack">‹ 返回</button>
-        <span class="dev-name" id="sessionDev">未连接</span>
-        <span class="stats" id="sessionStats"></span>
-        <span class="spacer"></span>
-        <button class="btn danger" id="btnDisconnect">断开连接</button>
-      </div>
-      <div class="session-main">
-        <div class="screen" id="screen">
-          <canvas id="canvas"></canvas>
-          <div class="screen-hint" id="screenHint">等待画面…</div>
+    <!-- Main Content Container -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Unified Top Titlebar -->
+      <header data-tauri-drag-region class="h-[54px] px-6 flex items-center justify-between border-b shrink-0 select-none" style="border-color: var(--border-subtle);">
+        <!-- Left: Active Page Title & Breadcrumb -->
+        <div class="flex items-center gap-3">
+          <h1 id="headerTitle" class="text-[15px] font-semibold tracking-tight">首页仪表盘</h1>
+          <span class="text-[11px] px-2 py-0.5 rounded-full font-medium hidden sm:inline-flex items-center gap-1.5" style="background: var(--accent-blue-soft); color: var(--accent-blue);">
+            <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+            <span id="headerSubtitle">端到端 ChaCha20-Poly1305 加密通道</span>
+          </span>
         </div>
-        <aside class="drawer">
-          <div class="drawer-title">画质 / 码率</div>
-          <div class="quality-grid" id="qualityGrid">
-            <button class="btn ghost q" data-br="2000000" data-div="3">极省流</button>
-            <button class="btn ghost q" data-br="3000000" data-div="2">省流</button>
-            <button class="btn ghost q" data-br="4000000" data-div="1">标准</button>
-            <button class="btn ghost q" data-br="6000000" data-div="1">流畅</button>
-            <button class="btn ghost q" data-br="8000000" data-div="1">高清</button>
-            <button class="btn ghost q" data-br="16000000" data-div="1">极高</button>
-          </div>
-          <div class="drawer-title small">编码</div>
-          <div class="seg" id="codecSeg">
-            <button class="seg-item active" data-codec="0">H.264</button>
-            <button class="seg-item" data-codec="1">H.265</button>
-          </div>
-          <label class="check"><input type="checkbox" id="audioCheck" /><span>转发被控端声音</span></label>
-          <div class="drawer-title small">剪贴板</div>
-          <input id="clipInput" placeholder="要写入被控端的文字" />
-          <div class="row-btns">
-            <button class="btn soft" id="clipWrite">写入并粘贴</button>
-            <button class="btn ghost" id="clipRead">读取</button>
-          </div>
-          <div class="drawer-title small">运行日志</div>
-          <pre class="log" id="logArea3"></pre>
-        </aside>
-      </div>
-      <div class="toolbar">
-        <button class="btn ghost" data-key="4">返回</button>
-        <button class="btn ghost" data-key="3">主页</button>
-        <button class="btn ghost" data-key="187">多任务</button>
-      </div>
-    </section>
 
+        <!-- Right Controls: Quick Add, Account Pill, Theme Toggle & Windows-Order Traffic Lights -->
+        <div class="flex items-center gap-2.5">
+          <!-- Add Device Trigger -->
+          <button onclick="openAddModal()" class="btn-native btn-secondary h-8 px-3 rounded-lg text-[12.5px] font-medium flex items-center gap-1.5">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+            <span>添加设备</span>
+          </button>
+
+          <!-- Light / Dark Theme Toggle -->
+          <button id="themeToggleBtn" onclick="toggleTheme()" title="切换深色/浅色外观" class="btn-native btn-secondary w-8 h-8 rounded-lg flex items-center justify-center">
+            <!-- Sun Icon (shown in dark mode) -->
+            <svg id="iconSun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+            <!-- Moon Icon (shown in light mode) -->
+            <svg id="iconMoon" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+
+          <!-- Top-Right Account Quick Badge -->
+          <div class="relative">
+            <button onclick="toggleAccountMenu(event)" class="btn-native btn-secondary h-8 pl-1.5 pr-2.5 rounded-lg flex items-center gap-2 text-[12px] font-medium">
+              <span id="topAcctInitial" class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-semibold text-white" style="background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);">
+                JZ
+              </span>
+              <span id="topAcctName" class="hidden md:inline">未登录</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+            </button>
+
+            <!-- Account Dropdown Popover -->
+            <div id="accountPopover" class="hidden absolute right-0 mt-2 w-60 rounded-2xl p-2 z-50 border shadow-2xl backdrop-blur-2xl" style="background: var(--window-bg); border-color: var(--border-strong);">
+              <div class="px-3 py-2.5 border-b mb-1.5" style="border-color: var(--border-subtle);">
+                <div class="flex items-center justify-between">
+                  <span id="popAcctName" class="text-[13px] font-semibold">未登录</span>
+                  <span id="popAcctPlan" class="text-[10px] px-1.5 py-0.5 rounded font-semibold" style="background: var(--accent-blue-soft); color: var(--accent-blue);">未登录</span>
+                </div>
+                <div id="popAcctMail" class="text-[11.5px] mt-0.5" style="color: var(--text-secondary);">登录后同步设备列表</div>
+                <div class="text-[10.5px] mt-1.5 flex items-center gap-1.5 text-emerald-400">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  <span id="popSyncText">设备云同步未开启</span>
+                </div>
+              </div>
+              <button onclick="switchPage('settings'); closeAccountMenu()" class="w-full text-left px-3 py-2 rounded-xl text-[12.5px] flex items-center gap-2.5 transition-colors hover:bg-white/10">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>账号与安全密钥</span>
+              </button>
+              <button onclick="showToast('已同步最新设备列表与云端配置'); closeAccountMenu()" class="w-full text-left px-3 py-2 rounded-xl text-[12.5px] flex items-center gap-2.5 transition-colors hover:bg-white/10">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                <span>立即同步云端节点</span>
+              </button>
+              <div class="my-1 border-t" style="border-color: var(--border-subtle);"></div>
+              <button onclick="showToast('当前处于本地演示模式，无需退出登录'); closeAccountMenu()" class="w-full text-left px-3 py-2 rounded-xl text-[12.5px] text-rose-400 flex items-center gap-2.5 transition-colors hover:bg-rose-500/10">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span>锁定账号会话</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="h-4 w-[1px] mx-0.5" style="background: var(--border-subtle);"></div>
+
+          <!-- Top-Right Window Control Dots (Windows Order: Minimize -> Maximize -> Close) -->
+          <div class="traffic-group flex items-center gap-2 pl-0.5" aria-label="窗口控制">
+            <span id="btnMin" title="最小化" class="traffic-dot" style="background: #febc2e; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.18);">
+              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#5c3c00" stroke-width="1.8"><line x1="2.5" y1="6" x2="9.5" y2="6"/></svg>
+            </span>
+            <span id="btnMax" title="最大化 / 还原" class="traffic-dot" style="background: #28c840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.18);">
+              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#004d00" stroke-width="1.8"><rect x="2.8" y="2.8" width="6.4" height="6.4" rx="1"/></svg>
+            </span>
+            <span id="btnClose" title="关闭" class="traffic-dot" style="background: #ff5f57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.18);">
+              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#4d0000" stroke-width="1.8"><path d="M3 3l6 6M9 3l-6 6"/></svg>
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Scrollable Workspace Viewport -->
+      <div class="flex-1 overflow-y-auto p-6">
+
+        <!-- ==================== PAGE 1: 首页仪表盘 ==================== -->
+        <section id="page-dashboard" class="page-view active space-y-6">
+          <!-- Hero Quick Connect & Status Grid -->
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <!-- Quick Connect Input Card -->
+            <div class="vanta-card p-5 lg:col-span-2 flex flex-col justify-between">
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-[12px] font-medium" style="color: var(--accent-blue);">快速发起连接</span>
+                  <span class="text-[11.5px]" style="color: var(--text-muted);">支持设备码或账号内设备 ID</span>
+                </div>
+                <h2 class="text-[18px] font-semibold tracking-tight mb-4">输入伙伴识别码，即刻建立低延迟桌面会话</h2>
+              </div>
+
+              <div class="flex flex-col sm:flex-row gap-2.5">
+                <div class="relative flex-1">
+                  <input id="quickConnectInput" type="text" placeholder="例如：24 位设备码"
+                    class="w-full h-10 px-3.5 rounded-xl text-[13.5px] font-mono-code outline-none border transition-all"
+                    style="background: var(--surface-2); border-color: var(--border-subtle); color: var(--text-primary);"
+                    onfocus="this.style.borderColor='var(--accent-blue)'"
+                    onblur="this.style.borderColor='var(--border-subtle)'" />
+                </div>
+                <button onclick="handleQuickConnect()" class="btn-native btn-primary h-10 px-5 rounded-xl text-[13.5px] font-medium flex items-center justify-center gap-2 shrink-0">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12h14"></path>
+                    <path d="M12 5l7 7-7 7"></path>
+                  </svg>
+                  <span>立即连接</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Local Machine Identity Card -->
+            <div class="vanta-card p-5 flex flex-col justify-between">
+              <div class="flex items-start justify-between">
+                <div>
+                  <div class="text-[12px] font-medium" style="color: var(--text-secondary);">允许控制本机</div>
+                  <div id="hostMachine" class="text-[13px] mt-0.5" style="color: var(--text-muted);">本机</div>
+                </div>
+                <span id="hostPill" class="px-2 py-0.5 rounded-full text-[11px] font-medium" style="background: rgba(128,136,150,0.18); color: var(--text-secondary);">未启动</span>
+              </div>
+
+              <div class="my-3">
+                <div class="text-[11px] mb-1" style="color: var(--text-muted);">本机设备识别码</div>
+                <div class="flex items-center justify-between">
+                  <span id="dashLocalCode" class="font-mono-code text-[21px] font-semibold tracking-wider">849 201 734</span>
+                  <button onclick="copyLocalCode('本机识别码已复制到剪贴板')" class="btn-native btn-secondary p-2 rounded-lg" title="复制识别码">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                      <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between pt-2.5 border-t text-[12px]" style="border-color: var(--border-subtle); color: var(--text-secondary);">
+                <span>临时访问密码</span>
+                <span id="dashPinText" class="font-mono-code font-medium">vnt-94k2</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Telemetry Metrics Strip -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="vanta-card p-4">
+              <div class="text-[12px]" style="color: var(--text-secondary);">托管在线设备</div>
+              <div class="text-[22px] font-semibold mt-1 tracking-tight"><span id="metricOnline">0</span> <span class="text-[12px] font-normal" style="color: var(--text-muted);">/ <span id="metricTotal">0</span> 台</span></div>
+            </div>
+            <div class="vanta-card p-4">
+              <div class="text-[12px]" style="color: var(--text-secondary);">平均端到端延迟</div>
+              <div class="text-[22px] font-semibold mt-1 tracking-tight font-mono-code"><span id="metricRtt">--</span> <span class="text-[12px] font-normal" style="color: var(--text-muted);">ms</span></div>
+            </div>
+            <div class="vanta-card p-4">
+              <div class="text-[12px]" style="color: var(--text-secondary);">硬件编解码引擎</div>
+              <div class="text-[22px] font-semibold mt-1 tracking-tight"><span id="metricCodec">JPEG</span> <span id="metricCodecSub" class="text-[12px] font-normal" style="color: var(--accent-blue);">直传</span></div>
+            </div>
+            <div class="vanta-card p-4">
+              <div class="text-[12px]" style="color: var(--text-secondary);">本月传输吞吐量</div>
+              <div class="text-[22px] font-semibold mt-1 tracking-tight font-mono-code"><span id="metricBytes">0</span> <span class="text-[12px] font-normal" style="color: var(--text-muted);">MB</span></div>
+            </div>
+          </div>
+
+          <!-- Recent Sessions Section -->
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-[14px] font-semibold">最近连接的工作站</h3>
+              <button onclick="switchPage('devices')" class="text-[12.5px] font-medium hover:underline" style="color: var(--accent-blue);">
+                查看全部设备 →
+              </button>
+            </div>
+            <div id="dashboardRecentGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 2: 我的设备 ==================== -->
+        <section id="page-devices" class="page-view space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <button onclick="filterDevices('all')" data-filter="all" class="filter-pill btn-native px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium btn-primary"><span id="filterAllCount">全部 (0)</span></button>
+              <button onclick="filterDevices('online')" data-filter="online" class="filter-pill btn-native px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium btn-secondary">在线 (<span id="filterOnlineCount">0</span>)</button>
+              <button onclick="filterDevices('macos')" data-filter="macos" class="filter-pill btn-native px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium btn-secondary">macOS</button>
+              <button onclick="filterDevices('linux')" data-filter="linux" class="filter-pill btn-native px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium btn-secondary">Linux / Win</button>
+            </div>
+            <button onclick="openAddModal()" class="btn-native btn-primary px-4 py-1.5 rounded-lg text-[12.5px] font-medium flex items-center gap-1.5 self-start">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>绑定新设备</span>
+            </button>
+          </div>
+
+          <div id="allDevicesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <!-- Populated by JS -->
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 3: 远程协助 ==================== -->
+        <section id="page-assist" class="page-view space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Share My Screen Card -->
+            <div class="vanta-card p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-4" style="background: var(--accent-blue-soft); color: var(--accent-blue);">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+                    <polyline points="16 6 12 2 8 6"></polyline>
+                    <line x1="12" y1="2" x2="12" y2="15"></line>
+                  </svg>
+                </div>
+                <h2 class="text-[17px] font-semibold">邀请技术专家协助本机</h2>
+                <p class="text-[13px] mt-1 leading-relaxed" style="color: var(--text-secondary);">
+                  生成一次性 9 位会话邀请码，对方仅在您手动点击“同意”后方可查看或控制您的屏幕。
+                </p>
+              </div>
+
+              <div class="p-4 rounded-xl border" style="background: var(--surface-2); border-color: var(--border-subtle);">
+                <div class="flex items-center justify-between text-[11.5px] mb-1.5" style="color: var(--text-muted);">
+                  <span>一次性协助识别码</span>
+                  <span>有效期 15:00</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <span id="assistCodeDisplay" class="font-mono-code text-[24px] font-semibold tracking-widest">508 741 920</span>
+                  <div class="flex gap-2">
+                    <button onclick="regenerateAssistCode()" class="btn-native btn-secondary px-2.5 py-1.5 rounded-lg text-[12px]">刷新</button>
+                    <button onclick="copyText(document.getElementById('assistCodeDisplay').innerText, '已复制协助邀请码')" class="btn-native btn-primary px-3 py-1.5 rounded-lg text-[12px] font-medium">复制邀请</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="space-y-2.5 text-[12.5px]">
+                <label class="flex items-center justify-between cursor-pointer">
+                  <span style="color: var(--text-secondary);">允许对方使用剪贴板同步</span>
+                  <input type="checkbox" checked class="accent-[#0a84ff] w-4 h-4 rounded" />
+                </label>
+                <label class="flex items-center justify-between cursor-pointer">
+                  <span style="color: var(--text-secondary);">会话结束后自动锁定本机屏幕</span>
+                  <input type="checkbox" class="accent-[#0a84ff] w-4 h-4 rounded" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Connect to Partner Card -->
+            <div class="vanta-card p-6 flex flex-col justify-between space-y-5">
+              <div>
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center mb-4" style="background: rgba(52, 199, 89, 0.14); color: #34c759;">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+                    <polyline points="10 17 15 12 10 7"></polyline>
+                    <line x1="15" y1="12" x2="3" y2="12"></line>
+                  </svg>
+                </div>
+                <h2 class="text-[17px] font-semibold">协助远程伙伴</h2>
+                <p class="text-[13px] mt-1 leading-relaxed" style="color: var(--text-secondary);">
+                  输入对方提供的协助识别码及安全令牌，支持只读观察模式或全权限鼠标键盘接管。
+                </p>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-[12px] mb-1.5 font-medium" style="color: var(--text-secondary);">伙伴识别码</label>
+                  <input id="assistPartnerInput" type="text" placeholder="XXX XXX XXX"
+                    class="w-full h-10 px-3.5 rounded-xl font-mono-code text-[14px] border outline-none"
+                    style="background: var(--surface-2); border-color: var(--border-subtle); color: var(--text-primary);" />
+                </div>
+                <div class="grid grid-cols-2 gap-2.5">
+                  <button onclick="connectToDevice('MacBook Pro 16&quot; M3 Max', '612 904 881')" class="btn-native btn-primary h-10 rounded-xl text-[13px] font-medium">
+                    请求桌面控制
+                  </button>
+                  <button onclick="connectToDevice('MacBook Pro 16&quot; M3 Max (只读)', '612 904 881')" class="btn-native btn-secondary h-10 rounded-xl text-[13px] font-medium">
+                    仅屏幕观看
+                  </button>
+                </div>
+              </div>
+
+              <div class="p-3.5 rounded-xl text-[12px] flex items-center gap-2.5" style="background: var(--surface-2); color: var(--text-secondary);">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0a84ff" stroke-width="2" class="shrink-0">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="16" x2="12" y2="12"></line>
+                  <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                </svg>
+                <span>所有协助会话均通过零信任中继节点握手，无任何画面落盘记录。</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 4: 远程控制工作区 (CANVAS REALTIME PREVIEW) ==================== -->
+        <section id="page-workspace" class="page-view space-y-3.5">
+          <!-- Floating macOS Control Toolbar -->
+          <div class="vanta-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+            <!-- Left: Active Target Info -->
+            <div class="flex items-center gap-3">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 dot-pulse"></span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span id="workspaceDeviceName" class="text-[13.5px] font-semibold">MacBook Pro 16" · 设计主力机</span>
+                  <span id="workspaceDeviceId" class="font-mono-code text-[11px] px-1.5 py-0.5 rounded" style="background: var(--surface-2); color: var(--text-secondary);">612 904 881</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Center: Control Action Buttons -->
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button onclick="toggleCanvasQuality(this)" class="btn-native btn-secondary px-2.5 py-1.5 rounded-lg text-[12px] font-medium flex items-center gap-1.5">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                <span id="qualityLabel">画质: 4K 60fps</span>
+              </button>
+
+              <button onclick="togglePrivacyCurtain(this)" id="curtainBtn" class="btn-native btn-secondary px-2.5 py-1.5 rounded-lg text-[12px] font-medium flex items-center gap-1.5">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                <span>隐私黑屏</span>
+              </button>
+
+              <button onclick="switchPage('files')" class="btn-native btn-secondary px-2.5 py-1.5 rounded-lg text-[12px] font-medium flex items-center gap-1.5">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span>传输文件</span>
+              </button>
+
+              <button onclick="triggerRemoteScreenshot()" class="btn-native btn-secondary px-2.5 py-1.5 rounded-lg text-[12px] font-medium flex items-center gap-1.5">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                <span>高清截屏</span>
+              </button>
+            </div>
+
+            <!-- Right: Telemetry & Disconnect -->
+            <div class="flex items-center gap-3">
+              <div class="hidden xl:flex items-center gap-2 font-mono-code text-[11.5px]" style="color: var(--text-secondary);">
+                <span id="wsRtt" class="text-emerald-400">● -- ms</span>
+                <span>|</span>
+                <span id="wsKbps">-- Mbps</span>
+              </div>
+              <button onclick="switchPage('dashboard'); showToast('已安全断开远程桌面会话')" class="btn-native px-3 py-1.5 rounded-lg text-[12px] font-medium text-white bg-rose-500 hover:bg-rose-600">
+                断开会话
+              </button>
+            </div>
+          </div>
+
+          <!-- Interactive HTML5 Canvas Remote Desktop Viewport -->
+          <div id="canvasContainer" class="relative w-full flex-1 min-h-[320px] rounded-2xl overflow-hidden border shadow-inner" style="border-color: var(--border-strong); background: #0c0e14;">
+            <canvas id="remoteDesktopCanvas" class="w-full h-full block cursor-crosshair"></canvas>
+
+            <div id="workspaceEmpty" class="workspace-empty">
+              <div class="text-[15px] font-medium" style="color: rgba(255,255,255,0.8);">还没有连接画面</div>
+              <div>在「我的设备」里点「连接桌面」，或回到首页输入设备码</div>
+            </div>
+
+            <div id="privacyHint">
+              <div class="text-[15px] font-medium">被控端物理屏幕已启用隐私黑屏保护</div>
+              <div class="text-[12.5px]" style="color: rgba(255,255,255,0.65);">仅您当前的加密控制端可查看画面内容</div>
+            </div>
+
+            <!-- Subtle Bottom Hint Overlay -->
+            <div class="absolute bottom-3 left-3 px-3 py-1.5 rounded-lg text-[11px] backdrop-blur-md pointer-events-none flex items-center gap-2"
+              style="background: rgba(15, 17, 23, 0.72); color: rgba(255,255,255,0.82); border: 1px solid rgba(255,255,255,0.1);">
+              <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
+              <span>Canvas 实时渲染预览 · 移动或点击鼠标可与远程 macOS 桌面交互</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 5: 文件传输 ==================== -->
+        <section id="page-files" class="page-view space-y-5">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <!-- Local Pane -->
+            <div class="vanta-card p-4 flex flex-col h-[410px]">
+              <div class="flex items-center justify-between pb-3 mb-3 border-b" style="border-color: var(--border-subtle);">
+                <div>
+                  <div id="localPaneTitle" class="text-[13.5px] font-semibold">本地电脑</div>
+                  <div id="localPanePath" class="font-mono-code text-[11px]" style="color: var(--text-muted);">—</div>
+                </div>
+                <span class="text-[11px] px-2 py-0.5 rounded-md" style="background: var(--surface-2); color: var(--text-secondary);">本地磁盘</span>
+              </div>
+
+              <div class="flex-1 overflow-y-auto space-y-1.5" id="localFileList">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+
+            <!-- Remote Pane -->
+            <div class="vanta-card p-4 flex flex-col h-[410px]">
+              <div class="flex items-center justify-between pb-3 mb-3 border-b" style="border-color: var(--border-subtle);">
+                <div>
+                  <div id="remotePaneTitle" class="text-[13.5px] font-semibold">远程设备</div>
+                  <div id="remotePanePath" class="font-mono-code text-[11px]" style="color: var(--text-muted);">—</div>
+                </div>
+                <span id="remotePaneBadge" class="text-[11px] px-2 py-0.5 rounded-md badge-offline">未连接</span>
+              </div>
+
+              <div class="flex-1 overflow-y-auto space-y-1.5" id="remoteFileList">
+                <!-- Populated by JS -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Transfer Queue Bar -->
+          <div class="vanta-card p-4">
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center gap-2 text-[13px] font-medium">
+                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                <span id="transferStatusText">传输队列空闲 · 点击文件右侧按钮开始直传</span>
+              </div>
+              <span id="transferSpeedText" class="font-mono-code text-[12px]" style="color: var(--text-secondary);">当前 —</span>
+            </div>
+            <div class="w-full h-2 rounded-full overflow-hidden" style="background: var(--surface-2);">
+              <div id="transferProgressBar" class="h-full rounded-full transition-all duration-300" style="width: 100%; background: var(--accent-blue);"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 6: 设置 ==================== -->
+        <section id="page-settings" class="page-view max-w-3xl space-y-5">
+          <div class="vanta-card p-5 space-y-4">
+            <h3 class="text-[14.5px] font-semibold">外观与界面质感</h3>
+            <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+              <div>
+                <div class="text-[13.5px] font-medium">窗口主题外观</div>
+                <div class="text-[12px]" style="color: var(--text-secondary);">切换高级石墨黑与柔和冷白视觉模式</div>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="setTheme('dark')" class="btn-native btn-secondary px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium">石墨黑 (Dark)</button>
+                <button onclick="setTheme('light')" class="btn-native btn-secondary px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium">冷白色 (Light)</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="vanta-card p-5 space-y-4">
+            <h3 class="text-[14.5px] font-semibold">视频编码与网络传输</h3>
+            <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+              <div>
+                <div class="text-[13.5px] font-medium">首选硬件编解码器</div>
+                <div class="text-[12px]" style="color: var(--text-secondary);">Apple Silicon 推荐使用 AV1 或 HEVC 10-bit 色彩</div>
+              </div>
+              <select id="codecSelect" class="h-9 px-3 rounded-lg text-[12.5px] border outline-none" style="background: var(--surface-2); border-color: var(--border-subtle); color: var(--text-primary);">
+                <option value="1">H.265 省带宽（需要被控端 root）</option>
+                <option value="0">H.264 低延迟兼容</option>
+              </select>
+            </div>
+
+            <div class="flex items-center justify-between py-2 border-t" style="border-color: var(--border-subtle);">
+              <div>
+                <div class="text-[13.5px] font-medium">端到端零知识加密</div>
+                <div class="text-[12px]" style="color: var(--text-secondary);">使用本地生成的 Ed25519 密钥对验证每次会话</div>
+              </div>
+              <input id="encCheck" type="checkbox" checked disabled class="accent-[#0a84ff] w-4 h-4" title="会话协议内置 ChaCha20-Poly1305，无需配置" />
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </div>
   </main>
-</div>
 
-<script src="app.js"></script>
+  <!-- ==================== MODAL: 添加设备弹窗 ==================== -->
+  <div id="addDeviceModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="modal-panel w-full max-w-md rounded-2xl p-6 space-y-5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-[16px] font-semibold">添加远程设备</h3>
+          <p class="text-[12px] mt-0.5" style="color: var(--text-secondary);">将常用工作站保存至您的加密设备列表</p>
+        </div>
+        <button onclick="closeAddModal()" class="btn-native w-7 h-7 rounded-full flex items-center justify-center" style="background: var(--surface-2); color: var(--text-secondary);">
+          ✕
+        </button>
+      </div>
+
+      <div class="space-y-3.5">
+        <div>
+          <label class="block text-[12px] font-medium mb-1" style="color: var(--text-secondary);">设备备注名称</label>
+          <input id="newDeviceName" type="text" placeholder="例如：家庭剪辑工作站"
+            class="w-full h-9 px-3 rounded-xl text-[13px] border outline-none"
+            style="background: var(--surface-2); border-color: var(--border-subtle); color: var(--text-primary);" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[12px] font-medium mb-1" style="color: var(--text-secondary);">9 位设备识别码</label>
+            <input id="newDeviceId" type="text" placeholder="731 490 218"
+              class="w-full h-9 px-3 rounded-xl text-[13px] font-mono-code border outline-none"
+              style="background: var(--surface-2); border-color: var(--border-subtle); color: var(--text-primary);" />
+          </div>
+          <div>
+            <label class="block text-[12px] font-medium mb-1" style="color: var(--text-secondary);">操作系统</label>
+            <select id="newDeviceOs" class="w-full h-9 px-3 rounded-xl text-[13px] border outline-none"
+              style="background: var(--surface-2); border-color: var(--border-subtle); color: var(--text-primary);">
+              <option value="macOS Sequoia">macOS Sequoia</option>
+              <option value="Ubuntu 24.04 LTS">Ubuntu 24.04 LTS</option>
+              <option value="Windows 11 Pro">Windows 11 Pro</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-end gap-2.5 pt-2">
+        <button onclick="closeAddModal()" class="btn-native btn-secondary px-4 py-2 rounded-xl text-[13px] font-medium">取消</button>
+        <button onclick="submitNewDevice()" class="btn-native btn-primary px-4 py-2 rounded-xl text-[13px] font-medium">保存并添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Native macOS Floating Toast Notification -->
+  <div id="toastBanner" class="fixed bottom-6 right-6 z-50 pointer-events-none opacity-0 translate-y-3 transition-all duration-300">
+    <div class="px-4 py-2.5 rounded-xl text-[13px] font-medium shadow-2xl flex items-center gap-2.5 backdrop-blur-xl"
+      style="background: rgba(28, 30, 36, 0.92); color: #ffffff; border: 1px solid rgba(255,255,255,0.14);">
+      <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+      <span id="toastMessage">操作已完成</span>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>

@@ -37,6 +37,22 @@ pub struct Session {
     codec: String,
     fingerprint: Option<String>,
     pull: Arc<Mutex<Option<std::fs::File>>>,
+    /// 最近一次 ping 发出时刻（毫秒）
+    ping_at: Arc<AtomicU64>,
+    /// 最近一次 pong 往返（毫秒），0 表示还没测到
+    rtt_ms: Arc<AtomicU64>,
+    /// 被控端上报的 fps / kbps
+    fps: Arc<AtomicU64>,
+    kbps: Arc<AtomicU64>,
+    /// 传输进度：总字节 / 已完成字节
+    up_total: Arc<AtomicU64>,
+    up_done: Arc<AtomicU64>,
+    down_total: Arc<AtomicU64>,
+    down_done: Arc<AtomicU64>,
+    /// 当前传输的文件名（上传/下载各一个）
+    up_name: Arc<Mutex<String>>,
+    down_name: Arc<Mutex<String>>,
+    privacy: Arc<AtomicBool>,
 }
 
 impl Session {
@@ -61,6 +77,17 @@ impl Session {
             codec: "h264".into(),
             fingerprint: None,
             pull: Arc::new(Mutex::new(None)),
+            ping_at: Arc::new(AtomicU64::new(0)),
+            rtt_ms: Arc::new(AtomicU64::new(0)),
+            fps: Arc::new(AtomicU64::new(0)),
+            kbps: Arc::new(AtomicU64::new(0)),
+            up_total: Arc::new(AtomicU64::new(0)),
+            up_done: Arc::new(AtomicU64::new(0)),
+            down_total: Arc::new(AtomicU64::new(0)),
+            down_done: Arc::new(AtomicU64::new(0)),
+            up_name: Arc::new(Mutex::new(String::new())),
+            down_name: Arc::new(Mutex::new(String::new())),
+            privacy: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -78,6 +105,47 @@ impl Session {
 
     pub fn frame_dims(&self) -> (i32, i32) {
         self.dims.lock().map(|d| *d).unwrap_or((1600, 900))
+    }
+
+    pub fn rtt_ms(&self) -> u64 {
+        self.rtt_ms.load(Ordering::Relaxed)
+    }
+
+    pub fn net_stats(&self) -> serde_json::Value {
+        serde_json::json!({
+            "rttMs": self.rtt_ms.load(Ordering::Relaxed),
+            "fps": self.fps.load(Ordering::Relaxed),
+            "kbps": self.kbps.load(Ordering::Relaxed),
+            "connected": self.is_connected(),
+        })
+    }
+
+    pub fn transfer_status(&self) -> serde_json::Value {
+        let up_name = self.up_name.lock().map(|g| g.clone()).unwrap_or_default();
+        let down_name = self.down_name.lock().map(|g| g.clone()).unwrap_or_default();
+        serde_json::json!({
+            "up": {
+                "name": up_name,
+                "total": self.up_total.load(Ordering::Relaxed),
+                "done": self.up_done.load(Ordering::Relaxed),
+            },
+            "down": {
+                "name": down_name,
+                "total": self.down_total.load(Ordering::Relaxed),
+                "done": self.down_done.load(Ordering::Relaxed),
+            },
+        })
+    }
+
+    pub fn privacy(&self) -> bool {
+        self.privacy.load(Ordering::Relaxed)
+    }
+
+    /// 让被控端物理屏幕黑屏（亮度置 0），画面仍然继续采集传输
+    pub fn set_privacy(&self, on: bool) -> Result<(), String> {
+        self.write(proto::T_PRIVACY, &[if on { 1 } else { 0 }])?;
+        self.privacy.store(on, Ordering::Relaxed);
+        Ok(())
     }
 
     pub fn ffmpeg_path(&self) -> Option<String> {
@@ -224,6 +292,13 @@ impl Session {
         let seq = self.seq.clone();
         let dims = self.dims.clone();
         let pull = self.pull.clone();
+        let ping_at = self.ping_at.clone();
+        let rtt = self.rtt_ms.clone();
+        let stats_fps = self.fps.clone();
+        let stats_kbps = self.kbps.clone();
+        let down_total = self.down_total.clone();
+        let down_done = self.down_done.clone();
+        let down_name = self.down_name.clone();
         let use_ffmpeg = self.use_ffmpeg;
         let mut codec = self.codec.clone();
         let mut dbg_n: u64 = 0;
@@ -312,6 +387,8 @@ impl Session {
                         let mut r = Reader::new(&frame.data);
                         let fps = r.i32();
                         let kbps = r.i32();
+                        stats_fps.store(fps.max(0) as u64, Ordering::Relaxed);
+                        stats_kbps.store(kbps.max(0) as u64, Ordering::Relaxed);
                         let _ = app.emit("vanta:stats", StatsEvent { fps, kbps });
                     }
                     proto::T_LOG => {
@@ -358,6 +435,11 @@ impl Session {
                             }
                             Err(e) => log(&app, &format!("创建文件失败: {e}")),
                         }
+                        down_total.store(size.max(0) as u64, Ordering::Relaxed);
+                        down_done.store(0, Ordering::Relaxed);
+                        if let Ok(mut g) = down_name.lock() {
+                            *g = name.clone();
+                        }
                         let _ = app.emit(
                             "vanta:pull",
                             serde_json::json!({ "name": name, "size": size, "state": "begin" }),
@@ -370,6 +452,7 @@ impl Session {
                                 let _ = f.write_all(&frame.data);
                             }
                         }
+                        down_done.fetch_add(frame.data.len() as u64, Ordering::Relaxed);
                     }
                     proto::T_FILE_PULL_END => {
                         if let Ok(mut g) = pull.lock() {
@@ -396,6 +479,15 @@ impl Session {
                     proto::T_PING => {
                         let _ = out.frame(proto::T_PONG, &[]);
                     }
+                    proto::T_PONG => {
+                        let sent = ping_at.load(Ordering::Relaxed);
+                        if sent > 0 {
+                            let now = now_ms();
+                            if now >= sent {
+                                rtt.store(now - sent, Ordering::Relaxed);
+                            }
+                        }
+                    }
                     _ => {}
                 },
                 Err(e) => {
@@ -418,12 +510,14 @@ impl Session {
 
     fn spawn_keepalive(&self, out: Arc<Out>) {
         let connected = self.connected.clone();
+        let ping_at = self.ping_at.clone();
         std::thread::spawn(move || {
             while connected.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_secs(8));
+                std::thread::sleep(Duration::from_secs(4));
                 if !connected.load(Ordering::Relaxed) {
                     break;
                 }
+                ping_at.store(now_ms(), Ordering::Relaxed);
                 if out.frame(proto::T_PING, &[]).is_err() {
                     break;
                 }
@@ -432,10 +526,20 @@ impl Session {
     }
 
     pub fn disconnect(&mut self, reason: String) {
+        // 先把被控端屏幕恢复，再断开
+        if self.privacy.load(Ordering::Relaxed) {
+            if let Some(out) = self.out.as_ref() {
+                let _ = out.frame(proto::T_PRIVACY, &[0]);
+            }
+            self.privacy.store(false, Ordering::Relaxed);
+        }
         if let Some(out) = self.out.take() {
             let _ = out.frame(proto::T_BYE, &[]);
         }
         self.connected.store(false, Ordering::Relaxed);
+        self.rtt_ms.store(0, Ordering::Relaxed);
+        self.fps.store(0, Ordering::Relaxed);
+        self.kbps.store(0, Ordering::Relaxed);
         if let Ok(mut d) = self.decoder.lock() {
             d.stop();
         }
@@ -517,6 +621,11 @@ impl Session {
             .ok_or_else(|| "文件名无效".to_string())?;
         let size = std::fs::metadata(p).map(|m| m.len() as i64).unwrap_or(-1);
         let mut f = std::fs::File::open(p).map_err(|e| format!("打开文件失败: {e}"))?;
+        if let Ok(mut g) = self.up_name.lock() {
+            *g = name.clone();
+        }
+        self.up_total.store(size.max(0) as u64, Ordering::Relaxed);
+        self.up_done.store(0, Ordering::Relaxed);
         self.write(proto::T_FILE_BEGIN, &Writer::new().utf(&name).i64(size).done())?;
         let mut buf = vec![0u8; 48 * 1024];
         let mut sent: u64 = 0;
@@ -527,10 +636,18 @@ impl Session {
             }
             self.write(proto::T_FILE_CHUNK, &Writer::new().bytes(&buf[..n]).done())?;
             sent += n as u64;
+            self.up_done.store(sent, Ordering::Relaxed);
         }
         self.write(proto::T_FILE_END, &[])?;
         Ok(sent)
     }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// 下载目录：%USERPROFILE%\\Downloads\\VANTA

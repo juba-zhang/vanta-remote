@@ -52,7 +52,7 @@ $Unsigned = Join-Path $Out 'app-unsigned.apk'
 $Aligned = Join-Path $Out 'app-aligned.apk'
 $Keystore = Join-Path $Root 'tools\debug.keystore'
 # 安卓端版本号：独立于桌面端（桌面端版本在 pc/src/com/vanta/pc/VantaPc.java 的 VERSION）
-$Version = '1.10'
+$Version = '1.11'
 $FinalApk = Join-Path $Out ("vanta-v" + $Version + ".apk")
 
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
@@ -77,8 +77,8 @@ Step '2/7 aapt2 链接生成 APK 壳 + R.java'
     --java $Gen `
     --min-sdk-version 24 `
     --target-sdk-version 34 `
-    --version-code 7 `
-    --version-name 1.6 `
+    --version-code 14 `
+    --version-name 1.11 `
     --auto-add-overlay `
     $ResZip
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link 失败' }

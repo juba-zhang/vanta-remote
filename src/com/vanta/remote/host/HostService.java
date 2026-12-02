@@ -313,6 +313,8 @@ public final class HostService extends Service implements PinGate {
             relay.stop();
             relay = null;
         }
+        // 停服务前恢复亮度（必须在关闭 RootShell 之前）
+        PrivacyCurtain.restore(this);
         RootShell.get().close();
         HostCore.running = false;
         HostCore.clientConnected = false;
@@ -363,6 +365,7 @@ public final class HostService extends Service implements PinGate {
 
     @Override
     public void onDestroy() {
+        PrivacyCurtain.restore(this);
         stopAll();
         super.onDestroy();
     }

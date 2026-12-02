@@ -523,6 +523,15 @@ public final class Session implements Injector.Listener {
                         }
                         break;
                     }
+                    case Proto.T_PRIVACY: {
+                        boolean on = f.data.length > 0 && f.data[0] != 0;
+                        PrivacyCurtain.set(ctx, on);
+                        boolean black = PrivacyCurtain.isApplied();
+                        sendLog(black ? "隐私黑屏已开启（本机屏幕亮度已调至 0）"
+                                : (on ? "隐私黑屏开启失败（root 不可用？）"
+                                : "隐私黑屏已关闭，屏幕亮度已恢复"));
+                        break;
+                    }
                     case Proto.T_PING: {
                         link.send(Proto.T_PONG, new byte[0]);
                         break;
@@ -712,6 +721,8 @@ public final class Session implements Injector.Listener {
         HostCore.clientInfo = "";
         HostCore.statFps = 0;
         HostCore.statKbps = 0;
+        // 控制端断开后必须恢复亮度，避免手机一直黑屏
+        PrivacyCurtain.restore(ctx);
         if (capturer != null) {
             capturer.stop();
             capturer = null;

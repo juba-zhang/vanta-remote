@@ -29,6 +29,7 @@ import com.vanta.remote.host.RelayHost;
 import com.vanta.remote.host.RootShell;
 import com.vanta.remote.util.FileHistory;
 import com.vanta.remote.util.History;
+import com.vanta.remote.util.AccountStore;
 import com.vanta.remote.util.Util;
 
 /** 被控端界面：PIN / 设备码 / 传输方式 / 运行日志。 */
@@ -93,7 +94,10 @@ public final class HostActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.initTypefaces(this);
-        pin = Util.randomPin(6);
+        // 已登录时用账号里的验证码当 PIN：桌面端「我的设备 → 连接桌面」直接拿它以验证码连进来
+        AccountStore.Snapshot acct0 = AccountStore.load(this);
+        String acctPin = (acct0.token != null && acct0.token.length() > 0) ? acct0.verifyCode : "";
+        pin = (acctPin != null && acctPin.length() == 6) ? acctPin : Util.randomPin(6);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
@@ -321,8 +325,18 @@ public final class HostActivity extends Activity {
 
         relayBox.addView(Ui.caption(this, "设备码（控制端填同样的码）"));
         deviceEdit = Ui.input(this, "6 位数字");
-        deviceEdit.setText(getPrefs().getString("device_code", Util.randomPin(6)));
-        deviceEdit.setInputType(InputType.TYPE_CLASS_NUMBER);
+        // 已登录时默认用账号里的设备 ID 当设备码：桌面端「我的设备 → 连接桌面」直接就能连上
+        AccountStore.Snapshot acct = AccountStore.load(this);
+        boolean acctLoggedIn = acct.token != null && acct.token.length() > 0;
+        // 登录状态下设备码固定为账号设备 ID（桌面端「我的设备」才能直接连）；未登录才用本地随机码
+        String defCode = acctLoggedIn
+                ? AccountStore.ensureDeviceId(this)
+                : getPrefs().getString("device_code", Util.randomPin(6));
+        if (defCode == null || defCode.trim().length() == 0) {
+            defCode = Util.randomPin(6);
+        }
+        deviceEdit.setText(defCode);
+        deviceEdit.setInputType(InputType.TYPE_CLASS_TEXT);
         relayBox.addView(deviceEdit);
 
         oneTimeCheck = new CheckBox(this);
@@ -330,7 +344,7 @@ public final class HostActivity extends Activity {
         oneTimeCheck.setTextColor(Ui.TEXT);
         oneTimeCheck.setTextSize(13f);
         oneTimeCheck.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-        oneTimeCheck.setChecked(getPrefs().getBoolean("one_time_code", true));
+        oneTimeCheck.setChecked(getPrefs().getBoolean("one_time_code", false));
         oneTimeCheck.setPadding(0, Ui.dp(this, 4), 0, 0);
         relayBox.addView(oneTimeCheck);
         TextView otHint = Ui.text(this, "开着更安全：用过的码失效，控制端每次要重新看屏上的新码", 10.5f, Ui.TEXT_FAINT);
@@ -520,7 +534,14 @@ public final class HostActivity extends Activity {
             pin = custom;
         } else {
             getPrefs().edit().remove("custom_pin").apply();
-            if (pin == null || pin.length() == 0) pin = Util.randomPin(6);
+            if (pin == null || pin.length() == 0) {
+                AccountStore.Snapshot acct2 = AccountStore.load(this);
+                if (acct2.token != null && acct2.token.length() > 0 && acct2.verifyCode != null && acct2.verifyCode.length() == 6) {
+                    pin = acct2.verifyCode;
+                } else {
+                    pin = Util.randomPin(6);
+                }
+            }
         }
         int port = parsePort(portEdit, HostCore.DEFAULT_PORT);
         int relayPort = parsePort(relayPortEdit, 9000);

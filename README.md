@@ -2,9 +2,9 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个纯 Java 的桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 两端各自独立发版：**桌面端 0.6.0** · **安卓端 2.0.1（Flutter 界面）/ 1.10（Java 界面）**，版本号互不要求一致。
+> 两端各自独立发版：**桌面端 0.7.0（macOS 风格新界面）** · **安卓端 2.0.2（Flutter 界面）/ 1.11（Java 界面）**，版本号互不要求一致。
 
-**下载**：[桌面端 Tauri 0.6.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.6.0) · [安卓端 2.0.1（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.1) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
+**下载**：[桌面端 Tauri 0.7.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.7.0) · [安卓端 2.0.2（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2) · [旧版 Java 桌面端 2.4](https://github.com/juba-zhang/vanta-remote/releases/tag/v2.4)
 
 <p align="center">
   <img src="docs/screenshots/30-new-main.png" width="30%" alt="首页">
@@ -117,6 +117,19 @@ Tauri 版需要 Windows 10+（Rust 1.78 起不再支持 Win7，WebView2 也已�
 - 桥接：MethodChannel `vanta/native` → `ControllerActivity` / `HostActivity` / `AccountActivity`
 - 构建环境与踩坑记录见 `docs/flutter-ui.md`
 - 旧的纯 Java 界面 APK 仍可用 `build.ps1` 构建
+
+## 桌面端界面（macOS 风格 · 0.7.0）
+
+桌面端界面按定稿的高保真原型实现：磨砂侧栏 + 渐变卡片 + 底部胶囊标签 + 右上三色窗口圆点，
+原型里的模拟逻辑已全部换成真实调用。
+
+- **窗口**：三个圆点接原生最小化/最大化/关闭，标题栏与侧栏可拖拽，最大化自动切直角
+- **账号/设备**：登录注册、设备增删改查、在线心跳、每台设备真实 ping（lookup 往返毫秒）
+- **画面**：`#remoteDesktopCanvas` 渲染真实远程帧，鼠标移动/点击/键盘回传被控端，实时 RTT/fps/kbps
+- **文件**：本机目录浏览 + 远程目录浏览，分片真实传输，进度条与速度来自 `transfer_status`
+- **隐私黑屏**：下发 `T_PRIVACY` 指令，被控端物理屏幕亮度归零（断开自动恢复）
+
+细节与调试脚本见 `docs/desktop-ui.md`。
 
 ## 桌面端设置
 

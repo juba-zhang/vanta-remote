@@ -555,6 +555,136 @@ fn settings_save(
     Ok(settings_get())
 }
 
+/// 隐私黑屏：让被控端物理屏幕熄灭（亮度 0），画面照常传输
+#[tauri::command]
+fn privacy_set(state: State<'_, AppState>, on: bool) -> Result<bool, String> {
+    state.session.lock().map_err(|e| e.to_string())?.set_privacy(on)?;
+    Ok(on)
+}
+
+/// 会话实时数据：RTT / fps / kbps
+#[tauri::command]
+fn net_stats(state: State<'_, AppState>) -> serde_json::Value {
+    let connected = state.session.lock().map(|s| s.net_stats()).unwrap_or_else(|_| serde_json::json!({}));
+    let mut v = connected;
+    if let Some(o) = v.as_object_mut() {
+        o.insert("privacy".into(), serde_json::json!(privacy_state(&state)));
+    }
+    v
+}
+
+fn privacy_state(state: &State<'_, AppState>) -> bool {
+    state.session.lock().map(|s| s.privacy()).unwrap_or(false)
+}
+
+/// 文件传输进度（上传 / 下载各一条）
+#[tauri::command]
+fn transfer_status(state: State<'_, AppState>) -> serde_json::Value {
+    state.session.lock().map(|s| s.transfer_status()).unwrap_or_else(|_| serde_json::json!({}))
+}
+
+/// 真实 ping：用一次账号服务的 lookup 往返时间衡量该设备当前的可达延迟
+#[tauri::command]
+fn device_ping(device_id: String, code: String) -> serde_json::Value {
+    let sess = api::load_session();
+    if sess.token.is_empty() {
+        return serde_json::json!({ "ok": false, "ms": 0, "msg": "未登录" });
+    }
+    let t0 = std::time::Instant::now();
+    let r = api::lookup(&sess, &device_id, &code);
+    let ms = t0.elapsed().as_millis() as u64;
+    serde_json::json!({ "ok": r.is_ok(), "ms": ms, "msg": r.err().unwrap_or_default() })
+}
+
+/// 把画布截图（data:image/png;base64,...）存到 图片\VANTA 下
+#[tauri::command]
+fn save_screenshot(data_url: String) -> Result<String, String> {
+    let b64 = data_url
+        .split(",")
+        .nth(1)
+        .ok_or_else(|| "截图数据无效".to_string())?;
+    let bytes = base64_decode(b64)?;
+    let home = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
+    let dir = std::path::Path::new(&home).join("Pictures").join("VANTA");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = dir.join(format!("vanta-{ts}.png"));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
+/// 不引入额外依赖的最小 base64 解码
+fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut map = [255u8; 256];
+    for (i, c) in TABLE.iter().enumerate() {
+        map[*c as usize] = i as u8;
+    }
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits = 0;
+    for ch in s.bytes() {
+        if ch == b'=' || ch == b'\n' || ch == b'\r' || ch == b' ' {
+            continue;
+        }
+        let v = map[ch as usize];
+        if v == 255 {
+            return Err("base64 字符非法".into());
+        }
+        buf = (buf << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// 列本地目录（文件传输页的左侧面板）
+#[tauri::command]
+fn local_list(dir: String) -> serde_json::Value {
+    let path = if dir.trim().is_empty() {
+        std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\\\".into())
+    } else {
+        dir
+    };
+    let mut rows = Vec::new();
+    match std::fs::read_dir(&path) {
+        Ok(rd) => {
+            for e in rd.flatten() {
+                let md = match e.metadata() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                rows.push(serde_json::json!({
+                    "name": name,
+                    "size": md.len(),
+                    "dir": md.is_dir(),
+                    "path": e.path().to_string_lossy(),
+                }));
+            }
+            rows.sort_by(|a, b| {
+                let ad = a["dir"].as_bool().unwrap_or(false);
+                let bd = b["dir"].as_bool().unwrap_or(false);
+                bd.cmp(&ad).then_with(|| {
+                    a["name"].as_str().unwrap_or("").to_lowercase()
+                        .cmp(&b["name"].as_str().unwrap_or("").to_lowercase())
+                })
+            });
+        }
+        Err(e) => return serde_json::json!({ "path": path, "rows": rows, "error": e.to_string() }),
+    }
+    serde_json::json!({ "path": path, "rows": rows })
+}
+
 /// 在系统默认浏览器里打开链接（检查更新/帮助用）
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -757,6 +887,12 @@ fn main() {
             api_delete,
             settings_get,
             settings_save,
+            privacy_set,
+            net_stats,
+            transfer_status,
+            device_ping,
+            local_list,
+            save_screenshot,
             open_url,
             host_name
         ])
