@@ -190,6 +190,34 @@ java -jar dist/vanta-relay.jar --port 9000 --tls-auto   # 首次自动生成自�
 
 SDK 与 JDK 路径可用 `-SdkRoot` / `-JdkHome` 指定。签名默认使用自动生成的调试证书，正式分发请换成自己的。
 
+## 发版（一条命令）
+
+版本号改完之后跑一条命令，自动完成：构建 → 归档安装包 → 提交 → 打 tag → 推送 → 建 GitHub Release → 上传安装包。
+
+```powershell
+.\tools\publish.ps1                     # 四端全发（各端版本号各读各的）
+.\tools\publish.ps1 -Target tauri       # 只发桌面 Tauri 端
+.\tools\publish.ps1 -Target flutter     # 只发安卓 Flutter 端
+.\tools\publish.ps1 -Target tauri -NoBuild   # 不重新构建，用现有产物补发
+.\tools\publish.ps1 -DryRun             # 只打印计划，什么都不改
+```
+
+版本号从哪读、对应什么 tag：
+
+| 端 | 版本号文件 | tag |
+|---|---|---|
+| 桌面 Tauri | `pc-tauri/src-tauri/tauri.conf.json` | `tauri-v*` |
+| 安卓 Flutter | `flutter_app/android/app/build.gradle`（versionName） | `android-v*` |
+| 安卓 Java | `AndroidManifest.xml`（android:versionName） | `android-v*` |
+| 桌面 Java（Win7） | `pc/src/com/vanta/pc/VantaPc.java`（`VERSION`） | `pc-v*` |
+
+- **重复执行是安全的**：tag / release 已存在就复用，同名同大小资产跳过，同名不同大小先删后传。
+- 工作区有未提交改动时**默认拒绝发版**（发出去的包必须和仓库对得上）；加 `-Commit` 让脚本自动提交，或 `-AllowDirty` 强行继续。
+- 发版说明默认自动生成：上一个同前缀 tag 到 HEAD 的提交列表；要手写就 `-NotesFile notes.md`。
+- 只补传资产、不建 tag 用 `tools/release.ps1 -Tag <tag> -Assets <文件>`。
+- 令牌来源：`$env:VANTA_GH_TOKEN`，否则读 git 凭据管理器里存过的 GitHub token。
+- 本机 `git push` 走 https 与 `Invoke-RestMethod`（schannel）都不通，脚本统一用 `curl.exe` 调 REST + SSH over 443 临时 deploy key 推送，用完立刻删除远端 key 与本地私钥。细节见 [docs/publish.md](docs/publish.md)。
+
 ## 已知限制
 
 - **被控端必须 root**：注入、虚拟屏采集、音频、读文件全部依赖 root，未授权时首页会直接拦下。

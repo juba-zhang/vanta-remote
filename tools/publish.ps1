@@ -1,0 +1,349 @@
+﻿param(
+    # 要发布的端；all = 桌面 Tauri + 安卓 Flutter + 安卓 Java + 桌面 Java(Win7)
+    [ValidateSet('tauri', 'flutter', 'android', 'pc', 'all')]
+    [string[]]$Target = @('all'),
+
+    # 跳过构建，直接用现有产物发版（补传/重发时用）
+    [switch]$NoBuild,
+
+    # 自动提交工作区改动，提交信息为 "release: <tag>"
+    [switch]$Commit,
+
+    # 允许工作区有未提交改动照常发版（默认拒绝，避免发出去的包和仓库对不上）
+    [switch]$AllowDirty,
+
+    # 自定义发版说明文件（Markdown）；不给就自动用「上次同前缀 tag..HEAD」的提交列表
+    [string]$NotesFile,
+
+    # 只打印计划，不构建、不推送、不建 release
+    [switch]$DryRun
+)
+
+# VANTA 一条命令发版：构建 -> 归档 -> 提交 -> 打 tag -> 推送 -> 建 Release -> 上传资产
+#
+#   .\tools\publish.ps1                       # 四端全发（版本号各自从各自文件读）
+#   .\tools\publish.ps1 -Target tauri         # 只发桌面端
+#   .\tools\publish.ps1 -Target flutter -NoBuild
+#   .\tools\publish.ps1 -Commit -Target pc    # 顺手把改动提交掉再发
+#   .\tools\publish.ps1 -DryRun               # 只看计划
+#
+# 重复执行是安全的：tag 已存在就复用、release 已存在就复用、同名同大小的资产跳过。
+
+$ErrorActionPreference = 'Stop'
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+. "$PSScriptRoot\lib\github.ps1"
+
+$InstallersRoot = if ($env:VANTA_INSTALLERS_DIR) { $env:VANTA_INSTALLERS_DIR } else { 'D:\deepseek\VANTA-安装包' }
+$DevRoot = if ($env:VANTA_DEV_ROOT) { $env:VANTA_DEV_ROOT } else { 'D:\1ruanjian\vanta-dev' }
+
+function Get-RepoFile {
+    param([string]$Relative)
+    $p = Join-Path $RepoRoot $Relative
+    if (-not (Test-Path -LiteralPath $p)) { throw "找不到 $Relative（仓库根: $RepoRoot）" }
+    return $p
+}
+
+function Read-VersionFrom {
+    param([string]$Relative, [string]$Pattern)
+    $text = Read-Utf8 (Get-RepoFile $Relative)
+    $m = [regex]::Match($text, $Pattern)
+    if (-not $m.Success) { throw "在 $Relative 里没匹配到版本号：$Pattern" }
+    return $m.Groups[1].Value
+}
+
+function Get-ShortHash { (Get-FileHash -LiteralPath $args[0] -Algorithm SHA256).Hash }
+
+function Save-Archive {
+    # 把产物复制到安装包归档目录；同名同内容就跳过，同名不同内容加 hash 后缀。
+    param([string]$Source, [string]$Dir, [string]$ArchiveName)
+
+    if (-not (Test-Path -LiteralPath $Source)) { throw "产物不存在: $Source" }
+    $targetDir = Join-Path $InstallersRoot $Dir
+    New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    $target = Join-Path $targetDir $ArchiveName
+
+    if (Test-Path -LiteralPath $target) {
+        if ((Get-ShortHash $target) -eq (Get-ShortHash $Source)) {
+            Write-Host "   归档已是最新: $ArchiveName"
+            return $target
+        }
+        $suffix = (Get-ShortHash $Source).Substring(0, 12).ToLower()
+        $target = Join-Path $targetDir ([System.IO.Path]::GetFileNameWithoutExtension($ArchiveName) + "-$suffix" + [System.IO.Path]::GetExtension($ArchiveName))
+        if (Test-Path -LiteralPath $target) {
+            Write-Host "   归档已存在: $(Split-Path $target -Leaf)"
+            return $target
+        }
+    }
+    Copy-Item -LiteralPath $Source -Destination $target -Force
+    Write-Host "   已归档: $(Split-Path $target -Leaf)"
+    return $target
+}
+
+function Invoke-TauriBuild {
+    param([string]$Version)
+    Get-Process vanta-desktop* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 800
+
+    $env:RUSTUP_HOME = Join-Path $DevRoot 'rustup'
+    $env:CARGO_HOME = Join-Path $DevRoot 'cargo'
+    $env:PATH = (Join-Path $DevRoot 'cargo\bin') + ';' + $env:PATH
+    $llvm = 'C:\Program Files\LLVM\bin'
+    if (Test-Path $llvm) { $env:LIBCLANG_PATH = $llvm }
+
+    Push-Location (Join-Path $RepoRoot 'pc-tauri')
+    try {
+        $log = Join-Path $RepoRoot 'out\tauri-build-publish.log'
+        & npx --yes '@tauri-apps/cli@^2' build 2>&1 | Tee-Object -FilePath $log | Select-Object -Last 8
+        if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败（exit $LASTEXITCODE），见 out\tauri-build-publish.log" }
+    }
+    finally { Pop-Location }
+
+    $src = Join-Path $RepoRoot "pc-tauri\src-tauri\target\release\bundle\nsis\VANTA_${Version}_x64-setup.exe"
+    return (Save-Archive -Source $src -Dir 'Windows-Tauri' -ArchiveName "VANTA-Tauri-$Version-Setup.exe")
+}
+
+function Invoke-FlutterBuild {
+    param([string]$Version)
+    $flutter = Join-Path $DevRoot 'flutter324\flutter\bin\flutter.bat'
+    if (-not (Test-Path $flutter)) { throw "找不到 Flutter: $flutter" }
+
+    $env:JAVA_HOME = Join-Path $DevRoot 'jdk17\jdk-17.0.2'
+    $env:GRADLE_USER_HOME = Join-Path $DevRoot 'gradle-home'
+    $env:PUB_CACHE = Join-Path $DevRoot 'pub-cache'
+    $env:PATH = (Join-Path $DevRoot 'jdk17\jdk-17.0.2\bin') + ';' + (Split-Path $flutter) + ';' + $env:PATH
+
+    Push-Location (Join-Path $RepoRoot 'flutter_app')
+    try {
+        $log = Join-Path $RepoRoot 'out\flutter-build-publish.log'
+        & $flutter build apk --release 2>&1 | Tee-Object -FilePath $log | Select-Object -Last 8
+        if ($LASTEXITCODE -ne 0) { throw "Flutter 构建失败（exit $LASTEXITCODE），见 out\flutter-build-publish.log" }
+    }
+    finally { Pop-Location }
+
+    $src = Join-Path $RepoRoot 'flutter_app\build\app\outputs\flutter-apk\app-release.apk'
+    return (Save-Archive -Source $src -Dir '安卓-Flutter' -ArchiveName "vanta-flutter-v$Version.apk")
+}
+
+function Invoke-AndroidBuild {
+    param([string]$Version)
+    $env:JAVA_HOME = if (Test-Path 'D:\1ruanjian\jdk-25') { 'D:\1ruanjian\jdk-25' } else { $env:JAVA_HOME }
+    $log = Join-Path $RepoRoot 'out\android-build-publish.log'
+    Push-Location $RepoRoot
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'build.ps1') 2>&1 |
+            Tee-Object -FilePath $log | Select-Object -Last 6
+        if ($LASTEXITCODE -ne 0) { throw "安卓 Java 构建失败（exit $LASTEXITCODE），见 out\android-build-publish.log" }
+    }
+    finally { Pop-Location }
+
+    $src = Join-Path $RepoRoot "out\vanta-v$Version.apk"
+    return (Save-Archive -Source $src -Dir '安卓-Java' -ArchiveName "vanta-v$Version.apk")
+}
+
+function Invoke-PcBuild {
+    param([string]$Version)
+    $script = Join-Path $RepoRoot 'tools\pc-installer\build-installer.ps1'
+    $log = Join-Path $RepoRoot 'out\pc-build-publish.log'
+    Push-Location $RepoRoot
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 |
+            Tee-Object -FilePath $log | Select-Object -Last 6
+        if ($LASTEXITCODE -ne 0) { throw "桌面 Java 构建失败（exit $LASTEXITCODE），见 out\pc-build-publish.log" }
+    }
+    finally { Pop-Location }
+
+    $out = @()
+    foreach ($flavor in 'full', 'lite') {
+        $src = Join-Path $RepoRoot "out\VANTA-PC-$Version-win7-$flavor.zip"
+        $out += (Save-Archive -Source $src -Dir 'Windows 7' -ArchiveName "VANTA-PC-$Version-win7-$flavor.zip")
+    }
+    return $out
+}
+
+function Get-AutoNotes {
+    # 自动生成更新说明：取「上一个同前缀 tag 到 HEAD」的提交标题。
+    param([string]$TagPrefix, [string]$Tag, [string]$Label)
+
+    $all = @(& git -C $RepoRoot tag --list "$TagPrefix*" 2>$null)
+    $prev = $all | Where-Object { $_ -ne $Tag } | Select-Object -Last 1
+
+    if ($prev) {
+        $lines = @(& git -C $RepoRoot log "$prev..HEAD" --pretty='- %s' 2>$null)
+        $range = "$prev..HEAD"
+    }
+    else {
+        $lines = @(& git -C $RepoRoot log -15 --pretty='- %s' 2>$null)
+        $range = '最近 15 次提交'
+    }
+    $lines = $lines | Where-Object { $_ -and $_.Trim() }
+
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine("$Label 自动发版。")
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine("## 变更（$range）")
+    if ($lines.Count -eq 0) { [void]$sb.AppendLine('- 无代码变更（仅重新打包）') }
+    else { foreach ($l in $lines) { [void]$sb.AppendLine($l) } }
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('完整说明见仓库 README。')
+    return $sb.ToString()
+}
+
+function Get-TargetSpecs {
+    param([string[]]$Keys)
+    if ($Keys -contains 'all') { $Keys = @('tauri', 'flutter', 'android', 'pc') }
+
+    $specs = @()
+    if ($Keys -contains 'tauri') {
+        $ver = (Read-Utf8 (Get-RepoFile 'pc-tauri\src-tauri\tauri.conf.json') | ConvertFrom-Json).version
+        $specs += [pscustomobject]@{
+            Key = 'tauri'; Version = $ver; Tag = "tauri-v$ver"; Label = 'VANTA 桌面端（Tauri）'
+            Build = { param($v) Invoke-TauriBuild $v }
+        }
+    }
+    if ($Keys -contains 'flutter') {
+        $ver = Read-VersionFrom 'flutter_app\android\app\build.gradle' 'versionName\s+"([^"]+)"'
+        $specs += [pscustomobject]@{
+            Key = 'flutter'; Version = $ver; Tag = "android-v$ver"; Label = 'VANTA 安卓端（Flutter）'
+            Build = { param($v) Invoke-FlutterBuild $v }
+        }
+    }
+    if ($Keys -contains 'android') {
+        $ver = Read-VersionFrom 'AndroidManifest.xml' 'android:versionName="([^"]+)"'
+        $specs += [pscustomobject]@{
+            Key = 'android'; Version = $ver; Tag = "android-v$ver"; Label = 'VANTA 安卓端（Java，轻量）'
+            Build = { param($v) Invoke-AndroidBuild $v }
+        }
+    }
+    if ($Keys -contains 'pc') {
+        $ver = Read-VersionFrom 'pc\src\com\vanta\pc\VantaPc.java' 'static final String VERSION = "([^"]+)"'
+        $specs += [pscustomobject]@{
+            Key = 'pc'; Version = $ver; Tag = "pc-v$ver"; Label = 'VANTA 桌面端（Java / Win7）'
+            Build = { param($v) Invoke-PcBuild $v }
+        }
+    }
+    return $specs
+}
+
+# ------------------------------------------------------------------ 计划
+$specs = Get-TargetSpecs -Keys $Target
+
+Write-Host ''
+Write-Host '===== VANTA 发版计划 ====='
+foreach ($s in $specs) { Write-Host ("  {0,-9} 版本 {1,-8} tag {2}" -f $s.Key, $s.Version, $s.Tag) }
+Write-Host "  归档目录: $InstallersRoot"
+Write-Host "  构建: $(if ($NoBuild) { '跳过（-NoBuild）' } else { '执行' })"
+Write-Host ''
+
+if ($DryRun) { Write-Host '（-DryRun：只列计划，未做任何改动）'; return }
+
+$token = Get-VantaToken
+Write-Host "== 令牌就绪（$($token.Length) 位），仓库 $script:VantaRepo"
+
+# ------------------------------------------------------------------ 构建 + 归档
+$built = @{}
+foreach ($s in $specs) {
+    Write-Host ''
+    Write-Host "== [$($s.Key)] $($s.Label) v$($s.Version)"
+    if ($NoBuild) {
+        Write-Host '   跳过构建'
+        continue
+    }
+    $assets = & $s.Build $s.Version
+    $assets = @($assets | Where-Object { $_ })
+    foreach ($a in $assets) { Write-Host "   产物: $a" }
+    $built[$s.Key] = $assets
+}
+
+# 已存在产物的（-NoBuild）从归档目录反查
+function Get-AssetsFor {
+    param($spec)
+    if ($built.ContainsKey($spec.Key) -and $built[$spec.Key].Count -gt 0) { return $built[$spec.Key] }
+    $map = @{
+        tauri   = @('Windows-Tauri', "VANTA-Tauri-$($spec.Version)-Setup.exe")
+        flutter = @('安卓-Flutter', "vanta-flutter-v$($spec.Version).apk")
+        android = @('安卓-Java', "vanta-v$($spec.Version).apk")
+    }
+    if ($spec.Key -eq 'pc') {
+        return @(
+            (Join-Path $InstallersRoot "Windows 7\VANTA-PC-$($spec.Version)-win7-full.zip"),
+            (Join-Path $InstallersRoot "Windows 7\VANTA-PC-$($spec.Version)-win7-lite.zip")
+        )
+    }
+    $e = $map[$spec.Key]
+    return @(Join-Path $InstallersRoot (Join-Path $e[0] $e[1]))
+}
+
+# ------------------------------------------------------------------ 提交 + tag
+$tags = @($specs | ForEach-Object { $_.Tag })
+
+$dirty = @(& git -C $RepoRoot status --porcelain 2>$null) | Where-Object { $_ -and $_.Trim() }
+if ($dirty.Count -gt 0) {
+    if ($Commit) {
+        Write-Host ''
+        Write-Host "== 提交工作区改动（$($dirty.Count) 项）"
+        & git -C $RepoRoot add -A
+        $msgPath = Join-Path $env:TEMP ('vanta-commit-' + [guid]::NewGuid().ToString('N') + '.txt')
+        Write-Utf8NoBom $msgPath ("release: " + ($tags -join ', ') + "`n`n自动发版提交（tools/publish.ps1）")
+        & git -C $RepoRoot commit -F $msgPath --quiet
+        Remove-Item $msgPath -Force -ErrorAction SilentlyContinue
+        if ($LASTEXITCODE -ne 0) { throw '提交失败' }
+        Write-Host '   已提交'
+    }
+    elseif (-not $AllowDirty) {
+        Write-Host ''
+        Write-Host '!! 工作区有未提交改动，发出去的包会和仓库对不上：'
+        $dirty | Select-Object -First 10 | ForEach-Object { Write-Host "   $_" }
+        throw '请先提交，或加 -Commit 让脚本自动提交，或加 -AllowDirty 强行继续'
+    }
+}
+
+Write-Host ''
+Write-Host '== 打 tag'
+foreach ($s in $specs) {
+    $exists = @(& git -C $RepoRoot tag --list $s.Tag 2>$null) | Where-Object { $_ }
+    if ($exists) { Write-Host "   $($s.Tag) 已存在，复用"; continue }
+    & git -C $RepoRoot tag -a $s.Tag -m $s.Tag
+    if ($LASTEXITCODE -ne 0) { throw "打 tag 失败: $($s.Tag)" }
+    Write-Host "   已创建 $($s.Tag)"
+}
+
+# ------------------------------------------------------------------ 推送
+Write-Host ''
+Write-Host '== 推送到 GitHub'
+$pushRefs = @('main') + @($specs | ForEach-Object { $_.Tag })
+Push-VantaGit -Token $token -RefSpecs $pushRefs
+
+# ------------------------------------------------------------------ release + 资产
+Write-Host ''
+foreach ($s in $specs) {
+    Write-Host "== Release $($s.Tag)"
+    $body = if ($NotesFile -and (Test-Path $NotesFile)) {
+        Read-Utf8 (Resolve-Path $NotesFile)
+    }
+    else {
+        Get-AutoNotes -TagPrefix ($s.Tag -replace '\d[\d.]*$', '') -Tag $s.Tag -Label $s.Label
+    }
+
+    $rel = Get-VantaRelease -Tag $s.Tag -Token $token
+    if ($rel) {
+        Write-Host "   已存在 release（id=$($rel.id)），复用"
+    }
+    else {
+        $rel = New-VantaRelease -Tag $s.Tag -Name "$($s.Label) $($s.Version)" -Body $body -Token $token
+        Write-Host "   已创建 release（id=$($rel.id)）"
+    }
+
+    $assets = Get-AssetsFor $s
+    foreach ($a in $assets) {
+        if (-not (Test-Path -LiteralPath $a)) {
+            Write-Host "   跳过（产物不存在）: $a"
+            continue
+        }
+        Send-VantaAsset -Release $rel -File $a -Token $token | Out-Null
+    }
+    Write-Host "   $($rel.html_url)"
+}
+
+Write-Host ''
+Write-Host '===== 发版完成 ====='
+foreach ($s in $specs) { Write-Host "  $($s.Tag)  ->  https://github.com/$script:VantaRepo/releases/tag/$($s.Tag)" }

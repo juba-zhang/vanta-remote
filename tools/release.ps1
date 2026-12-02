@@ -1,83 +1,38 @@
 ﻿param(
     [Parameter(Mandatory = $true)][string]$Tag,
-    [string]$Name = $Tag,
+    [string]$Name = '',
     [string]$BodyFile,
     [string[]]$Assets = @()
 )
 
-# 建 GitHub Release 并上传产物。
-# 令牌来源：环境变量 VANTA_GH_TOKEN，否则用 git 已保存的凭据（凭据管理器里的 GitHub token）。
+# 手工建/复用 GitHub Release 并上传资产（tools\publish.ps1 走自动流程，这个是补传用）。
+#   .\tools\release.ps1 -Tag tauri-v0.8.0 -Name 'VANTA 桌面端 0.8.0' -Assets out\VANTA-Tauri-0.8.0-Setup.exe
+#
+# 全部 REST 调用经 curl.exe（本机 schannel 不通），上传走 uploads.github.com。
+
 $ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. "$PSScriptRoot\lib\github.ps1"
 
-$Repo = 'juba-zhang/vanta-remote'
+if (-not $Name) { $Name = $Tag }
 
-function Get-GitHubToken {
-    if ($env:VANTA_GH_TOKEN) { return $env:VANTA_GH_TOKEN }
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = 'git'
-    $psi.Arguments = 'credential fill'
-    $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.UseShellExecute = $false
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.WriteLine('protocol=https')
-    $p.StandardInput.WriteLine('host=github.com')
-    $p.StandardInput.WriteLine('')
-    $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd()
-    $p.WaitForExit(15000) | Out-Null
-    $tok = (($out -split "`r?`n") | Where-Object { $_ -like 'password=*' }) -replace 'password=', ''
-    if (-not $tok) { throw '拿不到 GitHub 令牌：设置 $env:VANTA_GH_TOKEN，或先 git push 让凭据管理器存一次' }
-    return $tok
-}
-
-$token = Get-GitHubToken
-$headers = @{ Authorization = "token $token"; 'User-Agent' = 'vanta-release' }
+$token = Get-VantaToken
+Write-Host "== 令牌就绪，仓库 $script:VantaRepo"
 
 $body = ''
-if ($BodyFile -and (Test-Path $BodyFile)) {
-    $body = Get-Content -Raw -Encoding UTF8 $BodyFile
-}
+if ($BodyFile -and (Test-Path -LiteralPath $BodyFile)) { $body = Read-Utf8 $BodyFile }
 
-Write-Host "== 创建 release $Tag"
-$json = @{
-    tag_name         = $Tag
-    name             = $Name
-    body             = [string]$body
-    target_commitish = 'main'
-    draft            = $false
-    prerelease       = $false
-} | ConvertTo-Json -Depth 4
-
-$rel = $null
-try {
-    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$Tag" -Headers $headers
-    Write-Host "   该 tag 已有 release，直接复用"
-} catch {
-    $rel = $null
+$rel = Get-VantaRelease -Tag $Tag -Token $token
+if ($rel) {
+    Write-Host "== release $Tag 已存在（id=$($rel.id)），复用"
 }
-if (-not $rel) {
-    $rel = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$Repo/releases" `
-        -Headers $headers -ContentType 'application/json; charset=utf-8' `
-        -Body ([System.Text.Encoding]::UTF8.GetBytes($json))
+else {
+    $rel = New-VantaRelease -Tag $Tag -Name $Name -Body $body -Token $token
+    Write-Host "== 已创建 release $Tag（id=$($rel.id)）"
 }
-Write-Host "   id=$($rel.id)  $($rel.html_url)"
-
-$existing = @{}
-foreach ($a in $rel.assets) { $existing[$a.name] = $true }
 
 foreach ($f in $Assets) {
-    if (-not (Test-Path $f)) { Write-Host "   跳过（不存在）: $f"; continue }
-    $name = Split-Path $f -Leaf
-    if ($existing.ContainsKey($name)) { Write-Host "   已存在，跳过: $name"; continue }
-    $mb = [math]::Round((Get-Item $f).Length / 1MB, 2)
-    Write-Host "== 上传 $name ($mb MB)"
-    $url = "https://uploads.github.com/repos/$Repo/releases/$($rel.id)/assets?name=$([uri]::EscapeDataString($name))"
-    $up = Invoke-RestMethod -Method Post -Uri $url -Headers $headers `
-        -ContentType 'application/octet-stream' -InFile $f -TimeoutSec 900
-    Write-Host "   ok $($up.name) $($up.state)"
+    if (-not (Test-Path -LiteralPath $f)) { Write-Host "   跳过（不存在）: $f"; continue }
+    Send-VantaAsset -Release $rel -File $f -Token $token | Out-Null
 }
 
 Write-Host "== 完成: $($rel.html_url)"
