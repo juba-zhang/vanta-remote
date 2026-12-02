@@ -31,6 +31,9 @@
 
 # 手写发版说明
 .\tools\publish.ps1 -NotesFile .\notes\0.9.0.md
+
+# 不备份源码（默认每次发版都会备份一份到 D:\deepseek\VANTA-源码）
+.\tools\publish.ps1 -NoBackup
 ```
 
 在 `pc-tauri` 目录里也可以直接 `npm run publish`（等价于 `-Target tauri`）。
@@ -57,9 +60,10 @@
 2. **归档**：复制到安装包目录并做 SHA-256 对比；同名不同内容时自动加 `-<hash前12位>` 后缀，不覆盖历史构建。
 3. **提交**（可选）：`-Commit` 时 `git add -A` 并提交 `release: <tag1>, <tag2>`；不加则要求工作区干净，否则直接报错退出。
 4. **打 tag**：`git tag -a <tag>`，已存在就复用。
-5. **推送**：`main` + 每个 tag，走 `ssh://git@ssh.github.com:443/...`，用一次性 deploy key（见下）。
-6. **Release**：按 tag 查，存在就复用，否则创建；说明默认由「上一个同前缀 tag → HEAD」的提交标题生成。
-7. **上传资产**：`uploads.github.com`，同名同大小跳过，同名不同大小先删后传。
+5. **备份源码**（`-NoBackup` 可跳过）：`backup-source.ps1` 复制到 `D:\deepseek\VANTA-源码\<yyyyMMdd-HHmm>_<tauri-x_flutter-y>\`，约 250 文件 / 16 MB，目录内写 `版本信息.txt`（commit、各端版本、文件数、恢复方法）。
+6. **推送**：`main` + 每个 tag，走 `ssh://git@ssh.github.com:443/...`，用一次性 deploy key（见下）。
+7. **Release**：按 tag 查，存在就复用，否则创建；说明默认由「上一个同前缀 tag → HEAD」的提交标题生成。
+8. **上传资产**：`uploads.github.com`，同名同大小跳过，同名不同大小先删后传。
 
 ## 令牌与网络
 
@@ -85,6 +89,7 @@
 ## 相关文件
 
 - `tools/publish.ps1` — 一键发版主流程
+- `tools/backup-source.ps1` — 源码备份（发版第 5 步调用，也可单独跑）
 - `tools/lib/github.ps1` — 令牌、REST（curl）、release/资产、推送（deploy key）
 - `tools/release.ps1` — 只建 release / 补传资产
 - `tools/archive-*.ps1` — 各端单独归档（构建脚本里也会调用）

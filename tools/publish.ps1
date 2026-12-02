@@ -16,7 +16,10 @@
     [string]$NotesFile,
 
     # 只打印计划，不构建、不推送、不建 release
-    [switch]$DryRun
+    [switch]$DryRun,
+
+    # 跳过源码备份（默认每次发版都会把源码备份到 D:\deepseek\VANTA-源码）
+    [switch]$NoBackup
 )
 
 # VANTA 一条命令发版：构建 -> 归档 -> 提交 -> 打 tag -> 推送 -> 建 Release -> 上传资产
@@ -323,6 +326,16 @@ foreach ($s in $specs) {
     $tg = Invoke-GitNative @('-C', $RepoRoot, 'tag', '-a', $s.Tag, '-m', $s.Tag)
     if ($tg.Code -ne 0) { throw "打 tag 失败: $($s.Tag)（$($tg.Out)）" }
     Write-Host "   已创建 $($s.Tag)"
+}
+
+# ------------------------------------------------------------------ 源码备份
+# 每做一版都留一份可读源码，万一以后要回滚/对比，不用翻构建产物。
+if (-not $NoBackup) {
+    Write-Host ''
+    Write-Host '== 备份源码'
+    $backupLabel = @($specs | ForEach-Object { "$($_.Key)-$($_.Version)" }) -join '_'
+    $backupDir = & (Join-Path $PSScriptRoot 'backup-source.ps1') -Label $backupLabel -RepoRoot $RepoRoot
+    Write-Host "   位置: $backupDir"
 }
 
 # ------------------------------------------------------------------ 推送

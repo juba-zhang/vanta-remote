@@ -224,8 +224,25 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 - 工作区有未提交改动时**默认拒绝发版**（发出去的包必须和仓库对得上）；加 `-Commit` 让脚本自动提交，或 `-AllowDirty` 强行继续。
 - 发版说明默认自动生成：上一个同前缀 tag 到 HEAD 的提交列表；要手写就 `-NotesFile notes.md`。
 - 只补传资产、不建 tag 用 `tools/release.ps1 -Tag <tag> -Assets <文件>`。
+- **每次发版都会自动备份一份源码**到 `D:\deepseek\VANTA-源码\<日期时间>_<版本>\`（约 16 MB，不含构建产物）；不想备份加 `-NoBackup`。
 - 令牌来源：`$env:VANTA_GH_TOKEN`，否则读 git 凭据管理器里存过的 GitHub token。
 - 本机 `git push` 走 https 与 `Invoke-RestMethod`（schannel）都不通，脚本统一用 `curl.exe` 调 REST + SSH over 443 临时 deploy key 推送，用完立刻删除远端 key 与本地私钥。细节见 [docs/publish.md](docs/publish.md)。
+
+## 源码备份
+
+每做一版自动留一份源码，回头要对比/回滚不用翻构建产物：
+
+```powershell
+.\tools\backup-source.ps1                 # 手动备份一次（版本号自动读，目录名自动带时间）
+.\tools\backup-source.ps1 -Label v0.8.1   # 自定义版本标记
+.\tools\backup-source.ps1 -WithGit        # 连 .git 一起备份（+21 MB，能直接 git log / 切分支）
+```
+
+- 位置：`D:\deepseek\VANTA-源码\<yyyyMMdd-HHmm>_<tauri-0.8.0_flutter-2.0.2>\`（`VANTA_SOURCE_BACKUP` 可改根目录）。
+- 自动：`tools/publish.ps1` 发版时会在推送前顺手备份一份；加 `-NoBackup` 跳过。
+- 内容：`src/ res/ probe/ pc/ pc-tauri/ flutter_app/ server/ tools/*.ps1 docs/` + `版本信息.txt`（commit、各端版本、文件数、恢复方法）。
+- 排除：`out/ dist/ target/ node_modules/ gen/ build/ .dart_tool/ .gradle/ .idea/ .memsearch/ tools/sdk/ tools/ffmpeg/ server/bin/` 与 `ffmpeg.exe *.apk *.zip *.exe *.msi`。
+- 一份约 250 个文件 / 16 MB（大头是 `docs/screenshots/`），D 盘空间不足 3 GB 时脚本会直接拒绝。
 
 ## 已知限制
 
@@ -248,7 +265,7 @@ src/com/vanta/remote/
   ui/     原生 Activity：控制端会话、被控端、账号（含上一代自绘 UI）
 pc-tauri/        桌面端 Tauri（当前版本：src-tauri/ 后端 + ui/ 前端）
 pc/              桌面端 Java 版（已停止维护，存档）
-tools/           中继服务器、发版 publish.ps1、安装包归档
+tools/           发版 publish.ps1、源码备份 backup-source.ps1、安装包归档、中继与账号联调脚本
 probe/           root 侧探针（含假被控端）
 res/ docs/ dist/
 ```
