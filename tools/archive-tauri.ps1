@@ -12,7 +12,7 @@ if (-not $Bundle) {
 }
 if (-not (Test-Path -LiteralPath $Bundle -PathType Leaf)) { throw "找不到 Tauri 安装包：$Bundle" }
 $archivedPaths = @(& (Join-Path $Root 'tools\archive-installers.ps1') -Files $Bundle)
-if ($LASTEXITCODE -ne 0 -or $archivedPaths.Count -ne 1 -or -not (Test-Path -LiteralPath $archivedPaths[0] -PathType Leaf)) {
-    throw 'Tauri 安装包归档失败'
+if (($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) -or $archivedPaths.Count -ne 1 -or -not (Test-Path -LiteralPath $archivedPaths[0] -PathType Leaf)) {
+    throw "Tauri 安装包归档失败（返回 $($archivedPaths.Count) 个路径，exit=$LASTEXITCODE）"
 }
 Write-Host "已归档: $($archivedPaths[0])"

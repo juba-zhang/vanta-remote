@@ -1,4 +1,4 @@
-param([int]$ProcId, [string]$Name = 'ui')
+﻿param([int]$ProcId, [string]$Name = 'ui')
 # 截取指定进程主窗口（PrintWindow），并输出窗口位置供后续点击定位
 Add-Type -ReferencedAssemblies System.Drawing @"
 using System;using System.Drawing;using System.Drawing.Imaging;using System.Runtime.InteropServices;

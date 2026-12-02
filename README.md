@@ -45,6 +45,7 @@
 - Java PC 安装器：`tools/pc-installer/build-installer.ps1` 构建后自动归档；Win7 包在完整/Lite 两个 ZIP 生成后运行 `tools/archive-win7.ps1`。
 - 手动补扫：`tools/archive-all-installers.ps1`。
 - 可设置 `VANTA_INSTALLERS_DIR` 覆盖默认归档根目录。
+- 改过 `tools/*.ps1` 后跑一次 `tools/check-ps1-bom.ps1`：Windows PowerShell 5.1 读无 BOM 的 UTF-8 中文脚本会按 GBK 解析而报「字符串缺少终止符」，很多编辑器保存时会丢 BOM。
 
 ## 快速开始
 

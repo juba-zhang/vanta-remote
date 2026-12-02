@@ -1,4 +1,4 @@
-# VANTA PC —— 打 Windows 单文件安装器（.exe）
+﻿# VANTA PC —— 打 Windows 单文件安装器（.exe）
 #
 # 流程：jlink 精简运行时 → jpackage 生成原生启动器 → 7z 打包 → IExpress 封成单文件安装器
 # 不需要管理员权限，也不依赖 WiX / Inno Setup（jpackage --type exe 才需要 WiX，这里绕开）。
