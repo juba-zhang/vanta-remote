@@ -2,21 +2,27 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 目前维护的只有两端：**桌面端 0.8.0（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.0.2（Flutter 界面）**，版本号互不要求一致。
+> 目前维护的只有两端：**桌面端 0.9.0（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.1.0（Flutter 界面）**，版本号互不要求一致。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.8.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.8.0) · [安卓端 2.0.2（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2)
+**下载**：[桌面端 Tauri 0.9.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.9.0) · [安卓端 2.1.0（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.1.0)
 
 <sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 
 <p align="center">
   <img src="docs/screenshots/90-tauri-dashboard.png" width="49%" alt="桌面端 · 首页">
   <img src="docs/screenshots/91-tauri-devices.png" width="49%" alt="桌面端 · 我的设备">
-  <img src="docs/screenshots/92-tauri-workspace.png" width="49%" alt="桌面端 · 远程会话">
+  <img src="docs/screenshots/92-tauri-workspace.png" width="49%" alt="桌面端 · 多会话工作区">
+  <img src="docs/screenshots/96-tauri-assist.png" width="49%" alt="桌面端 · 远程协助">
+  <img src="docs/screenshots/94-tauri-settings.png" width="49%" alt="桌面端 · 设置">
   <img src="docs/screenshots/95-tauri-light.png" width="49%" alt="桌面端 · 浅色主题">
 </p>
 
-<sub>安卓端 Flutter 界面截图待补（`docs/screenshots/30`–`35` 是上一代 Java 界面，仅存档）。</sub>
+<p align="center">
+  <img src="docs/screenshots/20-flutter-home.png" width="24%" alt="安卓端 · 首页">
+</p>
+
+<sub>安卓端只放了首页截图（Flutter 自绘，`uiautomator` 抓不到控件树）；`docs/screenshots/30`–`35` 是上一代 Java 界面，仅存档。</sub>
 
 ## 特性
 
@@ -54,7 +60,7 @@
 
 ## 快速开始
 
-1. 下载 APK：[**Releases → 安卓端 2.0.2**](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.0.2)，两台手机都安装（Android 7.0+）。
+1. 下载 APK：[**Releases → 安卓端 2.1.0**](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.1.0)，两台手机都安装（Android 7.0+）。
 2. **被控端**：打开 App → 底部「设备」→ 开启被控模式 → 允许 root 授权（KernelSU / Magisk）→ 点「启动被控服务」，记下屏幕上的大号 PIN。
 3. **控制端**：在「首页」点「开始远程控制」→ 填被控端局域网 IP / 端口 / PIN → 点「连接」。
 
@@ -64,7 +70,7 @@
 
 装 Tauri 版即可（需要 Windows 10+ 与 WebView2）：
 
-- 下载 [`VANTA-Tauri-0.8.0-Setup.exe`](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.8.0) 双击安装；`/S` 可静默安装。
+- 下载 [`VANTA-Tauri-0.9.0-Setup.exe`](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.9.0) 双击安装；`/S` 可静默安装。
 - 控制手机：「我的设备」里点账号设备直接连，或在「远程协助」页填对方 24 位设备识别码 + 6 位验证码。
 - 被手机控制：「远程协助」页点「开启本机被控服务」，把本机识别码与 6 位验证码发给手机端即可。
 
@@ -73,12 +79,12 @@
 
 ## 桌面端（Tauri 版，推荐）
 
-`pc-tauri/` 是用 Tauri（Rust + Web 前端）写的桌面客户端，0.8.0 起界面按 macOS Sonoma 风格重做：
+`pc-tauri/` 是用 Tauri（Rust + Web 前端）写的桌面客户端，0.9.0 起界面按 macOS Sonoma 风格重做：
 
 | 项 | 说明 |
 |---|---|
 | 技术栈 | Rust 负责协议/解码/中继，HTML+CSS 负责界面；WebView2 渲染 |
-| 安装包 | `VANTA-Tauri-0.8.0-Setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
+| 安装包 | `VANTA-Tauri-0.9.0-Setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
 | 主程序 | `vanta-desktop.exe`（约 6.4 MB，无需安装 JDK） |
 | 页面 | 首页仪表盘 / 我的设备 / 远程协助 / 远程控制工作区 / 文件传输 / 设置 |
 | 连接 | 局域网直连 + 公网中继（TLS 1.2、证书指纹 TOFU、设备码配对） |
@@ -104,7 +110,7 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 
 ## 账号体系
 
-桌面端（Tauri 0.8.0）接的是统一账号服务，服务器地址写死在常量 `API_BASES`（`pc-tauri/src-tauri/src/api.rs`，局域网 `http://192.168.1.1:9100` 优先、不可达自动切 `http://10.133.122.188:9100`），
+桌面端（Tauri 0.9.0）接的是统一账号服务，服务器地址写死在常量 `API_BASES`（`pc-tauri/src-tauri/src/api.rs`，局域网 `http://192.168.1.1:9100` 优先、不可达自动切 `http://10.133.122.188:9100`），
 界面里不提供自定义地址：
 
 - 启动自动检查本地 token（有效期 7 天），没登录直接进登录页
@@ -127,7 +133,7 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 - 构建环境与踩坑记录见 `docs/flutter-ui.md`
 - 旧的纯 Java 界面 APK **已停止维护**，最后版本在 `android-v1.11` 存档；`build.ps1` 保留仍能构建老界面
 
-## 桌面端界面（macOS Sonoma 风格 · 0.8.0）
+## 桌面端界面（macOS Sonoma 风格 · 0.9.0）
 
 整块界面按 macOS Sonoma 视觉重写：246px 毛玻璃侧栏（`backdrop-filter: blur(28px) saturate(1.6)`）、
 14px 圆角无边框窗口 + 可拖拽标题栏、右上三色窗口圆点、渐变 Hero 卡、胶囊标签与底部弹出层，
@@ -234,8 +240,8 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 
 ```
 D:\deepseek\VANTA-源码\
-  桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0
-  安卓端-Flutter\   2.0.0  2.0.1  2.0.2
+  桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0
+  安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0
   安卓端-Java\      1.4 … 1.11  2.0 … 2.4
   桌面端-Java\      1.0  1.6  2.0 … 2.5
 ```

@@ -27,7 +27,7 @@
           </div>
           <div>
             <div class="brand-title">VANTA Remote</div>
-            <div class="brand-sub">Desktop · v0.8.0</div>
+            <div class="brand-sub">Desktop · v0.9.0</div>
           </div>
         </div>
 
@@ -431,6 +431,11 @@
 
         <!-- ==================== PAGE 4: 远程控制工作区 (CANVAS REALTIME PREVIEW) ==================== -->
         <section id="page-workspace" class="page-view">
+          <!-- Multi-Session Tab Strip -->
+          <div id="wsSessionTabs" class="ws-session-tabs">
+            <!-- Populated by JS when sessions are active -->
+          </div>
+
           <!-- Floating macOS Control Toolbar -->
           <div class="vanta-card ws-toolbar">
             <!-- Left: Active Target Info -->
@@ -449,6 +454,14 @@
               <button onclick="toggleCanvasQuality()" class="btn-native btn-secondary ws-tool-btn">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
                 <span id="qualityLabel">画质: 高清 60fps</span>
+              </button>
+
+              <button onclick="sendComboShortcut('cad')" class="btn-native btn-secondary ws-tool-btn" title="向远程主机发送 Ctrl+Alt+Del">
+                <span>Ctrl+Alt+Del</span>
+              </button>
+
+              <button onclick="syncClipboardToRemote()" class="btn-native btn-secondary ws-tool-btn" title="推送本机剪贴板到远程">
+                <span>推送剪贴板</span>
               </button>
 
               <button onclick="togglePrivacyCurtain()" id="curtainBtn" class="btn-native btn-secondary ws-tool-btn">

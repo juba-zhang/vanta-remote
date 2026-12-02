@@ -1,7 +1,8 @@
-# 桌面端新版界面（macOS Sonoma 风格 · 0.8.0）
+# 桌面端新版界面（macOS Sonoma 风格 · 0.9.0）
 
 0.8.0 起界面换成 macOS Sonoma 视觉：246px 毛玻璃侧栏、14px 圆角无边框窗口、右上三色窗口圆点、
-渐变 Hero 卡、胶囊标签与底部弹出层，并内置石墨黑 / 冷白两套主题。文件在 `pc-tauri/ui/`：
+渐变 Hero 卡、胶囊标签与底部弹出层，并内置石墨黑 / 冷白两套主题。**0.9.0 换成第二版设计稿**
+（新的 `index.html` / `app.js` 整体替换，`app.css` 追加多会话标签样式），文件在 `pc-tauri/ui/`：
 
 ```
 ui/index.html        页面结构（六个 page-view + 账号弹层 + 连接弹层）
@@ -16,12 +17,17 @@ ui/app.js            全部接线逻辑
 
 ## 0. 接线修正记录
 
-新版界面由前端生成，最初有两处参数名与 Rust 命令签名不符，会静默失败，已修：
+新版界面由前端生成，最初有参数名与 Rust 命令签名不符，会静默失败，已修：
 
 | 位置 | 问题 | 修正 |
 |---|---|---|
-| `ui/app.js:635` | `invoke('disconnect')` 漏传必填 `reason`，被 `.catch(() => {})` 吞掉，Rust 侧实际没断 | `invoke('disconnect', { reason: '控制端主动断开' })` |
-| `ui/app.js:919` | `set_quality` 传 `{ bitrate, divisor }` | `{ bitrate: 24000000, drop: 1 }` / `{ bitrate: 8000000, drop: 2 }` |
+| `ui/app.js`（0.8.0） | `invoke('disconnect')` 漏传必填 `reason`，被 `.catch(() => {})` 吞掉，Rust 侧实际没断 | `invoke('disconnect', { reason: '控制端主动断开' })` |
+| `ui/app.js`（0.8.0） | `set_quality` 传 `{ bitrate, divisor }` | `{ bitrate: 24000000, drop: 1 }` / `{ bitrate: 8000000, drop: 2 }` |
+| `ui/app.js`（0.9.0） | 第二版设计稿调用 `invoke('send_clip')`，后端没有这个命令 | 改成 `invoke('clip_set', { text })`（Rust：`clip_set(state, text)`，受 `allow_clipboard` 保护） |
+
+`#wsSessionTabs`（多会话标签条）是 `#page-workspace` 这个 flex column 的直接子元素，样式里只加
+`display:flex; gap:8px; overflow-x:auto; flex:0 0 auto`。若误加 `order` / `flex-basis:100%`，
+它会被撑成整屏高（曾实测 982×720、把工具条和画布挤下去）。
 
 ## 0.1 主题
 

@@ -1,4 +1,4 @@
-/* VANTA 桌面端前端 v0.8.0 — 旗舰交互版
+/* VANTA 桌面端前端 v0.9.0 — 旗舰交互版
  * 完整对接 Rust Tauri 后端命令：
  *  - 窗口控制：最小化 / 最大化 / 关闭 + data-tauri-drag-region
  *  - 账号系统：api_status / api_login / api_register / api_logout
@@ -39,6 +39,7 @@ const state = {
   totalUp: 0,
   totalDown: 0,
   drawImage: null,
+  sessions: [], // 多标签会话列表 [{ id, name, verify, relayCode }]
 };
 
 const pageMeta = {
@@ -608,6 +609,7 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
 
   state.wsName = name;
   state.wsId = deviceId;
+  upsertSessionTab({ id: deviceId, name, verify: code || verify || '', relayCode: relayCode || deviceId });
   $('workspaceDeviceName').textContent = name;
   $('workspaceDeviceId').textContent = deviceId;
   switchPage('workspace');
@@ -633,33 +635,86 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
 
 function disconnectSession() {
   invoke('disconnect', { reason: '控制端主动断开' }).catch(() => {});
+  if (state.wsId) {
+    state.sessions = state.sessions.filter((s) => s.id !== state.wsId);
+    renderSessionTabs();
+  }
   state.connected = false;
   stopFrameLoop();
   updateWorkspaceLiveUI(false);
+  if (state.sessions.length > 0) {
+    const next = state.sessions[0];
+    connectToDevice(next.name, next.id, next.verify, next.relayCode);
+    return;
+  }
   switchPage('dashboard');
   showToast('已安全断开远程桌面会话');
 }
 
-function handleQuickConnect() {
-  const raw = ($('quickConnectInput').value || '').trim();
-  if (!raw) {
-    showToast('请输入对方设备识别码');
+function upsertSessionTab(sess) {
+  const idx = state.sessions.findIndex((s) => s.id === sess.id);
+  if (idx >= 0) state.sessions[idx] = sess;
+  else state.sessions.push(sess);
+  renderSessionTabs();
+}
+
+function renderSessionTabs() {
+  const box = $('wsSessionTabs');
+  if (!box) return;
+  if (!state.sessions.length) {
+    box.innerHTML = '';
     return;
   }
-  if (!state.acct || !state.acct.loggedIn) {
-    openAccountModal();
-    return;
+  box.innerHTML = state.sessions.map((s) => {
+    const active = s.id === state.wsId;
+    return `<div class="ws-tab-pill ${active ? 'active' : ''}" data-sid="${escapeHtml(s.id)}">
+      <span class="status-dot-sm online"></span>
+      <span>${escapeHtml(s.name)}</span>
+      <span class="ws-tab-close" data-close="${escapeHtml(s.id)}" title="关闭标签">✕</span>
+    </div>`;
+  }).join('') + `<button onclick="openConnectModal()" class="mini-btn" title="新建远程标签">+ 新会话</button>`;
+
+  box.querySelectorAll('.ws-tab-pill').forEach((el) => {
+    el.onclick = (e) => {
+      if (e.target && e.target.dataset && e.target.dataset.close) return;
+      const target = state.sessions.find((x) => x.id === el.dataset.sid);
+      if (target && target.id !== state.wsId) {
+        connectToDevice(target.name, target.id, target.verify, target.relayCode);
+      }
+    };
+  });
+  box.querySelectorAll('[data-close]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const cid = btn.dataset.close;
+      state.sessions = state.sessions.filter((x) => x.id !== cid);
+      renderSessionTabs();
+      if (cid === state.wsId) disconnectSession();
+    };
+  });
+}
+
+async function sendComboShortcut(type) {
+  if (!state.connected) { showToast('请先建立远程连接'); return; }
+  try {
+    if (type === 'cad') {
+      await invoke('send_key', { code: 4672 }); // Ctrl+Alt+Del 组合键码
+      showToast('已向远程主机发送 Ctrl+Alt+Del');
+    }
+  } catch (e) {
+    showToast('组合键发送失败: ' + e);
   }
-  const cleaned = raw.replace(/\s/g, '');
-  const dev = state.devices.find((d) => d.id === cleaned || d.id.startsWith(cleaned));
-  if (dev) {
-    connectToDevice(dev.name, dev.id, dev.verify);
-    return;
-  }
-  if (/^[0-9a-f]{8,32}$/i.test(cleaned)) {
-    connectToDevice('远程节点 ' + cleaned.slice(0, 6), cleaned, '');
-  } else {
-    showToast('无效的设备识别码：' + raw);
+}
+
+async function syncClipboardToRemote() {
+  if (!state.connected) { showToast('请先建立远程连接'); return; }
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text) { showToast('本地剪贴板为空'); return; }
+    await invoke('clip_set', { text });
+    showToast('已将本机剪贴板推送至远程端');
+  } catch (e) {
+    showToast('剪贴板推送失败: ' + e);
   }
 }
 
