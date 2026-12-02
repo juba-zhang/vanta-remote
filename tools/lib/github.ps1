@@ -96,8 +96,15 @@ function Invoke-Gh {
             $cargs += @('-H', "Content-Type: $ContentType")
         }
 
-        $raw = & curl.exe @cargs $url
-        if ($LASTEXITCODE -ne 0) { throw "curl 调用失败（exit $LASTEXITCODE）: $Method $url" }
+        # 本机到 api.github.com 偶尔会被重置（curl exit 56/35/52），重试几次即可。
+        $raw = $null
+        for ($attempt = 1; $attempt -le 4; $attempt++) {
+            $raw = & curl.exe @cargs $url
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 4) { throw "curl 调用失败（exit $LASTEXITCODE，已重试 4 次）: $Method $url" }
+            Write-Host "   curl 重试 $attempt/4（exit $LASTEXITCODE）"
+            Start-Sleep -Seconds (2 * $attempt)
+        }
 
         $status = 0
         [int]::TryParse(("$raw").Trim(), [ref]$status) | Out-Null
