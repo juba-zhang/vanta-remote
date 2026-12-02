@@ -2,10 +2,11 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 目前维护的只有两端：**桌面端 0.9.0（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.1.0（Flutter 界面）**，版本号互不要求一致。
+> 目前维护的只有两端：**桌面端 0.9.0（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.2.0（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
+> 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、40 个 `.kt`。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.9.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.9.0) · [安卓端 2.1.0（Flutter 界面）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.1.0)
+**下载**：[桌面端 Tauri 0.9.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.9.0) · [安卓端 2.2.0（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.2.0)
 
 <sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 
@@ -45,7 +46,7 @@
 - **传输**：发送文件、浏览远程文件、传输任务列表
 - **设置**：账号与设备同步入口 + 偏好设置
 
-界面全部在 `flutter_app/lib/main.dart`；被控端与主控会话是**原生 Activity**（视频帧不跨 MethodChannel 传），点入口后经 `vanta/native` 拉起，那部分仍是 `src/com/vanta/remote/` 的 Java 代码。
+界面全部在 `flutter_app/lib/main.dart`；被控端与主控会话是**原生 Activity**（视频帧不跨 MethodChannel 传），点入口后经 `vanta/native` 拉起，那部分是 `src/com/vanta/remote/` 的 **Kotlin** 代码（`ui/ControllerActivity.kt`、`host/HostService.kt` 等，40 个文件）。
 构建与踩坑记录见 `docs/flutter-ui.md`；`docs/screenshots/` 的 `30`–`35` 是上一代纯 Java 界面，仅作存档。
 
 ## 安装包分类归档
@@ -60,7 +61,7 @@
 
 ## 快速开始
 
-1. 下载 APK：[**Releases → 安卓端 2.1.0**](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.1.0)，两台手机都安装（Android 7.0+）。
+1. 下载 APK：[**Releases → 安卓端 2.2.0**](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.2.0)，两台手机都安装（Android 7.0+）。
 2. **被控端**：打开 App → 底部「设备」→ 开启被控模式 → 允许 root 授权（KernelSU / Magisk）→ 点「启动被控服务」，记下屏幕上的大号 PIN。
 3. **控制端**：在「首页」点「开始远程控制」→ 填被控端局域网 IP / 端口 / PIN → 点「连接」。
 
@@ -101,7 +102,7 @@
 
 | 版本 | 最后发布 | 说明 |
 |---|---|---|
-| 安卓 Java 界面版 | [`android-v1.11`](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) | `src/` 里的自绘 UI + `build.ps1`（无需 Gradle / AndroidX） |
+| 安卓 Java 界面版 | [`android-v1.11`](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) | 自绘 UI + 手工 `build.ps1`（无 Gradle / AndroidX）；**`main` 分支的 `src/` 已在 2.2.0 迁移成 Kotlin**，Java 源码请从该 tag 检出 |
 | 桌面 Java 版 | [`pc-v2.5`](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5) | `pc/`，JDK 8 即可运行 |
 | Windows 7 包 | [`pc-v2.5`](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5) | `VANTA-PC-2.5-win7-{full,lite}.zip`，内含 JRE 8，解压双击 `VANTA PC.bat` |
 
@@ -126,12 +127,13 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 ## 安卓端界面（Flutter · iOS 风格）
 
 安卓端界面按 `VANTA_Flutter_Android_仿iOS.zip` 的设计实现（深/浅主题、底部胶囊标签栏、圆角分组卡片、
-渐变 Hero 卡），界面在 Flutter，远控/被控/账号仍走现有 Java Activity。
+渐变 Hero 卡），界面在 Flutter，远控/被控/账号走 **Kotlin** 原生 Activity（2.2.0 起）。
 
 - 工程：`flutter_app/`（独立 Gradle 工程，applicationId `com.vanta.remote`，复用仓库 `src/` 与 `res/`）
-- 桥接：MethodChannel `vanta/native` → `ControllerActivity` / `HostActivity` / `AccountActivity`
+- 桥接：MethodChannel `vanta/native` → `FlutterMainActivity.kt` → `ControllerActivity` / `HostActivity` / `AccountActivity`
+- 原生层：`src/com/vanta/remote/` 共 40 个 `.kt`（ui / host / net / root / util），Gradle 里由 Kotlin 插件与 Java 共用同一 `srcDir`
 - 构建环境与踩坑记录见 `docs/flutter-ui.md`
-- 旧的纯 Java 界面 APK **已停止维护**，最后版本在 `android-v1.11` 存档；`build.ps1` 保留仍能构建老界面
+- 旧的纯 Java 界面 APK **已停止维护**，最后版本在 `android-v1.11` 存档；`build.ps1` 已改为直接提示停止维护
 
 ## 桌面端界面（macOS Sonoma 风格 · 0.9.0）
 
@@ -185,10 +187,11 @@ java -jar dist/vanta-relay.jar --port 9000 --tls-auto   # 首次自动生成自�
 
 ## 构建
 
-**安卓端（Flutter，当前版本）**：需要 Flutter 3.24.x + JDK 17 + Gradle 8.12（工程自带 wrapper），缓存路径必须纯英文，细节见 `docs/flutter-ui.md`：
+**安卓端（Flutter + Kotlin 原生层，当前版本）**：需要 Flutter 3.24.x + JDK 17 + Gradle 8.12（工程自带 wrapper），缓存路径必须纯英文，细节见 `docs/flutter-ui.md`：
 
 ```powershell
 cd flutter_app
+$env:ANDROID_HOME = 'D:\deepseek\Feiyu\tools\sdk'   # flutter CLI 必须能找到 SDK
 flutter build apk --release      # → build/app/outputs/flutter-apk/app-release.apk
 ```
 
@@ -202,7 +205,21 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 
 调试：`VANTA_DEBUG=1` 打印解码帧统计；`VANTA_AUTOCONNECT=host:port:pin` 或 `VANTA_AUTOCONNECT=relay:host:port:pin:device:1` 可直接连。
 
-**存档版本（不再维护）**：Java 安卓版用 `.\build.ps1`（JDK 17+ 与 Android SDK build-tools 35 / platform 35，脚本直接调 aapt2、javac、d8、apksigner，不依赖 Gradle），路径可用 `-SdkRoot` / `-JdkHome` 指定；Java 桌面端与 Win7 包见 `docs/win7.md`。
+**存档版本（不再维护）**：Java 安卓版源码在 tag `android-v1.11`（`main` 的 `src/` 已迁 Kotlin，`build.ps1` 现在只会提示停止维护）；Java 桌面端与 Win7 包见 `docs/win7.md`。
+
+## Kotlin 原生层（安卓端 2.2.0 起）
+
+`src/com/vanta/remote/` 40 个文件全部是 Kotlin（约 11,000 行），按职责分包：
+
+| 包 | 文件数 | 内容 |
+|---|---|---|
+| `ui/` | 9 | `ControllerActivity`（远控页：解码显示、触摸/键盘回传、文件、截屏、隐私黑屏）、`HostActivity`、`AccountActivity`、`MainActivity`、`Ui`（自绘设计系统）、`VideoPlayer`、`AudioPlayer`、`HistorySheet`、`BackTwice` |
+| `host/` | 13 | `Session`（会话状态机）、`HostService`（前台服务 + 25s 心跳）、`HostCore`/`HostServer`/`RelayHost`、`Capturer`/`ScreenEncoder` 相关、`SpsParser`/`NalParser`、`RootShell`、`PrivacyCurtain`、`FileReceiver`、`PinGate` |
+| `net/` | 6 | `AccountClient`、`RelayClient`、`Link`、`Proto`、`MiniJson`、`FileSender` |
+| `root/` | 8 | `RootAgent`、`ScreenEncoder`、`AudioEncoder`、`JpegCapturer`、`InputInject`、`FileOps`、`ActivityThreadHolder`、`InjectorMain` |
+| `util/` | 4 | `Util`、`History`（`when()` 因是 Kotlin 关键字改名 `whenText()`）、`FileHistory`、`AccountStore` |
+
+迁移约定写在 `docs/kotlin-migration-rules.md`；Gradle 侧由 `flutter_app/android/settings.gradle` 声明 Kotlin 插件 2.1.10、`app/build.gradle` 加 `main.kotlin.srcDirs += ["../../../src"]`，Java 与 Kotlin 共用同一源码目录。
 
 ## 发版（一条命令）
 
@@ -241,7 +258,7 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 ```
 D:\deepseek\VANTA-源码\
   桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0
-  安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0
+  安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0  2.2.0
   安卓端-Java\      1.4 … 1.11  2.0 … 2.4
   桌面端-Java\      1.0  1.6  2.0 … 2.5
 ```
@@ -255,7 +272,7 @@ D:\deepseek\VANTA-源码\
 - 位置：`D:\deepseek\VANTA-源码\<客户端>\<版本>\`（`VANTA_SOURCE_BACKUP` 可改根目录）。
 - 自动：`tools/publish.ps1` 发版时按被发的那几端写入对应版本目录，已存在则跳过（`-NoBackup` 跳过整个备份）。
 - 目录内：当时的源码树 + `版本信息.txt`（来源是工作区/tag/commit、文件数、构建入口）。
-- 各端带的文件：Tauri 只带 `pc-tauri/`；Flutter 带 `flutter_app/` + 顶层 `src/ res/ AndroidManifest.xml build.gradle build.ps1 probe/`；Java 安卓带 `src/ res/ AndroidManifest.xml build.ps1 probe/`；Java 桌面带 `pc/ src/com/vanta/remote/net tools/pc-installer docs/win7.md`。
+- 各端带的文件：Tauri 只带 `pc-tauri/`；Flutter 带 `flutter_app/` + 顶层 `src/`（40 个 `.kt`）` res/ AndroidManifest.xml build.gradle build.ps1`；Java 安卓带 `src/ res/ AndroidManifest.xml build.ps1 probe/`；Java 桌面带 `pc/ src/com/vanta/remote/net tools/pc-installer docs/win7.md`。
 - 不含：`target/ node_modules/ gen/ build/ .dart_tool/ .gradle/`、`ffmpeg.exe *.apk *.zip *.exe`、`.git`。
 - 全部历史合计约 30 MB；D 盘不足 2 GB 时脚本直接拒绝。
 
@@ -274,10 +291,11 @@ D:\deepseek\VANTA-源码\
 ```
 flutter_app/     安卓端 Flutter UI（当前版本：独立 Gradle 工程，复用下面的 src/ 与 res/）
 src/com/vanta/remote/
-  net/    协议、帧读写、中继客户端、文件发送
-  host/   被控端服务、会话、采集、注入、文件接收
-  root/   根代理：注入 / 虚拟屏编码 / 音频 / 文件（以 app_process 运行）
-  ui/     原生 Activity：控制端会话、被控端、账号（含上一代自绘 UI）
+  net/    协议、帧读写、中继客户端、文件发送（Kotlin）
+  host/   被控端服务、会话、采集、注入、文件接收（Kotlin）
+  root/   根代理：注入 / 虚拟屏编码 / 音频 / 文件（Kotlin，以 app_process 运行）
+  ui/     原生 Activity：控制端会话、被控端、账号（Kotlin）
+  util/   工具、连接历史、账号存储（Kotlin）
 pc-tauri/        桌面端 Tauri（当前版本：src-tauri/ 后端 + ui/ 前端）
 pc/              桌面端 Java 版（已停止维护，存档）
 tools/           发版 publish.ps1、源码备份 backup-source.ps1、安装包归档、中继与账号联调脚本

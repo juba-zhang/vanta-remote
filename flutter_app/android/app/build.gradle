@@ -1,5 +1,6 @@
 plugins {
     id "com.android.application"
+    id "org.jetbrains.kotlin.android"
     id "dev.flutter.flutter-gradle-plugin"
 }
 
@@ -11,8 +12,8 @@ android {
         applicationId "com.vanta.remote"
         minSdk 24
         targetSdk 34
-        versionCode 24
-        versionName "2.1.0"
+        versionCode 25
+        versionName "2.2.0"
     }
 
     signingConfigs {
@@ -37,12 +38,19 @@ android {
 
     sourceSets {
         main.java.srcDirs += ["../../../src"]
+        // 安卓原生层已整体迁移到 Kotlin：业务源码同样放在仓库根的 src/ 下
+        main.kotlin.srcDirs += ["../../../src"]
         main.res.srcDirs += ["../../../res"]
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
+    }
+
+    kotlinOptions {
+        jvmTarget = "11"
+        freeCompilerArgs += ["-Xjvm-default=all"]
     }
 
     // release 打包完成后，自动把 APK 复制到 D:\deepseek\VANTA-安装包\安卓-Flutter

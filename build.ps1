@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$Clean,
     [switch]$Probe,
     [switch]$Relay,
@@ -14,6 +14,17 @@
 # 可用参数 / 环境变量：
 #   -SdkRoot (ANDROID_HOME / ANDROID_SDK_ROOT)  Android SDK 路径，默认本项目 tools\sdk
 #   -JdkHome (JAVA_HOME)                        JDK 路径
+#
+# ⚠ 已停止维护：安卓原生层 2026-12 整体迁移到 Kotlin（src 下已无 .java），
+#   本脚本对应的 Java 版（安卓 1.10 / 1.11）只能从 git tag `android-v1.11` 检出后构建。
+#   当前主线构建：cd flutter_app; flutter build apk --release
+
+Write-Host ''
+Write-Host ' 安卓端 Java 版已停止维护（最后一版 1.11），src 下已无 .java 文件。' -ForegroundColor Yellow
+Write-Host ' 源码存档： git tag android-v1.11  ->  git archive android-v1.11 | tar -x' -ForegroundColor Yellow
+Write-Host ' 当前主线： cd flutter_app; flutter build apk --release' -ForegroundColor Yellow
+Write-Host ''
+exit 1
 
 $ErrorActionPreference = 'Continue'
 

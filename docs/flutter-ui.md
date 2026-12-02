@@ -72,6 +72,16 @@ flutter build apk --release
 
 ## 与旧 Java 界面的关系
 
-- `flutter_app/` 编译出的 APK 从 `FlutterMainActivity` 启动，是新的安卓端界面（versionName 2.0.0）
-- 仓库根的 `AndroidManifest.xml` + `build.ps1` 仍然可以编出旧的纯 Java 界面 APK（1.9），保留备用
+- `flutter_app/` 编译出的 APK 从 `FlutterMainActivity` 启动，是新的安卓端界面（2.2.0 起为 Flutter UI + Kotlin 原生层）
+- 仓库根的 `AndroidManifest.xml` + `build.ps1` 属于已停止维护的 Java 界面版（最后 1.11），`build.ps1` 现在只会提示停止维护并退出；需要老源码请从 tag `android-v1.11` 检出
 - 两套共用同一份 `src/`（协议、被控、注入、解码、账号）与 `res/`
+
+## Kotlin 原生层（2.2.0）
+
+- `src/com/vanta/remote/` 40 个文件已全部由 Java 迁到 Kotlin（约 11,000 行），0 个 `.java`；`probe/` 的空目录与旧 `build.ps1` 一并退役。
+- Android 端 Gradle 配置：
+  - `flutter_app/android/settings.gradle` 的 `plugins` 里加 `id "org.jetbrains.kotlin.android" version "2.1.10" apply false`
+  - `flutter_app/android/app/build.gradle` 里 `plugins { id "org.jetbrains.kotlin.android" }`，`sourceSets` 加 `main.kotlin.srcDirs += ["../../../src"]`，`kotlinOptions { jvmTarget = "11"; freeCompilerArgs += ["-Xjvm-default=all"] }`
+- 单独编译 Kotlin（排查语法，不用整包）：`cd flutter_app\android; .\gradlew.bat :app:compileDebugKotlin --console=plain`
+- 迁移约定见 `docs/kotlin-migration-rules.md`；Java 原文件备份在 `out/_java-migration-backup/`（不入库）。
+- 迁移时踩的坑：Kotlin 不允许行首二元运算符续行（`+ "..."` 会被当成一元加号，报 `Unresolved reference 'unaryPlus'`），必须把 `+` 留在上一行末尾；`getString(...)` 返回值可空；`setLineSpacing` 要 `Float`；`TextView.isTextSelectable` 只有 getter，得调 `setTextIsSelectable()`。
