@@ -70,8 +70,8 @@ mkdir -p /etc/vanta
 | api_port | 9100 | 账号服务端口 |
 | relay_port | 9000 | 中继端口 |
 | relay_tls | 1 | 中继是否 TLS（客户端 relayTls=true 时必须为 1） |
-| relay_otp | 1 | 允许 `FYR1 list` 查询在线设备码 |
-| relay_list | 0 | 额外允许列表查询（一般不用开） |
+| relay_otp | 0 | 一次性设备码：配对成功即作废。设为 0 时可重复配对，客户端设备列表才能随时一键直连 |
+| relay_list | 0 | 允许 `FYR1 list` 查询在线设备码（一般不用开） |
 
 改完 `uci commit vanta && /etc/init.d/vanta restart`。
 
@@ -105,7 +105,7 @@ mkdir -p /etc/vanta
 ```
 客户端 → 中继   FYR1 host <设备码> <PIN> <客户端名>     # 被控端登记
 客户端 → 中继   FYR1 ctrl <设备码> <PIN> <客户端名>     # 控制端接入
-客户端 → 中继   FYR1 list - - <客户端名>                # 查询在线设备码（需 -relay-otp）
+客户端 → 中继   FYR1 list - - <客户端名>                # 查询在线设备码（需 relay_list=1）
 中继 → 被控端   OK
 中继 → 双方     PAIRED <对端地址>
 中继 → 客户端   ERR <code> <说明>

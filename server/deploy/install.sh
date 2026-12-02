@@ -28,7 +28,8 @@ start_service() {
 
 	local flags=""
 	[ "$relay_tls" = "1" ] && flags="$flags -relay-tls"
-	[ "$relay_otp" = "1" ] && flags="$flags -relay-otp"
+	# 必须显式传值：二进制里 -relay-otp 的默认值是 true，省略等于开启
+	flags="$flags -relay-otp=$relay_otp"
 	[ "$relay_list" = "1" ] && flags="$flags -relay-list"
 
 	procd_open_instance vanta
@@ -53,7 +54,7 @@ config vanta 'main'
 	option api_port '9100'
 	option relay_port '9000'
 	option relay_tls '1'
-	option relay_otp '1'
+	option relay_otp '0'
 	option relay_list '0'
 CONFEOF
 fi

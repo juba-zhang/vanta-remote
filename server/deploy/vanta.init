@@ -19,8 +19,7 @@ start_service() {
 
 	local tls_flag=""
 	[ "$relay_tls" = "1" ] && tls_flag="-relay-tls"
-	local otp_flag=""
-	[ "$relay_otp" = "1" ] && otp_flag="-relay-otp"
+	local otp_flag="-relay-otp=$relay_otp"
 	local list_flag=""
 	[ "$relay_list" = "1" ] && list_flag="-relay-list"
 
