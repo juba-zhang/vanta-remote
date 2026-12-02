@@ -205,7 +205,10 @@ function Push-VantaGit {
         Write-Host "   临时 deploy key id=$keyId"
 
         try {
-            $env:GIT_SSH_COMMAND = "ssh -i `"$keyPath`" -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o LogLevel=ERROR -o UserKnownHostsFile=`"$dir/known_hosts`" -p 443"
+            # ssh 不认 Windows 反斜杠路径（会被当成转义），必须统一成正斜杠
+            $keyUnix = $keyPath -replace '\\', '/'
+            $dirUnix = $dir -replace '\\', '/'
+            $env:GIT_SSH_COMMAND = "ssh -i $keyUnix -o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o LogLevel=ERROR -o UserKnownHostsFile=$dirUnix/known_hosts -p 443"
             foreach ($ref in $RefSpecs) {
                 $done = $false
                 for ($i = 1; $i -le $Retry -and -not $done; $i++) {
