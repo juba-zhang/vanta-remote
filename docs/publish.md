@@ -60,7 +60,7 @@
 2. **归档**：复制到安装包目录并做 SHA-256 对比；同名不同内容时自动加 `-<hash前12位>` 后缀，不覆盖历史构建。
 3. **提交**（可选）：`-Commit` 时 `git add -A` 并提交 `release: <tag1>, <tag2>`；不加则要求工作区干净，否则直接报错退出。
 4. **打 tag**：`git tag -a <tag>`，已存在就复用。
-5. **备份源码**（`-NoBackup` 可跳过）：`backup-source.ps1` 复制到 `D:\deepseek\VANTA-源码\<yyyyMMdd-HHmm>_<tauri-x_flutter-y>\`，约 250 文件 / 16 MB，目录内写 `版本信息.txt`（commit、各端版本、文件数、恢复方法）。
+5. **备份源码**（`-NoBackup` 可跳过）：`backup-source.ps1` 按被发的那几端写入 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`（桌面端-Tauri / 安卓端-Flutter / 安卓端-Java / 桌面端-Java），已存在则跳过，目录内附 `版本信息.txt`。
 6. **推送**：`main` + 每个 tag，走 `ssh://git@ssh.github.com:443/...`，用一次性 deploy key（见下）。
 7. **Release**：按 tag 查，存在就复用，否则创建；说明默认由「上一个同前缀 tag → HEAD」的提交标题生成。
 8. **上传资产**：`uploads.github.com`，同名同大小跳过，同名不同大小先删后传。

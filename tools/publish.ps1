@@ -39,6 +39,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 . "$PSScriptRoot\lib\github.ps1"
 
 $InstallersRoot = if ($env:VANTA_INSTALLERS_DIR) { $env:VANTA_INSTALLERS_DIR } else { 'D:\deepseek\VANTA-安装包' }
+$SourceBackupRoot = if ($env:VANTA_SOURCE_BACKUP) { $env:VANTA_SOURCE_BACKUP } else { 'D:\deepseek\VANTA-源码' }
 $DevRoot = if ($env:VANTA_DEV_ROOT) { $env:VANTA_DEV_ROOT } else { 'D:\1ruanjian\vanta-dev' }
 
 function Get-RepoFile {
@@ -333,9 +334,9 @@ foreach ($s in $specs) {
 if (-not $NoBackup) {
     Write-Host ''
     Write-Host '== 备份源码'
-    $backupLabel = @($specs | ForEach-Object { "$($_.Key)-$($_.Version)" }) -join '_'
-    $backupDir = & (Join-Path $PSScriptRoot 'backup-source.ps1') -Label $backupLabel -RepoRoot $RepoRoot
-    Write-Host "   位置: $backupDir"
+    $backupClients = @($specs | ForEach-Object { $_.Key })
+    & (Join-Path $PSScriptRoot 'backup-source.ps1') -Client $backupClients -RepoRoot $RepoRoot
+    Write-Host "   位置: $SourceBackupRoot"
 }
 
 # ------------------------------------------------------------------ 推送

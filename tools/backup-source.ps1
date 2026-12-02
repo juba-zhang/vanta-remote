@@ -1,32 +1,41 @@
 ﻿<#
 .SYNOPSIS
-    把当前版本的源码备份到 D:\deepseek\VANTA-源码\<日期时间>_<版本>。
+    按「客户端 / 版本」备份源码：D:\deepseek\VANTA-源码\<客户端>\<版本>\
 
 .DESCRIPTION
-    每做一版备份一次，保留可直接打开的目录树（不含构建产物、依赖缓存和工具链）。
-    排除：out/ dist/ target/ node_modules/ gen/ build/ .dart_tool/ .gradle/ .kotlin/ .idea/
-          .memsearch/ tools/sdk/ tools/ffmpeg/ ffmpeg.exe *.apk
-    包含：src/ res/ probe/ pc/ pc-tauri/{ui,src-tauri/src,...} flutter_app/(lib+android 源码)
-          server/ tools/*.ps1 docs/ 以及 版本信息.txt（记录 commit、各端版本、文件数）。
+    四种客户端各自一个目录，每个版本一个子目录（不带日期）：
+        桌面端-Tauri\0.8.0\
+        安卓端-Flutter\2.0.2\
+        安卓端-Java\1.11\
+        桌面端-Java\2.5\
 
-.PARAMETER Label
-    目录名里的版本标记，默认自动读取各端版本号，例如 tauri-0.8.0_android-2.0.2。
+    默认备份「当前工作区」的所有端；-History 会额外把历史版本从 git 里导出（tag 或版本号变更点）。
+
+.PARAMETER Client
+    要备份哪几端，默认 all。tauri / flutter / android / pc 可单独指定。
+
+.PARAMETER History
+    同时补齐历史版本（从 git tag 与版本文件变更历史导出）。
+
+.PARAMETER Force
+    目标版本目录已存在时也重写（默认跳过）。
 
 .PARAMETER Destination
-    备份根目录，默认 D:\deepseek\VANTA-源码（可用环境变量 VANTA_SOURCE_BACKUP 覆盖）。
-
-.PARAMETER WithGit
-    连 .git 一起备份（多 21 MB，但能 git log / 直接切分支）。
+    备份根目录，默认 D:\deepseek\VANTA-源码（VANTA_SOURCE_BACKUP 可覆盖）。
 
 .EXAMPLE
-    .\tools\backup-source.ps1
-    .\tools\backup-source.ps1 -Label v0.8.0 -WithGit
+    .\tools\backup-source.ps1 -History
+    .\tools\backup-source.ps1 -Client tauri
 #>
 param(
-    [string]$Label = '',
+    [ValidateSet('all', 'tauri', 'flutter', 'android', 'pc')]
+    [string[]]$Client = @('all'),
+
+    [switch]$History,
+    [switch]$Force,
+
     [string]$Destination = '',
-    [string]$RepoRoot = '',
-    [switch]$WithGit
+    [string]$RepoRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,115 +46,275 @@ if (-not $Destination) {
 }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
-function Read-TextOrEmpty {
-    param([string]$Path)
-    if (Test-Path -LiteralPath $Path) { return [System.IO.File]::ReadAllText($Path) }
-    return ''
+if ($Client -contains 'all') { $Client = @('tauri', 'flutter', 'android', 'pc') }
+
+# ------------------------------------------------------------------ git 调用（进度走 stderr，不能让它变成异常）
+function Invoke-Git {
+    param([string[]]$Arguments)
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & git -C $RepoRoot @Arguments 2>&1 | Out-String
+        return @{ Code = $LASTEXITCODE; Out = $out }
+    }
+    finally { $ErrorActionPreference = $prev }
 }
 
-function Get-VersionOf {
-    param([string]$Relative, [string]$Pattern)
-    $text = Read-TextOrEmpty (Join-Path $RepoRoot $Relative)
-    if (-not $text) { return '' }
+# ------------------------------------------------------------------ 各端定义
+$clients = [ordered]@{
+    tauri   = @{
+        Name      = '桌面端-Tauri'
+        TagPrefix = 'tauri-v'
+        VersionFile = 'pc-tauri/src-tauri/tauri.conf.json'
+        VersionPattern = '"version"\s*:\s*"([^"]+)"'
+        Paths     = @('pc-tauri')
+    }
+    flutter = @{
+        Name      = '安卓端-Flutter'
+        TagPrefix = 'android-v'
+        VersionFile = 'flutter_app/android/app/build.gradle'
+        VersionPattern = 'versionName\s+"([^"]+)"'
+        # Flutter 的 Gradle 工程直接引用仓库顶层的 src/ 与 res/
+        Paths     = @('flutter_app', 'src', 'res', 'AndroidManifest.xml', 'build.gradle', 'build.ps1', 'probe', 'relay.p12')
+    }
+    android = @{
+        Name      = '安卓端-Java'
+        TagPrefix = 'android-v'
+        VersionFile = 'AndroidManifest.xml'
+        VersionPattern = 'android:versionName="([^"]+)"'
+        Paths     = @('src', 'res', 'AndroidManifest.xml', 'build.gradle', 'build.ps1', 'probe', 'relay.p12')
+    }
+    pc      = @{
+        Name      = '桌面端-Java'
+        TagPrefix = 'pc-v'
+        VersionFile = 'pc/src/com/vanta/pc/VantaPc.java'
+        VersionPattern = 'VERSION\s*=\s*"([^"]+)"'
+        Paths     = @('pc', 'src/com/vanta/remote/net', 'tools/pc-installer', 'docs/win7.md', 'relay.p12')
+    }
+}
+
+$excludeDirs = @('target', 'node_modules', 'gen', 'build', '.dart_tool', '.gradle', '.kotlin', '.idea', '.git')
+$excludeFiles = @('ffmpeg.exe', '*.apk', '*.zip', '*.exe', '*.msi')
+
+function Read-VersionAt {
+    # 读某个提交（或工作区）里的版本号
+    param([string]$Relative, [string]$Pattern, [string]$Rev = '')
+    $text = ''
+    if ($Rev) {
+        $r = Invoke-Git @('show', "${Rev}:$Relative")
+        if ($r.Code -ne 0) { return '' }
+        $text = $r.Out
+    }
+    else {
+        $p = Join-Path $RepoRoot ($Relative -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $p)) { return '' }
+        $text = [System.IO.File]::ReadAllText($p)
+    }
     $m = [regex]::Match($text, $Pattern)
     if ($m.Success) { return $m.Groups[1].Value }
     return ''
 }
 
-# ------------------------------------------------------------------ 版本标记
-$versions = [ordered]@{
-    tauri   = Get-VersionOf 'pc-tauri\src-tauri\tauri.conf.json' '"version"\s*:\s*"([^"]+)"'
-    flutter = Get-VersionOf 'flutter_app\android\app\build.gradle' 'versionName\s+"([^"]+)"'
-    android = Get-VersionOf 'AndroidManifest.xml' 'android:versionName="([^"]+)"'
-    pc      = Get-VersionOf 'pc\src\com\vanta\pc\VantaPc.java' 'VERSION\s*=\s*"([^"]+)"'
+function Copy-FromWorktree {
+    # 工作区 -> <dest>\<client>\<version>，保持相对路径
+    param([string]$Dest, [string[]]$Paths)
+
+    foreach ($rel in $Paths) {
+        $src = Join-Path $RepoRoot ($rel -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        $dst = Join-Path $Dest ($rel -replace '/', '\')
+        New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+
+        if ((Get-Item -LiteralPath $src).PSIsContainer) {
+            $roboArgs = @($src, $dst, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/R:1', '/W:1', '/XD') + $excludeDirs + @('/XF') + $excludeFiles
+            $null = & robocopy @roboArgs 2>&1
+            if ($LASTEXITCODE -ge 8) { throw "robocopy 失败（exit $LASTEXITCODE）：$rel" }
+        }
+        else {
+            Copy-Item -LiteralPath $src -Destination $dst -Force
+        }
+    }
 }
 
-if (-not $Label) {
-    $Label = (@('tauri', 'flutter') | ForEach-Object { if ($versions[$_]) { "$_-$($versions[$_])" } }) -join '_'
-    if (-not $Label) { $Label = 'vanta' }
+function Copy-FromGit {
+    # 某个提交 -> <dest>，保持相对路径；不在该提交里的路径自动跳过
+    param([string]$Dest, [string[]]$Paths, [string]$Rev)
+
+    $existing = @()
+    foreach ($rel in $Paths) {
+        $r = Invoke-Git @('cat-file', '-e', "${Rev}:$rel")
+        if ($r.Code -eq 0) { $existing += $rel }
+    }
+    if (-not $existing) { return $false }
+
+    New-Item -ItemType Directory -Path $Dest -Force | Out-Null
+    $tmp = Join-Path $env:TEMP ('vanta-src-' + [guid]::NewGuid().ToString('N') + '.tar')
+    try {
+        $arch = Invoke-Git (@('archive', '--format=tar', "--output=$tmp", $Rev, '--') + $existing)
+        if ($arch.Code -ne 0) { throw "git archive 失败: $($arch.Out)" }
+        & tar -xf $tmp -C $Dest
+        if ($LASTEXITCODE -ne 0) { throw "tar 解包失败（exit $LASTEXITCODE）" }
+    }
+    finally { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }
+    return $true
 }
 
-$stamp = Get-Date -Format 'yyyyMMdd-HHmm'
-$target = Join-Path $Destination "${stamp}_$Label"
-$n = 1
-while (Test-Path -LiteralPath $target) {
-    $n++
-    $target = Join-Path $Destination "${stamp}_$Label`_$n"
+function Write-VersionInfo {
+    param([string]$Dest, [string]$ClientName, [string]$Version, [string]$Source, [string]$Note = '')
+
+    $files = @(Get-ChildItem -LiteralPath $Dest -Recurse -File -Force -ErrorAction SilentlyContinue)
+    $bytes = ($files | Measure-Object Length -Sum).Sum
+    $newest = ($files | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
+
+    $lines = @(
+        "VANTA 源码备份 — $ClientName $Version"
+        '========================================'
+        "客户端     : $ClientName"
+        "版本       : $Version"
+        "来源       : $Source"
+        "备份时间   : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+        "文件数     : $($files.Count)"
+        "占用       : $([math]::Round($bytes / 1MB, 1)) MB"
+    )
+    if ($newest) { $lines += "最后修改   : $($newest.ToString('yyyy-MM-dd HH:mm:ss'))（发布时）" }
+    if ($Note) { $lines += "说明       : $Note" }
+    $lines += @(
+        ''
+        '未包含：构建产物（target/ node_modules/ gen/ build/ .dart_tool/ .gradle/）、'
+        '        二进制（ffmpeg.exe rm*.apk *.zip *.exe）与 .git。'
+        ''
+        '构建入口见仓库 README.md 的「构建」章节。'
+    )
+    [System.IO.File]::WriteAllText((Join-Path $Dest '版本信息.txt'), ($lines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
 }
 
-Write-Host "== 源码备份"
-Write-Host "   来源: $RepoRoot"
-Write-Host "   目标: $target"
+function Get-VersionCommits {
+    # 扫版本文件历史，返回 版本号 -> 该版本最后一次提交（即发布时的状态）
+    param([string]$VersionFile, [string]$VersionPattern)
 
+    $log = Invoke-Git @('log', '--format=%H', '--full-history', '--', $VersionFile)
+    if ($log.Code -ne 0) { return @{} }
+    $map = [ordered]@{}
+    foreach ($c in ($log.Out -split "`r?`n")) {
+        $c = $c.Trim()
+        if (-not $c) { continue }
+        $v = Read-VersionAt -Relative $VersionFile -Pattern $VersionPattern -Rev $c
+        if ($v -and -not $map.Contains($v)) { $map[$v] = $c }
+    }
+    return $map
+}
+
+# ------------------------------------------------------------------ 空间
 New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+$driveLetter = $Destination.Substring(0, 2).TrimEnd(':')
+$free = [math]::Round((Get-PSDrive $driveLetter).Free / 1GB, 1)
+if ($free -lt 2) { throw "$driveLetter 盘只剩 $free GB，先清理旧备份再继续" }
 
-# 空间检查：一份源码约 250-300 MB
-$drive = (Split-Path -Qualifier $Destination)
-$free = [math]::Round((Get-PSDrive $drive.TrimEnd(':')).Free / 1GB, 1)
-if ($free -lt 3) { throw "$drive 盘只剩 $free GB，先清理旧备份再继续" }
+Write-Host "== 源码备份 -> $Destination"
+$summary = @()
 
-$excludeDirs = @(
-    'out', 'dist', 'node_modules', 'target', 'gen', 'build', '.dart_tool',
-    '.gradle', '.kotlin', '.idea', '.memsearch', '.git', 'sdk', 'ffmpeg', 'bin'
-)
-if ($WithGit) { $excludeDirs = $excludeDirs | Where-Object { $_ -ne '.git' } }
+foreach ($key in $Client) {
+    $spec = $clients[$key]
+    $version = Read-VersionAt -Relative $spec.VersionFile -Pattern $spec.VersionPattern
+    if (-not $version) { Write-Host "   [$key] 跳过：读不到版本号"; continue }
 
-$xdArgs = @()
-foreach ($d in $excludeDirs) { $xdArgs += $d }
-$xffiles = @('ffmpeg.exe', '*.apk', '*.zip', '*.exe', '*.msi')
-
-# robocopy 用非零才算失败：0/1/2/3 都是成功
-$roboArgs = @($RepoRoot, $target, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/R:1', '/W:1', '/XD') + $xdArgs + @('/XF') + $xffiles
-$log = & robocopy @roboArgs 2>&1
-$code = $LASTEXITCODE
-if ($code -ge 8) {
-    throw ("robocopy 失败（exit $code）：`n" + (($log | Select-Object -Last 15) -join "`n"))
+    $dest = Join-Path (Join-Path $Destination $spec.Name) $version
+    if ((Test-Path -LiteralPath $dest) -and -not $Force) {
+        Write-Host "   [$($spec.Name)] $version 已存在，跳过（-Force 覆盖）"
+    }
+    else {
+        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+        Copy-FromWorktree -Dest $dest -Paths $spec.Paths
+        $hash = (Invoke-Git @('rev-parse', '--short', 'HEAD')).Out.Trim()
+        Write-VersionInfo -Dest $dest -ClientName $spec.Name -Version $version -Source "工作区（commit $hash）" -Note '当前维护版本'
+        Write-Host "   [$($spec.Name)] $version <- 工作区"
+    }
+    $summary += "$($spec.Name)\$version"
 }
 
-# ------------------------------------------------------------------ 版本信息
-$gitBranch = 'unknown'; $gitCommit = 'unknown'; $gitTag = ''
-try {
-    $gitBranch = (& git -C $RepoRoot rev-parse --abbrev-ref HEAD 2>$null | Select-Object -First 1)
-    $gitCommit = (& git -C $RepoRoot rev-parse --short HEAD 2>$null | Select-Object -First 1)
-    $gitTag = (& git -C $RepoRoot describe --tags --abbrev=0 2>$null | Select-Object -First 1)
+# ------------------------------------------------------------------ 历史版本
+if ($History) {
+    Write-Host ''
+    Write-Host '== 补齐历史版本'
+    $tags = @((Invoke-Git @('tag', '-l')).Out -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+
+    foreach ($key in $Client) {
+        $spec = $clients[$key]
+        $done = @{}
+
+        # 1) 该端自己的 tag
+        foreach ($t in $tags) {
+            if (-not $t.StartsWith($spec.TagPrefix)) { continue }
+            $v = $t.Substring($spec.TagPrefix.Length)
+            if ($key -eq 'flutter' -and $v -notlike '2.*') { continue }   # android-v1.x 属于 Java 端
+            if ($key -eq 'android' -and $v -like '2.*') { continue }
+            $dest = Join-Path (Join-Path $Destination $spec.Name) $v
+            if ((Test-Path -LiteralPath $dest) -and -not $Force) { $done[$v] = $true; continue }
+            if (Copy-FromGit -Dest $dest -Paths $spec.Paths -Rev $t) {
+                Write-VersionInfo -Dest $dest -ClientName $spec.Name -Version $v -Source "git tag $t" -Note '历史版本（按 tag 导出）'
+                Write-Host "   [$($spec.Name)] $v <- tag $t"
+                $done[$v] = $true
+            }
+        }
+
+        # 2) 老版本的合并 tag（v1.4 … v2.4，Java 安卓时代）
+        if ($key -eq 'android') {
+            foreach ($t in $tags) {
+                if ($t -notmatch '^v\d+\.\d+$') { continue }
+                $v = $t.Substring(1)
+                if ($done.ContainsKey($v)) { continue }
+                $dest = Join-Path (Join-Path $Destination $spec.Name) $v
+                if ((Test-Path -LiteralPath $dest) -and -not $Force) { continue }
+                if (Copy-FromGit -Dest $dest -Paths $spec.Paths -Rev $t) {
+                    Write-VersionInfo -Dest $dest -ClientName $spec.Name -Version $v -Source "git tag $t" -Note '历史版本（早期合并 tag）'
+                    Write-Host "   [$($spec.Name)] $v <- tag $t"
+                }
+            }
+        }
+
+        # 3) 没打 tag 的版本：按版本文件历史补
+        $byCommit = Get-VersionCommits -VersionFile $spec.VersionFile -VersionPattern $spec.VersionPattern
+        foreach ($v in $byCommit.Keys) {
+            if ($done.ContainsKey($v)) { continue }
+            if ($key -eq 'flutter' -and $v -notlike '2.*') { continue }
+            if ($key -eq 'android' -and $v -like '2.*') { continue }
+            $dest = Join-Path (Join-Path $Destination $spec.Name) $v
+            if ((Test-Path -LiteralPath $dest) -and -not $Force) { continue }
+            $c = $byCommit[$v]
+            if (Copy-FromGit -Dest $dest -Paths $spec.Paths -Rev $c) {
+                Write-VersionInfo -Dest $dest -ClientName $spec.Name -Version $v -Source "git commit $($c.Substring(0, 7))（版本文件里最后一次是 $v）" -Note '历史版本（按版本号变更补）'
+                Write-Host "   [$($spec.Name)] $v <- commit $($c.Substring(0, 7))"
+            }
+        }
+    }
 }
-catch { }
 
-$files = Get-ChildItem -LiteralPath $target -Recurse -File -Force
-$bytes = ($files | Measure-Object Length -Sum).Sum
-$excludedText = ($excludeDirs -join '、') + '、' + ($xffiles -join '、')
+# ------------------------------------------------------------------ 总览
+$rootReadme = Join-Path $Destination 'README-备份说明.md'
+$readme = @"
+# VANTA 源码备份
 
-$info = @"
-VANTA 源码备份
-================
-备份时间   : $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
-版本标记   : $Label
-桌面 Tauri : $(if ($versions.tauri) { $versions.tauri } else { '-' })
-安卓 Flutter: $(if ($versions.flutter) { $versions.flutter } else { '-' })
-安卓 Java  : $(if ($versions.android) { $versions.android } else { '-' })   (已停止维护，存档)
-桌面 Java  : $(if ($versions.pc) { $versions.pc } else { '-' })   (已停止维护，存档)
+按「客户端 / 版本」存放，一个客户端一个目录，版本号就是子目录名（不带日期）：
 
-Git 分支   : $gitBranch
-Git 提交   : $gitCommit
-Git tag    : $(if ($gitTag) { $gitTag } else { '-' })
+``````
+桌面端-Tauri\      0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0
+安卓端-Flutter\    2.0.0  2.0.2
+安卓端-Java\       1.4 … 1.11  2.0 … 2.4
+桌面端-Java\       2.5
+``````
 
-文件数     : $($files.Count)
-占用       : $([math]::Round($bytes / 1MB, 1)) MB
-
-未备份的内容（构建产物/依赖/工具链，可重新生成或下载）：
-  $excludedText
-  .git（除非用 -WithGit 备份）
-
-怎么用：
-  1. 直接看：这个目录就是仓库源码树，用编辑器打开即可。
-  2. 要能提交/对比历史：在别处 git clone 仓库，再把这个目录的内容覆盖过去；
-     或者本目录是用 -WithGit 备份的，直接 git status / git checkout 就能用。
-  3. 构建：见 README.md 的「构建」章节（桌面 cd pc-tauri && npx @tauri-apps/cli@^2 build；
-     安卓 cd flutter_app && flutter build apk --release；工具链不在备份里）。
+- 每个版本目录内是当时的源码树，另有 ``版本信息.txt``（来源 tag/commit、文件数、构建入口）。
+- 不含构建产物与二进制：``target/ node_modules/ gen/ build/ .dart_tool/ .gradle/``、``ffmpeg.exe *.apk *.zip *.exe``、``.git``。
+- 新版本发布时 ``tools/publish.ps1`` 会自动把对应端的新版本备份进来（已存在则跳过）。
+- 手动补：``.\tools\backup-source.ps1 -History``；只补某一端：``-Client tauri``。
 "@
-[System.IO.File]::WriteAllText((Join-Path $target '版本信息.txt'), $info, (New-Object System.Text.UTF8Encoding($true)))
+[System.IO.File]::WriteAllText($rootReadme, $readme, (New-Object System.Text.UTF8Encoding($true)))
 
-Write-Host ("   完成: {0} 个文件, {1} MB" -f $files.Count, [math]::Round($bytes / 1MB, 1))
-Write-Host ("   信息: " + (Join-Path $target '版本信息.txt'))
-
-return $target
+Write-Host ''
+Write-Host '===== 完成 ====='
+foreach ($s in $summary) { Write-Host "  $s" }
+Get-ChildItem -LiteralPath $Destination -Directory | Sort-Object Name | ForEach-Object {
+    $vers = @(Get-ChildItem -LiteralPath $_.FullName -Directory | Sort-Object Name | ForEach-Object { $_.Name })
+    $mb = [math]::Round((Get-ChildItem -LiteralPath $_.FullName -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB, 1)
+    "  {0,-16} {1,3} 个版本 {2,8} MB : {3}" -f $_.Name, $vers.Count, $mb, ($vers -join ' ')
+}

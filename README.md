@@ -224,25 +224,34 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 - 工作区有未提交改动时**默认拒绝发版**（发出去的包必须和仓库对得上）；加 `-Commit` 让脚本自动提交，或 `-AllowDirty` 强行继续。
 - 发版说明默认自动生成：上一个同前缀 tag 到 HEAD 的提交列表；要手写就 `-NotesFile notes.md`。
 - 只补传资产、不建 tag 用 `tools/release.ps1 -Tag <tag> -Assets <文件>`。
-- **每次发版都会自动备份一份源码**到 `D:\deepseek\VANTA-源码\<日期时间>_<版本>\`（约 16 MB，不含构建产物）；不想备份加 `-NoBackup`。
+- **每次发版都会自动备份源码**到 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`（已存在则跳过）；不想备份加 `-NoBackup`。
 - 令牌来源：`$env:VANTA_GH_TOKEN`，否则读 git 凭据管理器里存过的 GitHub token。
 - 本机 `git push` 走 https 与 `Invoke-RestMethod`（schannel）都不通，脚本统一用 `curl.exe` 调 REST + SSH over 443 临时 deploy key 推送，用完立刻删除远端 key 与本地私钥。细节见 [docs/publish.md](docs/publish.md)。
 
 ## 源码备份
 
-每做一版自动留一份源码，回头要对比/回滚不用翻构建产物：
+按「客户端 / 版本」存放，一个客户端一个目录，版本号就是子目录名（不带日期）：
 
-```powershell
-.\tools\backup-source.ps1                 # 手动备份一次（版本号自动读，目录名自动带时间）
-.\tools\backup-source.ps1 -Label v0.8.1   # 自定义版本标记
-.\tools\backup-source.ps1 -WithGit        # 连 .git 一起备份（+21 MB，能直接 git log / 切分支）
+```
+D:\deepseek\VANTA-源码\
+  桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0
+  安卓端-Flutter\   2.0.0  2.0.1  2.0.2
+  安卓端-Java\      1.4 … 1.11  2.0 … 2.4
+  桌面端-Java\      1.0  1.6  2.0 … 2.5
 ```
 
-- 位置：`D:\deepseek\VANTA-源码\<yyyyMMdd-HHmm>_<tauri-0.8.0_flutter-2.0.2>\`（`VANTA_SOURCE_BACKUP` 可改根目录）。
-- 自动：`tools/publish.ps1` 发版时会在推送前顺手备份一份；加 `-NoBackup` 跳过。
-- 内容：`src/ res/ probe/ pc/ pc-tauri/ flutter_app/ server/ tools/*.ps1 docs/` + `版本信息.txt`（commit、各端版本、文件数、恢复方法）。
-- 排除：`out/ dist/ target/ node_modules/ gen/ build/ .dart_tool/ .gradle/ .idea/ .memsearch/ tools/sdk/ tools/ffmpeg/ server/bin/` 与 `ffmpeg.exe *.apk *.zip *.exe *.msi`。
-- 一份约 250 个文件 / 16 MB（大头是 `docs/screenshots/`），D 盘空间不足 3 GB 时脚本会直接拒绝。
+```powershell
+.\tools\backup-source.ps1              # 备份当前工作区的全部四端
+.\tools\backup-source.ps1 -History     # 顺便把历史版本从 git 补齐（tag + 版本号变更点）
+.\tools\backup-source.ps1 -Client tauri # 只备某一端
+```
+
+- 位置：`D:\deepseek\VANTA-源码\<客户端>\<版本>\`（`VANTA_SOURCE_BACKUP` 可改根目录）。
+- 自动：`tools/publish.ps1` 发版时按被发的那几端写入对应版本目录，已存在则跳过（`-NoBackup` 跳过整个备份）。
+- 目录内：当时的源码树 + `版本信息.txt`（来源是工作区/tag/commit、文件数、构建入口）。
+- 各端带的文件：Tauri 只带 `pc-tauri/`；Flutter 带 `flutter_app/` + 顶层 `src/ res/ AndroidManifest.xml build.gradle build.ps1 probe/`；Java 安卓带 `src/ res/ AndroidManifest.xml build.ps1 probe/`；Java 桌面带 `pc/ src/com/vanta/remote/net tools/pc-installer docs/win7.md`。
+- 不含：`target/ node_modules/ gen/ build/ .dart_tool/ .gradle/`、`ffmpeg.exe *.apk *.zip *.exe`、`.git`。
+- 全部历史合计约 30 MB；D 盘不足 2 GB 时脚本直接拒绝。
 
 ## 已知限制
 
