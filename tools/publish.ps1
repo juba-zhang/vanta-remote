@@ -164,8 +164,9 @@ function Get-AutoNotes {
     # 自动生成更新说明：取「上一个同前缀 tag 到 HEAD」的提交标题。
     param([string]$TagPrefix, [string]$Tag, [string]$Label)
 
-    $all = @(& git -C $RepoRoot tag --list "$TagPrefix*" 2>$null)
-    $prev = $all | Where-Object { $_ -ne $Tag } | Select-Object -Last 1
+    # 按创建时间倒序取最近的一个同前缀 tag（不能用字典序：安卓 Java 与 Flutter 共用 android-v* 前缀）
+    $all = @(& git -C $RepoRoot for-each-ref --sort=-creatordate --format='%(refname:short)' "refs/tags/$TagPrefix*" 2>$null)
+    $prev = $all | Where-Object { $_ -and $_ -ne $Tag } | Select-Object -First 1
 
     if ($prev) {
         $lines = @(& git -C $RepoRoot log "$prev..HEAD" --pretty='- %s' 2>$null)

@@ -28,6 +28,8 @@
 .\tools\publish.ps1 -NotesFile .\notes\0.9.0.md
 ```
 
+在 `pc-tauri` 目录里也可以直接 `npm run publish`（等价于 `-Target tauri`）。
+
 ## 版本号与 tag
 
 | 端 | 版本号来源 | tag | 产物 → 归档目录 |
