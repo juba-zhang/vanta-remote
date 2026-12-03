@@ -521,7 +521,7 @@ class _DashboardTabState extends State<_DashboardTab> {
           18,
           MediaQuery.of(context).padding.top + 12,
           18,
-          172,
+206,
         ),
         children: [
           // 顶部导航栏：品牌标题 + 账号状态胶囊 + 主题切换
@@ -1113,7 +1113,7 @@ class _DevicesTabState extends State<_DevicesTab> {
           18,
           MediaQuery.of(context).padding.top + 14,
           18,
-          172,
+206,
         ),
         children: [
           Row(
@@ -1461,7 +1461,7 @@ class _SettingsTabState extends State<_SettingsTab> {
         18,
         MediaQuery.of(context).padding.top + 14,
         18,
-        172,
+206,
       ),
       children: [
         Text(

@@ -1,53 +1,54 @@
-// ============================================================================
-// VANTA · 液态玻璃底部导航
-// ----------------------------------------------------------------------------
-// 单文件实现，不依赖项目里的其它类，直接放进 flutter_app/lib/ 即可。
+// VANTA 安卓端底部导航 —— 液态玻璃 Dock
 //
-// 用法（替换 VantaShell.build 里 Positioned 那段）：
+// 参考 Kyant0/AndroidLiquidGlass（Compose Multiplatform Liquid Glass）的
+// LiquidBottomTabs 实现，用 Flutter 等价还原它的材质与运动：
 //
-//   Positioned(
-//     left: 0, right: 0, bottom: 0,
-//     child: VantaLiquidDock(
-//       index: _tabIndex,
-//       onChanged: (i) => setState(() => _tabIndex = i),
-//       isDark: widget.themeCtrl.isDark,
-//       items: const [
-//         VantaDockItem(icon: CupertinoIcons.square_grid_2x2_fill, label: '控制中心'),
-//         VantaDockItem(icon: CupertinoIcons.desktopcomputer, label: '我的设备'),
-//         VantaDockItem(icon: CupertinoIcons.slider_horizontal_3, label: '偏好设置'),
-//         VantaDockItem(icon: CupertinoIcons.person_fill, label: '我的'),
-//       ],
-//     ),
-//   ),
+//   1. 容器：64dp 胶囊，4dp 内边距，背面模糊 + 半透明容器色（light #FAFAFA@40% / dark #121212@40%）
+//   2. 边缘折射：外圈 12dp 用更强模糊 + 提亮，模拟玻璃边沿把光"折"进来的观感
+//   3. 高光描边：左上起亮的线性渐变 1.2dp 描边 + 顶部斜向反光
+//   4. 内阴影：底部内缩的模糊暗环，制造厚度
+//   5. 选中胶囊：56dp 高的玻璃块，按下放大到 78/56 ≈ 1.393，拖拽时按速度横向拉伸、纵向压扁
+//   6. 整条栏摆动：拖动时最多平移 4dp（EaseOut 衰减），松手用 bouncy 弹簧弹回
+//   7. 选中项着色：胶囊范围内的图标/文字切成 accent 色（light #0088FF / dark #0091FF），按下时放大 1.2
 //
-// 效果对应网页原型：玻璃栏模糊 + 5% 白 + 1px 淡边；选中块是液态玻璃，
-// 按住上下撑出栏外 4px、横向放大 20%，拖动时按速度拉长、前沿收窄后沿变圆，
-// 松手弹回并吸附到最近栏目。
-// ============================================================================
+// 弹簧参数与 Kyant 源码一一对应：
+//   value      spring(dampingRatio 1.0, stiffness 1000)
+//   press      spring(1.0, 1000)
+//   scaleX     spring(0.6, 250)
+//   scaleY     spring(0.7, 250)
+//   velocity   spring(0.5, 300)
+//   panelOffset spring(0.5, 300)
 
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
-/// 一个栏目的描述。
+/// 底部导航的一个条目。
 class VantaDockItem {
   const VantaDockItem({
     required this.icon,
     required this.label,
     this.badge = 0,
+    this.activeIcon,
   });
 
+  /// 未选中时的图标。
   final IconData icon;
+
+  /// 选中时的图标，为空则沿用 [icon]。
+  final IconData? activeIcon;
+
+  /// 文字标签。
   final String label;
 
-  /// 右上角小数字，0 表示不显示。
+  /// 右上角角标数字，0 表示不显示。
   final int badge;
 }
 
+/// 液态玻璃底部导航。
 class VantaLiquidDock extends StatefulWidget {
   const VantaLiquidDock({
     super.key,
@@ -55,503 +56,721 @@ class VantaLiquidDock extends StatefulWidget {
     required this.onChanged,
     required this.items,
     this.isDark = true,
-    this.height = 68,
+    this.height = 64,
     this.margin = const EdgeInsets.symmetric(horizontal: 20),
-    this.bottomGap = 26,
+    this.bottomGap = 6,
     this.refraction = true,
+    this.animateOnTap = true,
   });
 
-  /// 当前选中的栏目下标。
+  /// 当前选中项。
   final int index;
 
-  /// 点按 / 拖动松手后回调。
+  /// 选中项变化回调。
   final ValueChanged<int> onChanged;
 
+  /// 条目列表。
   final List<VantaDockItem> items;
+
+  /// 深色主题。
   final bool isDark;
 
-  /// 玻璃栏高度。
+  /// 整条 Dock 的高度（胶囊直径）。
   final double height;
 
-  /// 左右留白。
+  /// 左右外边距。
   final EdgeInsets margin;
 
-  /// 距离屏幕底部（会再叠加安全区）。
+  /// 距屏幕底部的额外间距（安全区另算）。
   final double bottomGap;
 
-  /// 边缘折射。低端机可以关掉，省两次 backdrop 采样。
+  /// 是否绘制边缘折射层。
   final bool refraction;
+
+  /// 点击时是否播放按下动画。
+  final bool animateOnTap;
 
   @override
   State<VantaLiquidDock> createState() => _VantaLiquidDockState();
 }
 
+/// 容器内边距，对应 Kyant 的 4.dp padding。
+const double _kPad = 4;
+
 class _VantaLiquidDockState extends State<VantaLiquidDock>
-    with TickerProviderStateMixin {
-  late final AnimationController _moveCtrl;
-  Animation<double>? _moveAnim;
-  late final Ticker _ticker;
+    with SingleTickerProviderStateMixin {
+  // 弹簧（数值单位：value 为 tab 序号，panel 为逻辑像素）
+  late final _Spring _value = _Spring(
+    value: widget.index.toDouble(),
+    stiffness: 1000,
+    dampingRatio: 1.0,
+  );
+  late final _Spring _press =
+      _Spring(value: 0, stiffness: 1000, dampingRatio: 1.0);
+  late final _Spring _scaleX =
+      _Spring(value: 1, stiffness: 250, dampingRatio: 0.6);
+  late final _Spring _scaleY =
+      _Spring(value: 1, stiffness: 250, dampingRatio: 0.7);
+  late final _Spring _velocityS =
+      _Spring(value: 0, stiffness: 300, dampingRatio: 0.5);
+  late final _Spring _panel =
+      _Spring(value: 0, stiffness: 300, dampingRatio: 0.5);
 
-  double _w = 0; // 玻璃栏宽度
-  double _center = 0; // 液体中心 x（相对玻璃栏）
-  bool _pressed = false;
+  late final List<_Spring> _springs = [
+    _value,
+    _press,
+    _scaleX,
+    _scaleY,
+    _velocityS,
+    _panel,
+  ];
+
+  late final Ticker _ticker = createTicker(_onTick);
+  Duration _last = Duration.zero;
+
+  double _barWidth = 0;
   bool _dragging = false;
-  bool _moved = false;
-  double _startX = 0;
-  double _lastX = 0;
-  int _lastT = 0;
-  double _velocity = 0;
-  double _flow = 0; // 0~0.07 形变量
-  double _dir = 1; // 1 向右，-1 向左
+  double _lastDragX = 0;
+  Duration _lastDragAt = Duration.zero;
 
-  int get _n => widget.items.length;
-  double get _cellW => _w / math.max(1, _n);
-  double get _baseLiquidW => math.max(28, _cellW - 18);
-
-  @override
-  void initState() {
-    super.initState();
-    _moveCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    )..addListener(() {
-        final a = _moveAnim;
-        if (a != null && _moveCtrl.isAnimating) {
-          setState(() => _center = a.value);
-        }
-      });
-    _ticker = createTicker(_onTick);
-  }
+  int get _n => math.max(1, widget.items.length);
+  double get _cellW => (_barWidth - _kPad * 2) / _n;
 
   @override
   void didUpdateWidget(covariant VantaLiquidDock oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.index != widget.index && !_dragging && !_moveCtrl.isAnimating) {
-      _animateTo(_cellCenter(widget.index), 300);
+    if (widget.index != _value.target.round() || !_dragging) {
+      _value.to(widget.index.toDouble().clamp(0, (_n - 1).toDouble()));
+      _kick();
     }
   }
 
   @override
   void dispose() {
     _ticker.dispose();
-    _moveCtrl.dispose();
     super.dispose();
   }
 
-  double _cellCenter(int i) {
-    if (_w == 0) return 0;
-    return _cellW * (i + 0.5);
+  // ---------- 动画驱动 ----------
+
+  void _kick() {
+    if (!_ticker.isActive) {
+      _last = Duration.zero;
+      _ticker.start();
+    }
   }
 
-  void _animateTo(double target, int ms) {
-    if (_w == 0) return;
-    _moveCtrl.duration = Duration(milliseconds: ms);
-    _moveAnim = Tween<double>(begin: _center, end: target).animate(
-      CurvedAnimation(parent: _moveCtrl, curve: Curves.easeOutCubic),
-    );
-    _moveCtrl.forward(from: 0);
-  }
+  void _onTick(Duration elapsed) {
+    final dt = _last == Duration.zero
+        ? 1 / 60
+        : ((elapsed - _last).inMicroseconds / 1e6).clamp(0.0, 1 / 30);
+    _last = elapsed;
 
-  // 速度衰减：手指停住，液体自己收圆
-  void _onTick(Duration _) {
-    if (_flow <= 0.002) {
-      if (_flow != 0) setState(() => _flow = 0);
+    var active = false;
+    for (final s in _springs) {
+      if (s.step(dt)) active = true;
+    }
+    if (mounted) setState(() {});
+
+    if (!active && !_dragging) {
       _ticker.stop();
-      return;
+      _last = Duration.zero;
     }
-    setState(() => _flow *= 0.94);
   }
 
-  void _onDown(PointerDownEvent e) {
-    if (_w == 0) return;
-    _pressed = true;
-    _dragging = false;
-    _moved = false;
-    _startX = e.localPosition.dx;
-    _lastX = _startX;
-    _lastT = DateTime.now().millisecondsSinceEpoch;
-    _velocity = 0;
-    _moveCtrl.stop();
+  // ---------- 拖拽 ----------
 
-    final half = _baseLiquidW / 2;
-    final target = e.localPosition.dx.clamp(half, _w - half);
-    if ((target - _center).abs() > 2) {
-      _animateTo(target, 180);
-    }
-    setState(() {});
-  }
-
-  void _onMove(PointerMoveEvent e) {
-    if (!_pressed || _w == 0) return;
-    final dx = (e.localPosition.dx - _startX).abs();
-    if (!_moved && dx < 5) return;
-    _moved = true;
+  void _onDragStart(DragStartDetails d) {
     _dragging = true;
-
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final dt = math.max(10, now - _lastT);
-    _velocity = _velocity * 0.62 +
-        (e.localPosition.dx - _lastX).abs() / dt * 0.38;
-    if ((e.localPosition.dx - _lastX).abs() > 0.5) {
-      _dir = e.localPosition.dx >= _lastX ? 1 : -1;
-    }
-    _lastX = e.localPosition.dx;
-    _lastT = now;
-
-    final half = _baseLiquidW / 2;
-    setState(() {
-      _center = e.localPosition.dx.clamp(half, _w - half);
-      _flow = math.min(0.07, _velocity * 0.38);
-    });
-    if (!_ticker.isActive) _ticker.start();
+    _lastDragX = d.globalPosition.dx;
+    _lastDragAt = Duration.zero;
+    _velocityS.to(0);
+    // 对应 Kyant 的 press()
+    _press.to(1);
+    _scaleX.to(78 / 56);
+    _scaleY.to(78 / 56);
+    _kick();
   }
 
-  void _onUp(PointerEvent e) {
-    if (!_pressed) return;
-    _pressed = false;
+  void _onDragUpdate(DragUpdateDetails d) {
+    final dx = d.globalPosition.dx - _lastDragX;
+    _lastDragX = d.globalPosition.dx;
+    if (dx == 0 || _cellW <= 0) return;
+
+    // 位置：在「目标值」上累加，避免弹簧滞后累积误差
+    _value.to(
+      (_value.target + dx / _cellW).clamp(0, (_n - 1).toDouble()),
+    );
+    // 整条栏摆动：完整累加，即使已经到头也会晃
+    _panel.to(_panel.target + dx);
+
+    // 速度（tab/秒），用一阶低通平滑
+    final now = DateTime.now();
+    final ms = now.millisecondsSinceEpoch;
+    final dt = _lastDragAt == Duration.zero
+        ? 0.016
+        : ((ms - _lastDragAt.inMilliseconds) / 1000).clamp(0.008, 0.06);
+    _lastDragAt = Duration(milliseconds: ms);
+    final vTabs = (dx / _cellW) / dt;
+    _velocityS.to(_velocityS.value * 0.6 + vTabs * 0.4);
+
+    _kick();
+  }
+
+  void _onDragEnd([DragEndDetails? _]) {
     _dragging = false;
-    if (_w == 0) return;
-    final idx = (_center / _cellW).floor().clamp(0, _n - 1);
-    _animateTo(_cellCenter(idx), 300);
-    HapticFeedback.selectionClick();
-    if (idx != widget.index) widget.onChanged(idx);
-    if (_flow > 0.002 && !_ticker.isActive) _ticker.start();
+    final target = _value.target.round().clamp(0, _n - 1);
+    _value.to(target.toDouble());
+    // 对应 Kyant 的 release()
+    _press.to(0);
+    _scaleX.to(1);
+    _scaleY.to(1);
+    _velocityS.to(0);
+    // 松手后整条栏弹回原位（bouncy 弹簧）
+    _panel.to(0);
+    if (target != widget.index) {
+      HapticFeedback.selectionClick();
+      widget.onChanged(target);
+    }
+    _kick();
   }
+
+  void _tapIndex(int i) {
+    if (widget.animateOnTap) {
+      _press.to(1);
+      _scaleX.to(78 / 56);
+      _scaleY.to(78 / 56);
+      _kick();
+      Future<void>.delayed(const Duration(milliseconds: 90), () {
+        if (!mounted) return;
+        _press.to(0);
+        _scaleX.to(1);
+        _scaleY.to(1);
+      });
+    }
+    _value.to(i.toDouble());
+    _kick();
+    if (i != widget.index) {
+      HapticFeedback.selectionClick();
+      widget.onChanged(i);
+    }
+  }
+
+  /// 整条栏的横向摆动量（Kyant: 4dp * sign * EaseOut(|fraction|)）。
+  double get _panelOffset {
+    if (_barWidth <= 0) return 0;
+    final f = (_panel.value / _barWidth).clamp(-1.0, 1.0);
+    if (f == 0) return 0;
+    return 4.0 * f.sign * Curves.easeOut.transform(f.abs());
+  }
+
+  // ---------- 构建 ----------
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).padding.bottom;
+    final p = _Palette(widget.isDark);
+    final inset = MediaQuery.of(context).padding.bottom;
     return Padding(
       padding: EdgeInsets.only(
         left: widget.margin.left,
         right: widget.margin.right,
-        bottom: widget.bottomGap + bottomInset,
+        bottom: widget.bottomGap + inset,
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          _w = constraints.maxWidth;
-          if (_center == 0) _center = _cellCenter(widget.index);
+      child: SizedBox(
+        height: widget.height,
+        child: LayoutBuilder(
+          builder: (context, c) {
+            _barWidth = c.maxWidth;
+            return _buildDock(p);
+          },
+        ),
+      ),
+    );
+  }
 
-          final liquidW = _baseLiquidW *
-              (1.0 + (_pressed ? 0.20 : 0) + _flow * 0.9);
-          final liquidH =
-              widget.height + (_pressed ? 8.0 : -6.0) + _flow * 6;
+  Widget _buildDock(_Palette p) {
+    final h = widget.height;
+    final n = _n;
+    final cellW = _cellW;
+    final pillH = h - _kPad * 2;
+    final value = _value.value.clamp(0.0, (n - 1).toDouble());
+    final press = _press.value.clamp(0.0, 1.0);
 
-          return Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: _onDown,
-            onPointerMove: _onMove,
-            onPointerUp: _onUp,
-            onPointerCancel: _onUp,
-            child: SizedBox(
-              height: widget.height + 12,
-              child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                // ---- 玻璃栏 ----
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 6,
-                  height: widget.height,
-                  child: _glassBar(),
-                ),
+    // 速度拉伸：v -> scaleX /= (1-c), scaleY *= (1-d)
+    final v = _velocityS.value / 10;
+    final sx = _scaleX.value / (1 - (v * 0.75).clamp(-0.2, 0.2));
+    final sy = _scaleY.value * (1 - (v * 0.25).clamp(-0.2, 0.2));
 
-                // ---- 液体 ----
-                AnimatedPositioned(
-                  duration: _dragging
-                      ? Duration.zero
-                      : const Duration(milliseconds: 300),
-                  curve: Curves.easeOutCubic,
-                  left: _center - liquidW / 2,
-                  top: 6 + (widget.height - liquidH) / 2,
-                  width: liquidW,
-                  height: liquidH,
-                  child: _liquid(),
-                ),
+    final pillLeft = _kPad + value * cellW;
+    final pillCenter = Offset(pillLeft + cellW / 2, h / 2);
 
-                // ---- 图标文字 ----
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 6,
-                  height: widget.height,
-                  child: Row(
-                    children: List.generate(_n, (i) {
-                      return Expanded(child: _tabButton(i));
-                    }),
+    return Transform.translate(
+      offset: Offset(_panelOffset, 0),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          // 1) 投影（在玻璃下面）
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(h / 2),
+                boxShadow: [
+                  BoxShadow(
+                    color: p.shadow,
+                    blurRadius: press > 0.01 ? 32 : 26,
+                    spreadRadius: press > 0.01 ? 2 : 0,
+                    offset: const Offset(0, 10),
                   ),
+                ],
+              ),
+            ),
+          ),
+
+          // 2) 玻璃主体
+          Positioned.fill(child: _glassBar(p, press)),
+
+          // 3) 底层文字图标（未选中配色）
+          Positioned.fill(
+            child: _rows(p, accent: false, scale: 1),
+          ),
+
+          // 4) 选中玻璃块
+          Positioned(
+            left: pillLeft,
+            top: _kPad,
+            width: cellW,
+            height: pillH,
+            child: Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.identity()..scale(sx, sy),
+              child: _pill(p, press),
+            ),
+          ),
+
+          // 5) 胶囊范围内的 accent 配色（按下时整体放大到 1.2）
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ClipPath(
+                clipper: _PillClipper(
+                  center: pillCenter,
+                  width: cellW * sx,
+                  height: pillH * sy,
+                ),
+                child: Transform.scale(
+                  scale: 1 + 0.2 * press,
+                  child: _rows(p, accent: true, scale: 1),
+                ),
+              ),
+            ),
+          ),
+
+          // 6) 手势层
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: _onDragStart,
+              onHorizontalDragUpdate: _onDragUpdate,
+              onHorizontalDragEnd: _onDragEnd,
+              onHorizontalDragCancel: _onDragEnd,
+              onTapUp: (d) {
+                final w = _barWidth;
+                if (w <= 0) return;
+                final i = ((d.localPosition.dx - _kPad) / cellW)
+                    .floor()
+                    .clamp(0, n - 1);
+                _tapIndex(i);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- 玻璃容器 ----------
+
+  Widget _glassBar(_Palette p, double press) {
+    final h = widget.height;
+    final radius = BorderRadius.circular(h / 2);
+    // 按下时整条略微变宽（Kyant: scale = 1 + 16dp / width）
+    final grow = _barWidth > 0 ? 1 + (16 / _barWidth) * press : 1.0;
+
+    return Transform.scale(
+      scaleX: grow,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Stack(
+          children: [
+            // 背面模糊
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: const ColoredBox(color: Color(0x00000000)),
+              ),
+            ),
+            // 容器色
+            Positioned.fill(child: ColoredBox(color: p.container)),
+            // 边缘折射：外圈加强模糊 + 提亮
+            if (widget.refraction)
+              Positioned.fill(
+                child: ClipPath(
+                  clipper: _RingClipper(
+                    inset: 0,
+                    thickness: (h / 2).clamp(10.0, 14.0),
+                    radius: h / 2,
+                  ),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                    child: ColoredBox(color: p.edgeTint),
+                  ),
+                ),
+              ),
+            // 高光与内阴影
+            Positioned.fill(child: CustomPaint(painter: _BarPainter(p))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- 选中玻璃块 ----------
+
+  Widget _pill(_Palette p, double press) {
+    final radius = BorderRadius.circular(widget.height);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: [
+                BoxShadow(
+                  color: p.pillShadow,
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
                 ),
               ],
-              ),
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _glassBar() {
-    final dark = widget.isDark;
-    final radius = BorderRadius.circular(widget.height / 2);
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(dark ? 0.46 : 0.12),
-            blurRadius: 34,
-            offset: const Offset(0, 14),
           ),
-          BoxShadow(
-            color: Colors.black.withOpacity(dark ? 0.28 : 0.07),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-              child: const SizedBox.expand(),
-            ),
-            // 底色（深色：30% 黑；浅色：40% 白）
-            ColoredBox(
-              color: dark
-                  ? const Color(0x4D0B0C0F)
-                  : Colors.white.withOpacity(0.42),
-            ),
-            // 叠白：6%
-            ColoredBox(
-              color: dark
-                  ? Colors.white.withOpacity(0.05)
-                  : Colors.black.withOpacity(0.02),
-            ),
-            // 1px 淡边
-            IgnorePointer(
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: Colors.white
-                        .withOpacity(dark ? 0.075 : 0.55),
-                    width: 1,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
-      ),
-    );
-  }
-
-  Widget _liquid() {
-    final tail = 26 + _flow * 60;
-    final head = 26 - _flow * 16;
-    final radius = _flow < 0.01
-        ? BorderRadius.circular(26)
-        : (_dir > 0
-            ? BorderRadius.only(
-                topLeft: Radius.circular(tail),
-                bottomLeft: Radius.circular(tail),
-                topRight: Radius.circular(head),
-                bottomRight: Radius.circular(head),
-              )
-            : BorderRadius.only(
-                topRight: Radius.circular(tail),
-                bottomRight: Radius.circular(tail),
-                topLeft: Radius.circular(head),
-                bottomLeft: Radius.circular(head),
-              ));
-
-    return AnimatedContainer(
-      duration: _dragging ? Duration.zero : const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.30),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              color: Color.lerp(p.pillFill, p.pillFillPressed, press),
+            ),
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (widget.refraction) _refractionLayers(),
-            // 中心染色
-            ColoredBox(color: Colors.white.withOpacity(widget.isDark ? 0.075 : 0.20)),
-            // 边缘暗角，做出玻璃厚度
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  gradient: RadialGradient(
-                    radius: 0.78,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withOpacity(0.10),
-                      Colors.black.withOpacity(0.26),
-                    ],
-                    stops: const [0.62, 0.84, 1.0],
-                  ),
-                ),
-              ),
-            ),
-            // 1px 淡边
-            IgnorePointer(
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: Colors.white.withOpacity(0.055),
-                    width: 1,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
-      ),
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _PillPainter(p, press),
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ],
     );
   }
 
-  /// 三区折射：中心轻微放大、内圈压缩、外圈翻转
-  Widget _refractionLayers() {
-    return LayoutBuilder(
-      builder: (context, c) {
-        final size = Size(c.maxWidth, c.maxHeight);
-        if (size.width <= 0 || size.height <= 0) return const SizedBox();
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // 中心：几乎不动，只轻微放大
-            BackdropFilter(
-              filter: ui.ImageFilter.compose(
-                outer: ui.ImageFilter.matrix(_zoomMatrix(1.03, size)),
-                inner: ui.ImageFilter.blur(sigmaX: 1.4, sigmaY: 1.4),
-              ),
-              child: const ColoredBox(color: Color(0x00000000)),
-            ),
-            // 内圈：背景被压扁压暗
-            ClipPath(
-              clipper: _RingClipper(inset: 3, thickness: 7, radius: 22),
-              child: BackdropFilter(
-                filter: ui.ImageFilter.compose(
-                  outer: ui.ImageFilter.matrix(_zoomMatrix(0.84, size)),
-                  inner: ui.ImageFilter.blur(sigmaX: 2.6, sigmaY: 2.6),
-                ),
-                child: ColoredBox(color: Colors.black.withOpacity(0.16)),
-              ),
-            ),
-            // 外圈：背景被放大翻转
-            ClipPath(
-              clipper: _RingClipper(inset: 0, thickness: 5, radius: 26),
-              child: BackdropFilter(
-                filter: ui.ImageFilter.compose(
-                  outer: ui.ImageFilter.matrix(_zoomMatrix(1.26, size)),
-                  inner: ui.ImageFilter.blur(sigmaX: 1.0, sigmaY: 1.0),
-                ),
-                child: ColoredBox(color: Colors.white.withOpacity(0.03)),
-              ),
-            ),
-          ],
-        );
-      },
+  // ---------- 图标行 ----------
+
+  Widget _rows(_Palette p, {required bool accent, required double scale}) {
+    return Row(
+      children: [
+        for (var i = 0; i < _n; i++)
+          Expanded(
+            child: _tab(p, widget.items[i], accent: accent),
+          ),
+      ],
     );
   }
 
-  Widget _tabButton(int i) {
-    final item = widget.items[i];
-    final active = widget.index == i;
-    final p = _Colors(widget.isDark);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        if (widget.index == i) return;
-        HapticFeedback.selectionClick();
-        widget.onChanged(i);
-      },
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          SizedBox(
-            height: 22,
-            child: Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.center,
-              children: [
-                Icon(
-                  item.icon,
-                  size: 19.5,
-                  color: active ? Colors.white : p.textSecondary,
-                ),
-                if (item.badge > 0)
-                  Positioned(
-                    right: -8,
-                    top: -3,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 4, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: p.accent,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${item.badge}',
-                        style: const TextStyle(
-                          fontSize: 9,
-                          height: 1.1,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
+  Widget _tab(_Palette p, VantaDockItem item, {required bool accent}) {
+    final color = accent ? p.accent : p.iconColor;
+    final icon = accent && item.activeIcon != null ? item.activeIcon! : item.icon;
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        SizedBox(
+          height: 26,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              Icon(icon, size: 23, color: color),
+              if (item.badge > 0)
+                Positioned(
+                  right: -11,
+                  top: -3,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF453A),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      item.badge > 99 ? '99+' : '${item.badge}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 8,
+                        height: 1.15,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            item.label,
-            style: TextStyle(
-              fontSize: 10.2,
-              height: 1.0,
-              letterSpacing: 0.3,
-              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-              color: active ? Colors.white : p.textSecondary,
-              shadows: active
-                  ? const [
-                      Shadow(color: Color(0x8C000000), blurRadius: 6)
-                    ]
-                  : null,
-            ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          item.label,
+          maxLines: 1,
+          overflow: TextOverflow.clip,
+          softWrap: false,
+          style: TextStyle(
+            color: color,
+            fontSize: 10,
+            height: 1.1,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.1,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// 以中心为原点做缩放，给 ImageFilter.matrix 用。
-Float64List _zoomMatrix(double s, Size size) {
-  final m = Matrix4.identity()
-    ..translate(size.width / 2, size.height / 2)
-    ..scale(s, s)
-    ..translate(-size.width / 2, -size.height / 2);
-  return m.storage;
+// ============ 弹簧 ============
+
+/// 阻尼谐振子，对应 Compose 的 `spring(dampingRatio, stiffness)`。
+class _Spring {
+  _Spring({
+    required this.value,
+    required this.stiffness,
+    required this.dampingRatio,
+  }) : target = value;
+
+  double value;
+  double target;
+  double velocity = 0;
+  final double stiffness;
+  final double dampingRatio;
+  static const double threshold = 0.0006;
+
+  double get _damping => 2 * dampingRatio * math.sqrt(stiffness);
+
+  /// 推进一帧，返回是否仍在运动。
+  bool step(double dt) {
+    const int sub = 6;
+    final h = dt / sub;
+    for (var i = 0; i < sub; i++) {
+      final a = -stiffness * (value - target) - _damping * velocity;
+      velocity += a * h;
+      value += velocity * h;
+    }
+    if ((value - target).abs() < threshold && velocity.abs() < threshold * 30) {
+      value = target;
+      velocity = 0;
+      return false;
+    }
+    return true;
+  }
+
+  void to(double v) => target = v;
+
+  void snap(double v) {
+    value = v;
+    target = v;
+    velocity = 0;
+  }
 }
 
-/// 圆角矩形环：outer 减 inner。
+// ============ 配色 ============
+
+class _Palette {
+  const _Palette(this.isDark);
+  final bool isDark;
+
+  Color get accent =>
+      isDark ? const Color(0xFF0091FF) : const Color(0xFF0088FF);
+
+  /// 容器底色（Kyant: light #FAFAFA@40% / dark #121212@40%）
+  /// VANTA 的页面底色接近纯黑，40% 的黑玻璃在纯黑上不可见，故暗色提高一档。
+  Color get container => isDark
+      ? const Color(0xFF17181D).withOpacity(0.66)
+      : const Color(0xFFFAFAFA).withOpacity(0.40);
+
+  /// 边缘折射层叠加色
+  Color get edgeTint => isDark
+      ? const Color(0xFFFFFFFF).withOpacity(0.05)
+      : const Color(0xFFFFFFFF).withOpacity(0.10);
+
+  Color get iconColor => isDark
+      ? const Color(0xFFF2F3F5).withOpacity(0.74)
+      : const Color(0xFF1A1D24).withOpacity(0.72);
+
+  Color get pillFill => isDark
+      ? const Color(0xFFFFFFFF).withOpacity(0.16)
+      : const Color(0xFF000000).withOpacity(0.10);
+
+  Color get pillFillPressed => isDark
+      ? const Color(0xFFFFFFFF).withOpacity(0.09)
+      : const Color(0xFF000000).withOpacity(0.05);
+
+  Color get pillShadow =>
+      isDark ? const Color(0xFF000000).withOpacity(0.42) : const Color(0xFF000000).withOpacity(0.18);
+
+  Color get shadow =>
+      isDark ? const Color(0xFF000000).withOpacity(0.45) : const Color(0xFF000000).withOpacity(0.16);
+
+  Color get rimTop =>
+      isDark ? const Color(0xFFFFFFFF).withOpacity(0.62) : const Color(0xFFFFFFFF).withOpacity(0.90);
+
+  Color get rimBottom =>
+      isDark ? const Color(0xFFFFFFFF).withOpacity(0.08) : const Color(0xFFFFFFFF).withOpacity(0.30);
+
+  Color get innerShadow =>
+      isDark ? const Color(0xFF000000).withOpacity(0.55) : const Color(0xFF000000).withOpacity(0.16);
+
+  Color get sheen =>
+      isDark ? const Color(0xFFFFFFFF).withOpacity(0.10) : const Color(0xFFFFFFFF).withOpacity(0.22);
+}
+
+// ============ 绘制 ============
+
+class _BarPainter extends CustomPainter {
+  const _BarPainter(this.p);
+  final _Palette p;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius = size.height / 2;
+    final rect = Offset.zero & size;
+
+    // 顶部斜向反光
+    final sheenRect = Rect.fromLTWH(0, 0, size.width, size.height * 0.52);
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
+    canvas.drawRect(
+      sheenRect,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          const Offset(0, 0),
+          Offset(size.width * 0.28, sheenRect.height),
+          [p.sheen, p.sheen.withOpacity(0)],
+          [0.0, 1.0],
+        ),
+    );
+    canvas.restore();
+
+    // 内阴影（底部厚度）
+    final inner = RRect.fromRectAndRadius(
+      rect.deflate(0.75),
+      Radius.circular(radius),
+    );
+    canvas.save();
+    canvas.clipRRect(inner);
+    canvas.translate(0, 1.4);
+    canvas.drawRRect(
+      inner,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.5
+        ..color = p.innerShadow
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.6),
+    );
+    canvas.restore();
+
+    // 高光描边（上缘最亮、下缘次之，模拟玻璃边缘的受光）
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect.deflate(0.6), Radius.circular(radius)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..shader = ui.Gradient.linear(
+          const Offset(0, 0),
+          Offset(0, size.height),
+          [p.rimTop, p.rimTop.withOpacity(0.10), p.rimBottom],
+          [0.0, 0.46, 1.0],
+        ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _BarPainter old) =>
+      old.p.isDark != p.isDark;
+}
+
+class _PillPainter extends CustomPainter {
+  const _PillPainter(this.p, this.press);
+  final _Palette p;
+  final double press;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final radius = size.height / 2;
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.6),
+      Radius.circular(radius),
+    );
+
+    // 内阴影
+    canvas.save();
+    canvas.clipRRect(rrect);
+    canvas.translate(0, 1.0);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0
+        ..color = p.innerShadow.withOpacity(p.innerShadow.opacity * 0.75)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2),
+    );
+    canvas.restore();
+
+    // 色散：按下时在边缘画两条错位的冷暖色细弧
+    if (press > 0.02) {
+      final a = press * 0.22;
+      for (final off in const [-0.9, 0.9]) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            rect.deflate(1.0 + off.abs() * 0.4),
+            Radius.circular(radius - 0.6),
+          ),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0
+            ..color = (off < 0 ? const Color(0xFFFF3B30) : const Color(0xFF34C759))
+                .withOpacity(a),
+        );
+      }
+    }
+
+    // 高光描边
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.3
+        ..shader = ui.Gradient.linear(
+          const Offset(0, 0),
+          Offset(0, size.height),
+          [p.rimTop, p.rimTop.withOpacity(0.20), p.rimBottom],
+          [0.0, 0.42, 1.0],
+        ),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PillPainter old) =>
+      old.press != press || old.p.isDark != p.isDark;
+}
+
+// ============ 裁剪 ============
+
+/// 圆环裁剪，用于边缘折射带。
 class _RingClipper extends CustomClipper<Path> {
   const _RingClipper({
     required this.inset,
@@ -565,35 +784,66 @@ class _RingClipper extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
-    final outerRect = Rect.fromLTWH(inset, inset, size.width - inset * 2,
-        size.height - inset * 2);
-    final innerRect = outerRect.deflate(thickness);
-    if (innerRect.width <= 0 || innerRect.height <= 0) {
-      return Path()..addRRect(
-          RRect.fromRectAndRadius(outerRect, Radius.circular(radius)));
-    }
     final outer = Path()
-      ..addRRect(RRect.fromRectAndRadius(
-          outerRect, Radius.circular(math.max(0, radius - inset))));
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(0, 0, size.width, size.height),
+          Radius.circular(radius),
+        ),
+      );
+    final innerRect = Rect.fromLTWH(
+      inset + thickness,
+      inset + thickness,
+      size.width - (inset + thickness) * 2,
+      size.height - (inset + thickness) * 2,
+    );
+    if (innerRect.width <= 0 || innerRect.height <= 0) return outer;
     final inner = Path()
-      ..addRRect(RRect.fromRectAndRadius(
+      ..addRRect(
+        RRect.fromRectAndRadius(
           innerRect,
-          Radius.circular(math.max(0, radius - inset - thickness))));
+          Radius.circular(math.max(0, radius - (inset + thickness))),
+        ),
+      );
     return Path.combine(PathOperation.difference, outer, inner);
   }
 
   @override
-  bool shouldReclip(covariant _RingClipper oldClipper) =>
-      oldClipper.inset != inset ||
-      oldClipper.thickness != thickness ||
-      oldClipper.radius != radius;
+  bool shouldReclip(covariant _RingClipper old) =>
+      old.inset != inset ||
+      old.thickness != thickness ||
+      old.radius != radius;
 }
 
-class _Colors {
-  const _Colors(this.isDark);
-  final bool isDark;
-  Color get textSecondary =>
-      isDark ? const Color(0xFF9EA4B0) : const Color(0xFF535B6B);
-  Color get accent =>
-      isDark ? const Color(0xFF397EFF) : const Color(0xFF007AFF);
+/// 选中玻璃块形状（跟随缩放）。
+class _PillClipper extends CustomClipper<Path> {
+  const _PillClipper({
+    required this.center,
+    required this.width,
+    required this.height,
+  });
+
+  final Offset center;
+  final double width;
+  final double height;
+
+  @override
+  Path getClip(Size size) {
+    final rect = Rect.fromCenter(
+      center: center,
+      width: math.max(1, width),
+      height: math.max(1, height),
+    );
+    return Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          rect,
+          Radius.circular(rect.height / 2),
+        ),
+      );
+  }
+
+  @override
+  bool shouldReclip(covariant _PillClipper old) =>
+      old.center != center || old.width != width || old.height != height;
 }

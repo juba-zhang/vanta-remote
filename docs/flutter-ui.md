@@ -8,7 +8,7 @@
 ```
 flutter_app/
   lib/main.dart                         全部 UI（首页/设备/传输/设置 + 连接弹层）
-  lib/vanta_liquid_dock.dart            底部液态玻璃 Dock（2.3.1 起，自包含单文件）
+  lib/vanta_liquid_dock.dart            底部液态玻璃 Dock（2.3.2 照 Kyant0/AndroidLiquidGlass 重做，自包含单文件）
   android/                              独立 Gradle 工程（applicationId com.vanta.remote）
     app/src/main/AndroidManifest.xml    启动页 = FlutterMainActivity，其余 Activity 仍是原生版
     app/src/main/java/.../FlutterMainActivity.kt   MethodChannel "vanta/native"
@@ -111,51 +111,91 @@ java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.rem
 
 排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
 
-## 2.3.1 液态玻璃底部导航（`lib/vanta_liquid_dock.dart`）
+## 2.3.2 液态玻璃 Dock 重做（照 Kyant0/AndroidLiquidGlass）
 
-原来的底部是「68dp 悬浮胶囊 + 3 个 `_buildNavPill`」，2.3.1 换成一个自绘的液态玻璃 Dock。
+2.3.1 的 Dock 是「悬浮胶囊 + 自写惯性」，形状对但材质和运动都不到位。2.3.2 按
+[Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（分支 `kmp`）的
+`LiquidBottomTabs.kt` / `DampedDragAnimation.kt` 逐条复刻，`lib/vanta_liquid_dock.dart` 整体重写。
 
-对外 API：
+### 对外 API（签名保持兼容）
 
 ```dart
 class VantaDockItem {
-  const VantaDockItem({required IconData icon, required String label, int badge = 0});
+  const VantaDockItem({
+    required IconData icon,
+    required String label,
+    int badge = 0,
+    IconData? activeIcon,     // 新增：选中态图标
+  });
 }
 
 class VantaLiquidDock extends StatefulWidget {
   const VantaLiquidDock({
     super.key,
-    required this.index,
-    required this.onChanged,        // ValueChanged<int>
-    required this.items,            // List<VantaDockItem>
-    required this.isDark,
-    this.height = 68,
-    this.bottomGap = 26,
-    this.margin = const EdgeInsets.symmetric(horizontal: 20),
-    this.refraction = true,
+    required int index,
+    required ValueChanged<int> onChanged,
+    required List<VantaDockItem> items,
+    bool isDark = true,
+    double height = 64,       // 2.3.1 是 68
+    EdgeInsets margin = const EdgeInsets.symmetric(horizontal: 20),
+    double bottomGap = 6,     // 2.3.1 是 26
+    bool refraction = true,
+    bool animateOnTap = true, // 新增
   });
 }
 ```
 
-实现要点：
+### 材质分层
 
-- 动画：`TickerProviderStateMixin` + `AnimationController(300ms)`，松手时用 `Curves.easeOutBack` 吸附到最近格；`Ticker` 每帧把速度乘 `0.94` 衰减（液体惯性）。
-- 按压换算：从指针位置反推「虚拟格中心」`_center`，据此把 Dock 横向撑开最多 +20%、上下各 +4px，并给圆角加不对称形变（`_flow = (velocity / 1000).clamp(0, 0.07)`，前沿圆角大、后沿小）。
-- 玻璃层：`BackdropFilter(blur 20)` + 半透明填充 + 1px 高光描边 + 外阴影；选中格再叠一层 `p.accent.withValues(alpha: .22)` 的胶囊。
-- 折射：`_refractionLayers()` 在 Dock 上/下沿各画一条渐变高光，模拟厚玻璃边缘。
-- 松手吸附：`(_center / _cellW).floor().clamp(0, n - 1)`，然后 `HapticFeedback.selectionClick()` + `onChanged(i)`。
-- 布局约束：Dock 自己吃 `MediaQuery.padding.bottom`（`bottomGap + bottomInset`），所以放进 `Positioned(left: 0, right: 0, bottom: 0)` 即可，**不要**再套 `left/right: 20`（横向边距由内部 `margin` 负责）。
+| 层 | 做法 | 关键数值 |
+| --- | --- | --- |
+| 背面模糊 | `BackdropFilter(blur sigma 12)` | Kyant 用 8dp |
+| 容器色 | dark `#17181D@66%` / light `#FAFAFA@40%` | 原版 dark 是 `#121212@40%`，纯黑背景上不可见，故提亮一档 |
+| 边缘折射 | 外圈 10–14dp 再套一层 `blur sigma 26` + `white@5%`（`_RingClipper` 挖空中间） | 模拟玻璃边沿把光折进来 |
+| 顶部反光 | 上 52% 高度的斜向线性渐变 `white@10% → 0` | — |
+| 内阴影 | 描边 `3.5dp` + `MaskFilter.blur(2.6)` 下移 1.4 | 造厚度 |
+| 高光描边 | 垂直渐变 `white@62% → white@10% → white@8%`，1.2dp | 上缘最亮 |
+| 选中胶囊 | `white@16%`（按下淡到 `9%`）+ 自身投影 + 内阴影 + 高光 | 原版是 `Black@10%(light) / White@10%(dark)`，α 乘 `1-p` |
+| 色散 | 按下时在胶囊边缘画红/绿两条 1dp 错位细弧 | `chromaticAberration=true` 的近似 |
 
-配套改动（`lib/main.dart`）：
+### 运动（6 条弹簧，单 `Ticker` 驱动）
 
-- 三处页面 `ListView` 的 `padding` 末位从 `110` 提到 `172`，否则滚到底时最后一张卡会钻进 Dock 底下（实测 Dock 顶边在 y≈2178 / 屏高 2340）。
-- 删除旧的 `bottomInset` 变量与整个 `_buildNavPill(...)` 方法。
+`_Spring` 是阻尼谐振子，等价于 Compose 的 `spring(dampingRatio, stiffness)`：
+`damping = 2 * ratio * sqrt(stiffness)`，每帧 6 次子步半隐式欧拉积分。
 
-验证方法（模型不能读图时）：
+| 弹簧 | dampingRatio | stiffness | 作用 |
+| --- | --- | --- | --- |
+| value | 1.0 | 1000 | 胶囊 x 位置（跟手、略有弹性滞后） |
+| press | 1.0 | 1000 | 按压进度，驱动放大与透明度 |
+| scaleX | 0.6 | 250 | 按下横向放大 |
+| scaleY | 0.7 | 250 | 按下纵向放大 |
+| velocity | 0.5 | 300 | 拖拽速度（归一化后 /10） |
+| panel | 0.5 | 300 | 整条栏的横向摆动 |
 
-```powershell
-adb shell screencap -p /sdcard/x.png; adb pull /sdcard/x.png out/x.png   # 注意别用 exec-out >，PowerShell 会把 CRLF 写坏 PNG
-```
+- 按下：`press→1`、`scaleX/scaleY→78/56 = 1.3929`（原版 `pressedScale`），胶囊从 56dp 撑到 78dp，**故意溢出** 64dp 容器，这就是「鼓出来」的来源。
+- 速度形变：`scaleX /= 1 - (v*0.75).clamp(-0.2, 0.2)`、`scaleY *= 1 - (v*0.25).clamp(-0.2, 0.2)` —— 快速右拖变宽变扁，慢拖几乎不变。
+- 整条栏摆动：`panelOffset = 4dp * sign(f) * Curves.easeOut.transform(|f|)`，`f = panel/width` clamp(-1,1)；松手用同一条 bouncy 弹簧回 0。
+- 拖拽累加在 **target** 上（`_value.target + dx/cellW`），不是当前动画值，否则滞后会滚雪球。
+- 松手：`round(target)` 吸附 → `HapticFeedback.selectionClick()` → `onChanged`。
+- 静止时 `Ticker.stop()`，不空转。
 
-再用 Pillow 按等宽三格统计亮度：选中格 `avgL≈39`、另两格 `≈22`；点第三格后 `avgL≈32 / bright 1825`，说明高亮确实跟随；点回第一格与初始截图差异 `0.0%`。
+### 「胶囊内图标变 accent 色」怎么做的
 
+Kyant 把隐藏的 accent 着色层录制成 backdrop 塞进胶囊；Flutter 里没有等价 API，改成**画两遍**：
+
+1. 底层 `_rows(accent: false)` 用未选中配色画满整条；
+2. 胶囊盖上去（半透明玻璃，压暗底下的图标 = 折射的近似）；
+3. 顶层 `_rows(accent: true)` 用 `ClipPath(_PillClipper)` 裁成胶囊形状 + `Transform.scale(1 + 0.2*press)`，于是胶囊范围内变成 accent 色、按下放 1.2 倍。
+
+`_PillClipper` 按 `(center, width*sx, height*sy)` 生成胶囊 Path，所以拖拽/形变时裁剪边界实时跟随。
+
+### 实测（红米 `76d20fd8`，1080×2340 @440dpi，dp=2.75px）
+
+模型读不了图，用 `out/_dock_geo.py` + `out/_dock_probe2.py` 采样核对：
+
+- 静止：容器 `rgb(15,16,19)`、选中胶囊 `rgb(49,50,52)`、未选中图标 `rgb(183,184,187)`、选中图标 `rgb(0,145,255)` = `#0091FF` 精确。
+- 胶囊几何：x `69..381`（cellW=316px）、y `2114..2268` = **154px = 56dp** 精确。
+- 拖拽中（`input swipe 224 2190 856 2190 1600` 期间抓帧）：容器宽 966→1012px = **+4.5%**（`1 + 16/352.7 = 1.0454` 精确）；顶边 2103→2084 = **-19px = -7dp**，正好是 78dp 胶囊溢出 64dp 容器的一半（`(78-64)/2 * 2.75 = 19.25`）。
+- 吸附：拖到第三格后胶囊 x `701..1010`（= `66 + 2*316` 起点 698）✓；点第二格 `385..694`（= `66+316`）✓。
+
+配套改动（`lib/main.dart`）：三处页面 `ListView` 底部 `padding` 由 `172` 提到 `206`，因为 64dp 容器 + 按下时 78dp 溢出后 Dock 实际占位更高。
