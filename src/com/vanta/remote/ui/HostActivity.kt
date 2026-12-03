@@ -31,6 +31,7 @@ import com.vanta.remote.host.HostCore
 import com.vanta.remote.host.HostService
 import com.vanta.remote.host.RelayHost
 import com.vanta.remote.host.RootShell
+import com.vanta.remote.net.AccountClient
 import com.vanta.remote.net.Proto
 import com.vanta.remote.util.AccountStore
 import com.vanta.remote.util.FileHistory
@@ -72,7 +73,8 @@ class HostActivity : Activity() {
     private var fpText: TextView? = null
 
     private var pin: String? = null
-    private var relayMode = false
+    /** 传输方式：auto（局域网优先，失败走中继）/ lan / relay */
+    private var hostMode = "auto"
     private var fileHistBox: LinearLayout? = null
     private var lastFileSig: String? = null
     /** root 是否可用（被控端强制 root：不可用就整页盖住） */
@@ -279,10 +281,10 @@ class HostActivity : Activity() {
         /* ---------------- 传输方式 ---------------- */
         val modeCard = Ui.card(this)
         modeCard.addView(Ui.cardTitle(this, "传输方式"))
-        seg = Ui.segmented(this, arrayOf("局域网直连", "公网中继"), 0,
+        seg = Ui.segmented(this, arrayOf("自动", "局域网直连", "公网中继"), 0,
                 object : Ui.OnSegmentChanged {
                     override fun onChanged(index: Int) {
-                        setRelayMode(index == 1)
+                        setHostMode(if (index == 1) "lan" else if (index == 2) "relay" else "auto")
                     }
                 })
         val segLp = LinearLayout.LayoutParams(
@@ -290,6 +292,13 @@ class HostActivity : Activity() {
         segLp.topMargin = Ui.dp(this, 14f)
         seg.setLayoutParams(segLp)
         modeCard.addView(seg)
+
+        val modeHint = Ui.text(this,
+                "自动：控制端先探测局域网，连得上就直连，连不上自动走中继（推荐）",
+                10.5f, Ui.TEXT_FAINT)
+        modeHint.setLineSpacing(Ui.dp(this, 4f).toFloat(), 1f)
+        modeHint.setPadding(0, Ui.dp(this, 10f), 0, 0)
+        modeCard.addView(modeHint)
 
         // 局域网参数
         lanBox = Ui.column(this)
@@ -304,9 +313,11 @@ class HostActivity : Activity() {
         // 中继参数
         relayBox = Ui.column(this)
         relayBox.setPadding(0, Ui.dp(this, 16f), 0, 0)
-        relayBox.addView(Ui.caption(this, "中继地址"))
+        relayBox.addView(Ui.caption(this, "中继地址（默认与账号服务同一台机器）"))
         relayHostEdit = Ui.input(this, "relay.example.com")
-        relayHostEdit.setText(getPrefs().getString("relay_host", ""))
+        val savedRelay = (getPrefs().getString("relay_host", "") ?: "").trim()
+        relayHostEdit.setText(if (savedRelay.isEmpty())
+            AccountClient.relayHostOf(AccountClient.API_BASE) else savedRelay)
         relayBox.addView(relayHostEdit)
 
         relayBox.addView(Ui.caption(this, "中继端口"))
@@ -463,19 +474,29 @@ class HostActivity : Activity() {
         ttlMin = getPrefs().getInt("pin_ttl_min", 0)
         // 服务运行中时以服务的实际设置为准，不要被本地偏好覆盖
         if (!HostCore.running) HostCore.pinTtlMin = ttlMin
-        relayMode = "relay" == getPrefs().getString("host_mode", "lan")
-        setRelayMode(relayMode)
+        // 一次性迁移：老版本只存了 lan / relay，且 relay_host 可能是空串，
+        // 光改 getString 的默认值对老用户无效，所以用 host_mode_ver 强制切到「自动」一次。
+        val prefs0 = getPrefs()
+        if (prefs0.getInt("host_mode_ver", 0) < 1) {
+            prefs0.edit()
+                    .putString("host_mode", "auto")
+                    .putInt("host_mode_ver", 1)
+                    .apply()
+        }
+        hostMode = prefs0.getString("host_mode", "auto") ?: "auto"
+        if (hostMode != "auto" && hostMode != "lan" && hostMode != "relay") hostMode = "auto"
+        setHostMode(hostMode)
     }
 
     private fun getPrefs(): SharedPreferences =
             getSharedPreferences("fy", Context.MODE_PRIVATE)
 
-    private fun setRelayMode(relay: Boolean) {
-        relayMode = relay
-        Ui.setSegmentSelected(seg, if (relay) 1 else 0)
-        lanBox.setVisibility(if (relay) View.GONE else View.VISIBLE)
-        relayBox.setVisibility(if (relay) View.VISIBLE else View.GONE)
-        getPrefs().edit().putString("host_mode", if (relay) "relay" else "lan").apply()
+    private fun setHostMode(m: String) {
+        hostMode = m
+        Ui.setSegmentSelected(seg, if (m == "auto") 0 else if (m == "lan") 1 else 2)
+        lanBox.setVisibility(if (m == "relay") View.GONE else View.VISIBLE)
+        relayBox.setVisibility(if (m == "lan") View.GONE else View.VISIBLE)
+        getPrefs().edit().putString("host_mode", m).apply()
         updateFp()
         updateUi()
     }
@@ -534,7 +555,8 @@ class HostActivity : Activity() {
         }
         val port = parsePort(portEdit, HostCore.DEFAULT_PORT)
         val relayPort = parsePort(relayPortEdit, 9000)
-        val relayHost = relayHostEdit.text.toString().trim()
+        var relayHost = relayHostEdit.text.toString().trim()
+        if (relayHost.isEmpty()) relayHost = AccountClient.relayHostOf(AccountClient.API_BASE)
         val device = deviceEdit.text.toString().trim()
         val tls = tlsCheck.isChecked
         val oneTime = oneTimeCheck.isChecked
@@ -550,10 +572,10 @@ class HostActivity : Activity() {
                 .putBoolean("one_time_code", oneTime)
                 .putBoolean("use_hevc", useHevc)
                 .putBoolean("audio_enabled", audioEnabled)
-                .putString("host_mode", if (relayMode) "relay" else "lan")
+                .putString("host_mode", hostMode)
                 .apply()
 
-        if (relayMode && (relayHost.length == 0 || device.length == 0)) {
+        if (hostMode == "relay" && (relayHost.length == 0 || device.length == 0)) {
             Toast.makeText(this, "请填写中继地址与设备码", Toast.LENGTH_SHORT).show()
             return
         }
@@ -562,7 +584,7 @@ class HostActivity : Activity() {
         i.setAction(HostService.ACTION_START)
         i.putExtra(HostService.EXTRA_PIN, effectivePin())
         i.putExtra(HostService.EXTRA_PORT, port)
-        i.putExtra(HostService.EXTRA_MODE, if (relayMode) "relay" else "lan")
+        i.putExtra(HostService.EXTRA_MODE, hostMode)
         i.putExtra(HostService.EXTRA_RELAY_HOST, relayHost)
         i.putExtra(HostService.EXTRA_RELAY_PORT, relayPort)
         i.putExtra(HostService.EXTRA_DEVICE, device)
@@ -623,7 +645,7 @@ class HostActivity : Activity() {
         i.putExtra(HostService.EXTRA_RENEW, true)
         i.putExtra(HostService.EXTRA_PIN, effectivePin())
         i.putExtra(HostService.EXTRA_PORT, parsePort(portEdit, HostCore.DEFAULT_PORT))
-        i.putExtra(HostService.EXTRA_MODE, if (relayMode) "relay" else "lan")
+        i.putExtra(HostService.EXTRA_MODE, hostMode)
         i.putExtra(HostService.EXTRA_RELAY_HOST, relayHostEdit.text.toString().trim())
         i.putExtra(HostService.EXTRA_RELAY_PORT, parsePort(relayPortEdit, 9000))
         i.putExtra(HostService.EXTRA_DEVICE, deviceEdit.text.toString().trim())
@@ -760,7 +782,11 @@ class HostActivity : Activity() {
             state = "正在被控制"
             dotColor = Ui.OK
         } else if (running) {
-            state = if (relayMode) "已登记中继 · 等待接入" else "运行中 · 等待连接"
+            state = when (hostMode) {
+                "lan" -> "运行中 · 等待连接"
+                "relay" -> "已登记中继 · 等待接入"
+                else -> "运行中 · 局域网 + 中继都在等"
+            }
             dotColor = Ui.ACCENT
         } else {
             state = "未启动"
@@ -836,23 +862,26 @@ class HostActivity : Activity() {
             pinTag.setTextColor(Ui.TEXT_FAINT)
         }
 
-        if (relayMode) {
-            if (running && HostCore.deviceCode != null && HostCore.deviceCode.length > 0
-                    && !deviceEdit.hasFocus()) {
+        val ips = Util.localIps()
+        val ip = if (ips.isEmpty()) "未连接 Wi-Fi" else ips[0]
+        val lanAddr = ip + ":" + (if (running) HostCore.port
+                else parsePort(portEdit, HostCore.DEFAULT_PORT))
+        if (hostMode == "lan") {
+            addrText.setText(lanAddr)
+        } else {
+            if (running && HostCore.deviceCode.length > 0 && !deviceEdit.hasFocus()) {
                 deviceEdit.setText(HostCore.deviceCode)
             }
-            addrText.setText(if (running) HostCore.deviceCode else deviceEdit.text.toString())
-        } else {
-            val ips = Util.localIps()
-            val ip = if (ips.isEmpty()) "未连接 Wi-Fi" else ips[0]
-            addrText.setText(ip + ":" + (if (running) HostCore.port
-                    else parsePort(portEdit, HostCore.DEFAULT_PORT)))
+            val code = if (running) HostCore.deviceCode else deviceEdit.text.toString()
+            addrText.setText(if (hostMode == "relay") code else lanAddr + "  ·  设备码 " + code)
         }
         val mt = modeText
         if (mt != null) {
-            mt.setText(if (relayMode)
-                ("公网中继" + (if (tlsCheck.isChecked) " · TLS" else " · 明文"))
-            else "局域网直连")
+            mt.setText(
+                    if (hostMode == "lan") "局域网直连"
+                    else if (hostMode == "relay")
+                        ("公网中继" + (if (tlsCheck.isChecked) " · TLS" else " · 明文"))
+                    else "自动 · 局域网优先，失败走中继")
         }
         val rst = rootStateText
         if (rst != null) {

@@ -665,7 +665,7 @@ fn sanitize(name: &str) -> String {
         .collect()
 }
 
-fn log(app: &AppHandle, msg: &str) {
+pub(crate) fn log(app: &AppHandle, msg: &str) {
     let _ = app.emit(
         "vanta:log",
         LogEvent {

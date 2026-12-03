@@ -372,6 +372,9 @@ pub struct Device {
     pub os: String,
     pub verify_code: String,
     pub online: bool,
+    /// 被控端上报的局域网候选地址（逗号分隔），控制端据此做 TCP 探活
+    pub lan_ips: String,
+    pub lan_port: u16,
 }
 
 pub fn devices(session: &Session) -> Result<Vec<Device>, String> {
@@ -392,6 +395,13 @@ pub fn devices(session: &Session) -> Result<Vec<Device>, String> {
                 .get("online")
                 .map(|v| v.as_bool().unwrap_or(false))
                 .unwrap_or(false),
+            lan_ips: d.get("lan_ips").map(as_str).unwrap_or_default(),
+            lan_port: d
+                .get("lan_port")
+                .map(as_i64)
+                .filter(|v| *v > 0 && *v < 65536)
+                .map(|v| v as u16)
+                .unwrap_or(0),
         });
     }
     Ok(out)

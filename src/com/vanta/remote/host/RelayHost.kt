@@ -97,7 +97,8 @@ class RelayHost(
                 }
                 RelayClient.pair(sk, "host", code, pin, Build.MODEL, 10000)
                 HostCore.running = true
-                HostCore.port = relayPort
+                // 不再把 HostCore.port 改成中继端口：局域网监听现在与中继并存，
+                // 这里的端口只代表「本机监听端口」，界面与上报都用它。
                 HostCore.notifyChanged()
                 log.log("已在中继登记，设备码 " + code + "，等待控制端接入 …")
 

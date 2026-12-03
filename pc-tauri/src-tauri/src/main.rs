@@ -83,6 +83,45 @@ fn connect(
     s.connect(app, host, port, pin, relay, device_code, tls)
 }
 
+/// 局域网探活：按顺序逐个 TCP 连接 ip:port（每条 1.5 秒超时），返回第一个连得上的 IP。
+///
+/// 这是判断「能不能直连」的唯一可靠依据：同网段不代表能通（AP 隔离、访客网络），
+/// 不同网段也不代表不通（ZeroTier）。只要 TCP 建得起来就是同一张可达网。
+#[tauri::command]
+fn probe_lan(app: tauri::AppHandle, candidates: String, port: u16) -> Option<String> {
+    let port = if port == 0 { 8899 } else { port };
+    let mut tried = 0usize;
+    for raw in candidates.split(',') {
+        let ip = raw.trim();
+        if ip.is_empty() {
+            continue;
+        }
+        tried += 1;
+        let addr: std::net::SocketAddr = match format!("{ip}:{port}").parse() {
+            Ok(a) => a,
+            Err(_) => {
+                session::log(&app, &format!("局域网候选 {ip}:{port} 地址不合法，跳过"));
+                continue;
+            }
+        };
+        match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(1500)) {
+            Ok(_) => {
+                session::log(&app, &format!("{ip}:{port} 可达，走直连"));
+                return Some(ip.to_string());
+            }
+            Err(e) => {
+                session::log(&app, &format!("局域网候选 {ip}:{port} 不可达（{e}）"));
+            }
+        }
+    }
+    if tried == 0 {
+        session::log(&app, "被控端没有上报局域网地址，直接走中继");
+    } else {
+        session::log(&app, "全部局域网候选都不可达，切中继");
+    }
+    None
+}
+
 #[tauri::command]
 fn disconnect(state: State<'_, AppState>, reason: String) -> Result<(), String> {
     let mut s = state.session.lock().map_err(|e| e.to_string())?;
@@ -857,6 +896,7 @@ fn main() {
             vanta_version,
             connect,
             disconnect,
+            probe_lan,
             send_touch,
             send_key,
             send_text,

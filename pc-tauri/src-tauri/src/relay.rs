@@ -168,6 +168,34 @@ fn sha256_hex(data: &[u8]) -> String {
         .join(":")
 }
 
+/// 判断某个读错误是「暂时没有数据」还是「连接坏了」。
+///
+/// native-tls 在 Windows 上走 schannel，`SO_RCVTIMEO` 到期时并不一定回
+/// `WouldBlock`：实测会给出 `Other` + 原始错误码 10060（WSAETIMEDOUT）。
+/// 这类错误必须继续轮询，否则中继一配对就断（现象是 `failed to fill whole buffer`）。
+fn is_timeout_err(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    if matches!(e.kind(), WouldBlock | TimedOut | Interrupted) {
+        return true;
+    }
+    matches!(
+        e.raw_os_error(),
+        Some(10060) | Some(10035) | Some(995) | Some(11) | Some(110)
+    )
+}
+
+fn pump_log(msg: &str) {
+    use std::io::Write as _;
+    let path = std::env::temp_dir().join("vanta-relay-pump.log");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "[{}] {msg}", crate::api::now_ms());
+    }
+}
+
 /// TLS 泵：独占 TlsStream，双向转发。
 fn spawn_pump(
     mut tls: native_tls::TlsStream<TcpStream>,
@@ -175,13 +203,20 @@ fn spawn_pump(
     out_rx: Receiver<Vec<u8>>,
     alive: Arc<AtomicBool>,
 ) {
-    let _ = tls.get_ref().set_read_timeout(Some(Duration::from_millis(30)));
+    let _ = tls
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_millis(120)));
     std::thread::spawn(move || {
         let mut buf = vec![0u8; 64 * 1024];
         while alive.load(Ordering::Relaxed) {
             // 出站
             while let Ok(chunk) = out_rx.try_recv() {
-                if tls.write_all(&chunk).is_err() {
+                if let Err(e) = tls.write_all(&chunk) {
+                    pump_log(&format!(
+                        "写失败 kind={:?} raw={:?} {e}",
+                        e.kind(),
+                        e.raw_os_error()
+                    ));
                     alive.store(false, Ordering::Relaxed);
                     break;
                 }
@@ -192,16 +227,24 @@ fn spawn_pump(
             let _ = tls.flush();
             // 入站
             match tls.read(&mut buf) {
-                Ok(0) => break,
+                Ok(0) => {
+                    pump_log("对端关闭（读到 0 字节）");
+                    break;
+                }
                 Ok(n) => {
                     if in_tx.send(buf[..n].to_vec()).is_err() {
                         break;
                     }
                 }
-                Err(ref e)
-                    if e.kind() == std::io::ErrorKind::WouldBlock
-                        || e.kind() == std::io::ErrorKind::TimedOut => {}
-                Err(_) => break,
+                Err(ref e) if is_timeout_err(e) => {}
+                Err(e) => {
+                    pump_log(&format!(
+                        "读失败 kind={:?} raw={:?} {e}",
+                        e.kind(),
+                        e.raw_os_error()
+                    ));
+                    break;
+                }
             }
         }
         alive.store(false, Ordering::Relaxed);

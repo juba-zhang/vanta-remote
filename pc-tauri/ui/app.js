@@ -1,4 +1,4 @@
-/* VANTA 桌面端前端 v0.9.0 — 旗舰交互版
+/* VANTA 桌面端前端 v0.10.0 — 旗舰交互版
  * 完整对接 Rust Tauri 后端命令：
  *  - 窗口控制：最小化 / 最大化 / 关闭 + data-tauri-drag-region
  *  - 账号系统：api_status / api_login / api_register / api_logout
@@ -393,6 +393,8 @@ async function refreshDevices() {
       os: d.os || '',
       online: !!d.online,
       verify: d.verify_code || '',
+      lanIps: d.lan_ips || '',
+      lanPort: Number(d.lan_port) || 0,
     }));
   } catch (e) {
     state.devices = [];
@@ -565,6 +567,8 @@ async function refreshDevicesIfIdle() {
       os: d.os || '',
       online: !!d.online,
       verify: d.verify_code || '',
+      lanIps: d.lan_ips || '',
+      lanPort: Number(d.lan_port) || 0,
     }));
     if (JSON.stringify(list) !== JSON.stringify(state.devices)) {
       state.devices = list;
@@ -600,35 +604,89 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
     }
   }
 
-  const relayHost = (s.relayHost || '').trim();
-  if (!relayHost) {
-    switchPage('settings');
-    showToast('请先在「设置 → 网络与中继」填写中继服务器地址');
-    return;
+  // 局域网优先：被控端上报了候选 IP 就逐个 TCP 探活（1.5 秒/个），
+  // 第一个连得上的走直连，全部失败再走中继。判据只看 TCP，不看 Wi-Fi 还是流量。
+  const dev = (state.devices || []).find((d) => d.id === deviceId) || {};
+  const lanIps = String(dev.lanIps || '').trim();
+  const lanPort = Number(dev.lanPort) || 8899;
+  const pin = code || verify || '';
+  let lanIp = null;
+  if (lanIps) {
+    try {
+      lanIp = await invoke('probe_lan', { candidates: lanIps, port: lanPort });
+    } catch (e) {
+      lanIp = null;
+    }
   }
 
   state.wsName = name;
   state.wsId = deviceId;
-  upsertSessionTab({ id: deviceId, name, verify: code || verify || '', relayCode: relayCode || deviceId });
+  upsertSessionTab({ id: deviceId, name, verify: pin, relayCode: relayCode || deviceId, lanIp, lanPort });
   $('workspaceDeviceName').textContent = name;
   $('workspaceDeviceId').textContent = deviceId;
   switchPage('workspace');
-  showToast(`正在与「${name}」建立端到端加密会话…`);
 
   try {
-    await invoke('connect', {
-      host: relayHost,
-      port: Number(s.relayPort) || 9000,
-      pin: code || verify || '',
-      relay: true,
-      deviceCode: relayCode || deviceId,
-      tls: s.relayTls !== false,
-    });
+    if (lanIp) {
+      showToast(`局域网 ${lanIp}:${lanPort} 可达，走直连`);
+      await invoke('connect', {
+        host: lanIp,
+        port: lanPort,
+        pin,
+        relay: false,
+        deviceCode: '',
+        tls: false,
+      });
+      state.linkLabel = `直连 ${lanIp}:${lanPort}`;
+    } else {
+      const relayHost = (s.relayHost || '').trim();
+      if (!relayHost) {
+        switchPage('settings');
+        showToast(lanIps ? '局域网不可达，且没有配置中继服务器' : '请先在「设置 → 网络与中继」填写中继服务器地址');
+        return;
+      }
+      showToast(lanIps ? `局域网全部不可达，切中继 ${relayHost}` : `未上报局域网地址，走中继 ${relayHost}`);
+      await invoke('connect', {
+        host: relayHost,
+        port: Number(s.relayPort) || 9000,
+        pin,
+        relay: true,
+        deviceCode: relayCode || deviceId,
+        tls: s.relayTls !== false,
+      });
+      state.linkLabel = `中继 ${relayHost}`;
+    }
     state.connected = true;
     updateWorkspaceLiveUI(true);
     startFrameLoop();
-    showToast(`已建立与「${name}」的远程会话`);
+    showToast(`已建立与「${name}」的远程会话（${state.linkLabel}）`);
   } catch (e) {
+    // 直连建连失败但还有中继时，自动退到中继（例如刚被 AP 隔离、端口被防火墙拦）
+    if (lanIp) {
+      const relayHost = (s.relayHost || '').trim();
+      if (relayHost) {
+        showToast(`直连失败（${e}），改走中继…`);
+        try {
+          await invoke('connect', {
+            host: relayHost,
+            port: Number(s.relayPort) || 9000,
+            pin,
+            relay: true,
+            deviceCode: relayCode || deviceId,
+            tls: s.relayTls !== false,
+          });
+          state.linkLabel = `中继 ${relayHost}`;
+          state.connected = true;
+          updateWorkspaceLiveUI(true);
+          startFrameLoop();
+          showToast(`已建立与「${name}」的远程会话（${state.linkLabel}）`);
+          return;
+        } catch (e2) {
+          showToast('中继连接也失败: ' + e2);
+          return;
+        }
+      }
+    }
     showToast('连接失败: ' + e);
   }
 }

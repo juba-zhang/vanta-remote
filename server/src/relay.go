@@ -266,8 +266,8 @@ func (s *relayServer) handleController(conn net.Conn, br *bufio.Reader, device, 
 	log.Printf("[ctrl] %s 接入设备 %s，开始转发", remote, device)
 
 	done := make(chan struct{}, 2)
-	go func() { copyStream(e.conn, br); done <- struct{}{} }() // ctrl -> host
-	go func() { copyStream(conn, bufio.NewReader(e.conn)); done <- struct{}{} }()
+	go func() { copyStream(e.conn, br, "ctrl->host"); done <- struct{}{} }()
+	go func() { copyStream(conn, bufio.NewReader(e.conn), "host->ctrl"); done <- struct{}{} }()
 	<-done
 	<-done
 	e.conn.Close()
@@ -281,18 +281,25 @@ func (s *relayServer) handleController(conn net.Conn, br *bufio.Reader, device, 
 }
 
 // copyStream 把 src 的字节原样写到 dst；任一端关闭即结束
-func copyStream(dst net.Conn, src *bufio.Reader) {
+func copyStream(dst net.Conn, src *bufio.Reader, tag string) {
+	// 防御：配对阶段可能留下写入截止时间，转发前一律清掉
+	_ = dst.SetWriteDeadline(time.Time{})
 	buf := make([]byte, 32*1024)
+	var total int64
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
+			total += int64(n)
 			if _, werr := dst.Write(buf[:n]); werr != nil {
+				log.Printf("[relay] %s 写入失败（已转发 %d 字节）: %v", tag, total, werr)
 				break
 			}
 		}
 		if err != nil {
-			if err != io.EOF {
-				// 对端重置，正常现象
+			if err == io.EOF {
+				log.Printf("[relay] %s 源端已关闭（已转发 %d 字节）", tag, total)
+			} else {
+				log.Printf("[relay] %s 读取出错（已转发 %d 字节）: %v", tag, total, err)
 			}
 			break
 		}
@@ -354,6 +361,9 @@ func readLine(r *bufio.Reader, max int) (string, error) {
 func writeLine(c net.Conn, s string) error {
 	c.SetWriteDeadline(time.Now().Add(10 * time.Second))
 	_, err := c.Write([]byte(s + "\n"))
+	// 必须清掉：否则这 10 秒的绝对截止时间会留在连接上，
+	// 配对后转发的第一次 Write 就会 i/o timeout（曾导致中继会话固定 10 秒断流）。
+	c.SetWriteDeadline(time.Time{})
 	return err
 }
 

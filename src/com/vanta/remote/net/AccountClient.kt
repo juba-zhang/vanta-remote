@@ -38,6 +38,16 @@ object AccountClient {
     @Volatile
     var API_BASE: String = API_BASES[0]
 
+    /** 从账号服务地址推导中继地址：服务端与中继跑在同一台机器上，端口单独填。 */
+    @JvmStatic
+    fun relayHostOf(base: String): String {
+        return try {
+            URL(base).host ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+    }
+
     /** token 有效期 7 天（毫秒） */
     const val TOKEN_TTL_MS = 7L * 24 * 3600 * 1000
 
@@ -121,12 +131,17 @@ object AccountClient {
 
     /** 被控端上报：拿 6 位 verify_code + 心跳间隔（上限 25 秒） */
     @JvmStatic
+    @JvmOverloads
     @Throws(Exception::class)
-    fun reportDevice(token: String, deviceId: String, name: String): Report {
+    fun reportDevice(token: String, deviceId: String, name: String,
+                     lanIps: String = "", lanPort: Int = 0): Report {
         val body = LinkedHashMap<String, Any?>()
         body["device_id"] = deviceId
         body["name"] = name
         body["os"] = "android-" + android.os.Build.VERSION.RELEASE
+        // 局域网候选地址：控制端拿到后逐个 TCP 探活，能连就直连，否则走中继
+        body["lan_ips"] = lanIps
+        if (lanPort > 0) body["lan_port"] = lanPort
         val r = post("/api/device/report", body, token)
         val out = Report()
         out.verifyCode = r.str("verify_code")

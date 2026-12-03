@@ -17,11 +17,11 @@ import com.vanta.remote.util.Util
 /**
  * 被控端前台服务。
  *
- * 两种传输模式：
- *  - 局域网：直接在本地端口监听，控制端直连；
- *  - 中继：主动连公网中继登记设备码，由中继把控制端接进来（跨网用）。
+ * 两种传输通道同时开启（自动模式）：
+ *  - 局域网：本地端口监听，控制端探活成功就直连；
+ *  - 中继：连公网中继登记设备码，跨网/被 AP 隔离时兜底。
  *
- * 两种模式下会话层代码完全相同（Session 只认一条已建立的 Socket）。
+ * 两条通道会话层代码完全相同（Session 只认一条已建立的 Socket）。
  *
  * 必须前台运行：Android 8+ 后台服务会被杀，而抓屏/注入需要长期稳定。
  * 通知栏常驻是刻意的——被控端用户随时能看到「正在被远程控制」。
@@ -45,7 +45,7 @@ class HostService : Service(), PinGate {
     @Volatile
     private var tlsCached: Boolean = false
 
-    private var mode: String = "lan"
+    private var mode: String = "auto"
     private var bitrate: Int = 0
     private var notifThread: Thread? = null
     private var acctThread: Thread? = null
@@ -87,20 +87,15 @@ class HostService : Service(), PinGate {
                 HostCore.pinExpiresAt = 0
                 HostCore.pinExpired = false
             }
-            if ("relay" == mode) {
-                val dev = intent.getStringExtra(EXTRA_DEVICE)
-                if (dev != null) HostCore.deviceCode = dev
-                HostCore.oneTimeCode = intent.getBooleanExtra(EXTRA_ONETIME, HostCore.oneTimeCode)
-                startRelay(intent.getStringExtra(EXTRA_RELAY_HOST),
-                    intent.getIntExtra(EXTRA_RELAY_PORT, 9000),
-                    dev,
-                    intent.getBooleanExtra(EXTRA_TLS, true))
-            }
+            val dev = intent.getStringExtra(EXTRA_DEVICE)
+            if (!dev.isNullOrEmpty()) HostCore.deviceCode = dev
+            HostCore.oneTimeCode = intent.getBooleanExtra(EXTRA_ONETIME, HostCore.oneTimeCode)
         }
         startForeground(NOTIFICATION_ID, buildNotification("等待控制端连接…"))
-        if ("relay" != mode && server == null) {
-            startServer()
-        }
+        // 局域网监听永远开机：自动模式下控制端会先探活局域网，能连就直连
+        if (server == null) startServer()
+        // 中继也一并登记：现在中继地址与设备码都能自动算出来，不再看 mode
+        startRelayFromPrefs(intent)
         startNotificationLoop()
         startTtlWatcher()
         startAccountHeartbeat()
@@ -109,6 +104,50 @@ class HostService : Service(), PinGate {
                     + (if (HostCore.pinExpired) "（当前已过期）" else ""))
         }
         return Service.START_STICKY
+    }
+
+    /**
+     * 中继登记参数，优先级：这次 Intent → 偏好设置 → 账号服务地址推导。
+     * 账号服务与中继跑在同一台机器上，所以 API_BASE 的 host 就是中继地址。
+     */
+    private fun startRelayFromPrefs(intent: Intent?) {
+        val p = getSharedPreferences("fy", Context.MODE_PRIVATE)
+        var host = intent?.getStringExtra(EXTRA_RELAY_HOST)?.trim().orEmpty()
+        if (host.isEmpty()) host = (p.getString("relay_host", "") ?: "").trim()
+        if (host.isEmpty()) host = AccountClient.relayHostOf(AccountClient.API_BASE)
+        var relayPort = 0
+        if (intent != null) relayPort = intent.getIntExtra(EXTRA_RELAY_PORT, 0)
+        if (relayPort <= 0) relayPort = p.getInt("relay_port", 0)
+        if (relayPort <= 0) relayPort = 9000
+        var tls = p.getBoolean("relay_tls", true)
+        if (intent != null && intent.hasExtra(EXTRA_TLS)) {
+            tls = intent.getBooleanExtra(EXTRA_TLS, true)
+        }
+        var dev = HostCore.deviceCode
+        if (dev.isEmpty()) {
+            val s = AccountStore.load(this)
+            if (s.loggedIn()) dev = AccountStore.ensureDeviceId(this) ?: ""
+        }
+        if (dev.isEmpty()) dev = p.getString("device_code", "") ?: ""
+        if (host.isEmpty() || dev.isEmpty()) {
+            HostCore.log("中继参数不全（地址或设备码为空），本次只开局域网监听")
+            return
+        }
+        // 账号模式下设备身份就是账号里的 device_id（控制端按它查中继），
+        // 一次性设备码会让控制端永远找不到设备，所以这里强制关掉。
+        val acc = AccountStore.load(this)
+        if (acc.loggedIn() && dev == AccountStore.ensureDeviceId(this)) {
+            HostCore.oneTimeCode = false
+        }
+        // 中继握手必须带 PIN：刚启动时心跳还没跑过，pin 可能为空，
+        // 先用账号下发的验证码，没有就临时随机一个（心跳拿到验证码后会重新登记）。
+        if (pin.isEmpty()) {
+            val cached = AccountStore.load(this).verifyCode
+            pin = if (cached.length >= 4) cached else Util.randomPin(6)
+            HostCore.pin = pin
+            HostCore.log("中继登记用 PIN " + pin)
+        }
+        startRelay(host, relayPort, dev, tls)
     }
 
     /* ---------------- PinGate ---------------- */
@@ -233,8 +272,8 @@ class HostService : Service(), PinGate {
                         val text: String
                         if (HostCore.clientConnected) {
                             text = "正在被控制: " + HostCore.clientInfo
-                        } else if ("relay" == this@HostService.mode) {
-                            text = "中继模式 · 设备码 " + HostCore.deviceCode +
+                        } else if (HostService.relay != null) {
+                            text = "局域网 " + HostCore.port + " · 中继已登记 · 设备码 " + HostCore.deviceCode +
                                     " · PIN " + (if (HostCore.pin.isEmpty()) "(无)" else HostCore.pin)
                         } else if (HostCore.pinExpired) {
                             text = "PIN 已过期 · 回到应用可重新生成"
@@ -300,10 +339,22 @@ class HostService : Service(), PinGate {
                         if (s.loggedIn()) {
                             val dev = AccountStore.ensureDeviceId(this@HostService)
                             val name: String = Build.MODEL ?: "Android"
-                            val r = AccountClient.reportDevice(s.token, dev, name)
+                            // 带上局域网候选地址与监听端口，控制端据此做 TCP 探活决定直连还是中继
+                            val lan = Util.privateIpsCsv()
+                            val r = AccountClient.reportDevice(s.token, dev, name, lan, port)
+                            if (lan.isEmpty()) {
+                                HostCore.log("本机没有私网地址，控制端只能走中继")
+                            }
                             AccountStore.saveVerifyCode(this@HostService, r.verifyCode)
+                            val changed = this@HostService.pin != r.verifyCode
                             this@HostService.pin = r.verifyCode
                             HostCore.pin = r.verifyCode
+                            // 中继登记时绑定的是旧 PIN，换成账号验证码后要重新登记，
+                            // 否则控制端拿验证码走中继会被拒
+                            if (changed && relay != null) {
+                                HostCore.log("PIN 已同步账号验证码，重新登记中继")
+                                restartRelay()
+                            }
                             HostCore.notifyChanged()
                             sleepSecs = r.heartbeat
                         }

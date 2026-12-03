@@ -41,6 +41,40 @@ object Util {
         return if (ips.isEmpty()) "（无局域网地址）" else ips[0]
     }
 
+    /** 是否是私网 IPv4（10/8、172.16-31/12、192.168/16）。 */
+    @JvmStatic
+    fun isPrivateIpv4(ip: String): Boolean {
+        val p = ip.split(".")
+        if (p.size != 4) return false
+        val a: Int
+        val b: Int
+        try {
+            a = Integer.parseInt(p[0])
+            b = Integer.parseInt(p[1])
+        } catch (e: Throwable) {
+            return false
+        }
+        if (a == 10) return true
+        if (a == 172 && b in 16..31) return true
+        if (a == 192 && b == 168) return true
+        return false
+    }
+
+    /** 本机所有私网 IPv4，去重后逗号拼接（上报给账号服务，供控制端探活）。 */
+    @JvmStatic
+    fun privateIpsCsv(): String {
+        val seen = LinkedHashSet<String>()
+        for (ip in localIps()) {
+            if (isPrivateIpv4(ip)) seen.add(ip)
+        }
+        val sb = StringBuilder()
+        for (ip in seen) {
+            if (sb.length > 0) sb.append(',')
+            sb.append(ip)
+        }
+        return sb.toString()
+    }
+
     @JvmStatic
     fun wifiIp(ctx: Context): String? {
         try {

@@ -218,6 +218,24 @@ func (a *apiServer) report(w http.ResponseWriter, r *http.Request) {
 	if osName != "" {
 		d.OS = osName
 	}
+	// 局域网候选地址：只在请求里带了才更新（老客户端不带就保持原值）
+	if v, ok := body["lan_ips"]; ok {
+		if s, ok2 := v.(string); ok2 {
+			d.LanIPs = strings.TrimSpace(s)
+		}
+	}
+	if v, ok := body["lan_port"]; ok {
+		n := 0
+		switch t := v.(type) {
+		case float64:
+			n = int(t)
+		case string:
+			n = int(parseInt64(strings.TrimSpace(t)))
+		}
+		if n > 0 && n < 65536 {
+			d.LanPort = n
+		}
+	}
 	if d.VerifyCode == "" {
 		d.VerifyCode = randDigits(6)
 	}
@@ -247,6 +265,8 @@ func (a *apiServer) devices(w http.ResponseWriter, r *http.Request) {
 			"verify_code": d.VerifyCode,
 			"online":      now-d.LastSeen < 90,
 			"last_seen":   d.LastSeen,
+			"lan_ips":     d.LanIPs,
+			"lan_port":    d.LanPort,
 		})
 	}
 	a.st.mu.Unlock()
@@ -284,6 +304,8 @@ func (a *apiServer) lookup(w http.ResponseWriter, r *http.Request) {
 		"name":        d.Name,
 		"online":      time.Now().Unix()-d.LastSeen < 90,
 		"verify_code": d.VerifyCode,
+		"lan_ips":     d.LanIPs,
+		"lan_port":    d.LanPort,
 	})
 }
 

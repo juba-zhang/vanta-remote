@@ -33,6 +33,9 @@ type Device struct {
 	VerifyCode string `json:"verify_code"`
 	Created    int64  `json:"created"`
 	LastSeen   int64  `json:"last_seen"`
+	// 被控端上报的局域网候选地址（逗号分隔）与监听端口，控制端据此做 TCP 探活
+	LanIPs  string `json:"lan_ips"`
+	LanPort int    `json:"lan_port"`
 }
 
 // Store 极简 JSON 落盘存储：单文件、原子写、全局互斥
