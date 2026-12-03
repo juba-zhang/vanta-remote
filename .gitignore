@@ -1,4 +1,4 @@
-﻿# 构建产物（可重新生成）
+# 构建产物（可重新生成）
 out/
 
 # 下载的 Android SDK / 构建工具链（体积大，可复现）
@@ -44,3 +44,7 @@ NUL
 
 # memsearch 索引
 .memsearch/
+
+# 本地临时备份（main.dart.bak-时间戳 之类）
+*.bak
+*.bak-*

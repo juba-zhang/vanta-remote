@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'vanta_liquid_dock.dart';
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -396,7 +398,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final p = VantaPalette(widget.themeCtrl.isDark);
-    final bottomInset = MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -426,49 +427,35 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
             ],
           ),
 
-          // 底部 68dp 悬浮胶囊 TabBar
+          // 底部液态玻璃导航（vanta_liquid_dock.dart）
           Positioned(
-            left: 20,
-            right: 20,
-            bottom: max(14.0, bottomInset + 6),
-            child: Container(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: VantaLiquidDock(
+              index: _tabIndex,
+              onChanged: (i) {
+                HapticFeedback.selectionClick();
+                setState(() => _tabIndex = i);
+              },
+              isDark: widget.themeCtrl.isDark,
               height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              decoration: BoxDecoration(
-                color: p.card.withOpacity(widget.themeCtrl.isDark ? 0.92 : 0.96),
-                borderRadius: BorderRadius.circular(32),
-                border: Border.all(color: p.border, width: 1),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(widget.themeCtrl.isDark ? 0.45 : 0.10),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  _buildNavPill(
-                    index: 0,
-                    icon: CupertinoIcons.square_grid_2x2_fill,
-                    label: '控制中心',
-                    p: p,
-                  ),
-                  _buildNavPill(
-                    index: 1,
-                    icon: CupertinoIcons.desktopcomputer,
-                    label: '我的设备',
-                    badge: widget.ctrl.devices.where((d) => d.online).length,
-                    p: p,
-                  ),
-                  _buildNavPill(
-                    index: 2,
-                    icon: CupertinoIcons.slider_horizontal_3,
-                    label: '偏好设置',
-                    p: p,
-                  ),
-                ],
-              ),
+              bottomGap: 6,
+              items: [
+                const VantaDockItem(
+                  icon: CupertinoIcons.square_grid_2x2_fill,
+                  label: '控制中心',
+                ),
+                VantaDockItem(
+                  icon: CupertinoIcons.desktopcomputer,
+                  label: '我的设备',
+                  badge: widget.ctrl.devices.where((d) => d.online).length,
+                ),
+                const VantaDockItem(
+                  icon: CupertinoIcons.slider_horizontal_3,
+                  label: '偏好设置',
+                ),
+              ],
             ),
           ),
         ],
@@ -476,69 +463,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildNavPill({
-    required int index,
-    required IconData icon,
-    required String label,
-    required VantaPalette p,
-    int badge = 0,
-  }) {
-    final active = _tabIndex == index;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          setState(() => _tabIndex = index);
-        },
-        behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: active ? p.accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(26),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: active ? Colors.white : p.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  color: active ? Colors.white : p.textSecondary,
-                ),
-              ),
-              if (badge > 0) ...[
-                const SizedBox(width: 5),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: active ? Colors.white.withOpacity(0.24) : p.accentSoft,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$badge',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: active ? Colors.white : p.accent,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 // ==================== TAB 1: 控制中心 ====================
@@ -597,7 +521,7 @@ class _DashboardTabState extends State<_DashboardTab> {
           18,
           MediaQuery.of(context).padding.top + 12,
           18,
-          110,
+          172,
         ),
         children: [
           // 顶部导航栏：品牌标题 + 账号状态胶囊 + 主题切换
@@ -1189,7 +1113,7 @@ class _DevicesTabState extends State<_DevicesTab> {
           18,
           MediaQuery.of(context).padding.top + 14,
           18,
-          110,
+          172,
         ),
         children: [
           Row(
@@ -1537,7 +1461,7 @@ class _SettingsTabState extends State<_SettingsTab> {
         18,
         MediaQuery.of(context).padding.top + 14,
         18,
-        110,
+        172,
       ),
       children: [
         Text(

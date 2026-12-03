@@ -8,10 +8,11 @@
 ```
 flutter_app/
   lib/main.dart                         全部 UI（首页/设备/传输/设置 + 连接弹层）
+  lib/vanta_liquid_dock.dart            底部液态玻璃 Dock（2.3.1 起，自包含单文件）
   android/                              独立 Gradle 工程（applicationId com.vanta.remote）
-    app/src/main/AndroidManifest.xml    启动页 = FlutterMainActivity，其余 Activity 仍是 Java 版
-    app/src/main/java/.../FlutterMainActivity.java   MethodChannel "vanta/native"
-  sourceSets 引用仓库根目录的 ../src 和 ../res（复用全部 Java 远控代码）
+    app/src/main/AndroidManifest.xml    启动页 = FlutterMainActivity，其余 Activity 仍是原生版
+    app/src/main/java/.../FlutterMainActivity.kt   MethodChannel "vanta/native"
+  sourceSets 引用仓库根目录的 ../src 和 ../res（复用全部 Kotlin 远控代码）
 ```
 
 桥接方法：
@@ -109,4 +110,52 @@ java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.rem
 - 顺带把 `FlutterMainActivity` 里临时加的 `debug_open_account` 调试入口删掉。
 
 排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
+
+## 2.3.1 液态玻璃底部导航（`lib/vanta_liquid_dock.dart`）
+
+原来的底部是「68dp 悬浮胶囊 + 3 个 `_buildNavPill`」，2.3.1 换成一个自绘的液态玻璃 Dock。
+
+对外 API：
+
+```dart
+class VantaDockItem {
+  const VantaDockItem({required IconData icon, required String label, int badge = 0});
+}
+
+class VantaLiquidDock extends StatefulWidget {
+  const VantaLiquidDock({
+    super.key,
+    required this.index,
+    required this.onChanged,        // ValueChanged<int>
+    required this.items,            // List<VantaDockItem>
+    required this.isDark,
+    this.height = 68,
+    this.bottomGap = 26,
+    this.margin = const EdgeInsets.symmetric(horizontal: 20),
+    this.refraction = true,
+  });
+}
+```
+
+实现要点：
+
+- 动画：`TickerProviderStateMixin` + `AnimationController(300ms)`，松手时用 `Curves.easeOutBack` 吸附到最近格；`Ticker` 每帧把速度乘 `0.94` 衰减（液体惯性）。
+- 按压换算：从指针位置反推「虚拟格中心」`_center`，据此把 Dock 横向撑开最多 +20%、上下各 +4px，并给圆角加不对称形变（`_flow = (velocity / 1000).clamp(0, 0.07)`，前沿圆角大、后沿小）。
+- 玻璃层：`BackdropFilter(blur 20)` + 半透明填充 + 1px 高光描边 + 外阴影；选中格再叠一层 `p.accent.withValues(alpha: .22)` 的胶囊。
+- 折射：`_refractionLayers()` 在 Dock 上/下沿各画一条渐变高光，模拟厚玻璃边缘。
+- 松手吸附：`(_center / _cellW).floor().clamp(0, n - 1)`，然后 `HapticFeedback.selectionClick()` + `onChanged(i)`。
+- 布局约束：Dock 自己吃 `MediaQuery.padding.bottom`（`bottomGap + bottomInset`），所以放进 `Positioned(left: 0, right: 0, bottom: 0)` 即可，**不要**再套 `left/right: 20`（横向边距由内部 `margin` 负责）。
+
+配套改动（`lib/main.dart`）：
+
+- 三处页面 `ListView` 的 `padding` 末位从 `110` 提到 `172`，否则滚到底时最后一张卡会钻进 Dock 底下（实测 Dock 顶边在 y≈2178 / 屏高 2340）。
+- 删除旧的 `bottomInset` 变量与整个 `_buildNavPill(...)` 方法。
+
+验证方法（模型不能读图时）：
+
+```powershell
+adb shell screencap -p /sdcard/x.png; adb pull /sdcard/x.png out/x.png   # 注意别用 exec-out >，PowerShell 会把 CRLF 写坏 PNG
+```
+
+再用 Pillow 按等宽三格统计亮度：选中格 `avgL≈39`、另两格 `≈22`；点第三格后 `avgL≈32 / bright 1825`，说明高亮确实跟随；点回第一格与初始截图差异 `0.0%`。
 
