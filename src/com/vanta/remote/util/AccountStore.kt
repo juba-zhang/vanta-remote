@@ -49,17 +49,55 @@ object AccountStore {
     private fun prefs(c: Context): SharedPreferences =
         c.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
+    /**
+     * 按 key 取字符串。故意不用 [SharedPreferences.getString]：
+     * 老版本（或别的写入方）可能把同一个 key 存成了 Long/Int，getString 会抛
+     * `ClassCastException: java.lang.Long cannot be cast to java.lang.String`
+     * 直接把 Activity 崩掉（一加 Ace 5 / Android 16 上真实发生过）。
+     */
+    private fun str(p: SharedPreferences, key: String): String {
+        val v = p.all[key] ?: return ""
+        return if (v is String) v else v.toString()
+    }
+
+    /** 按 key 取 long，兼容被存成 String 的情况。 */
+    private fun lng(p: SharedPreferences, key: String): Long {
+        val v = p.all[key] ?: return 0L
+        return when (v) {
+            is Long -> v
+            is Int -> v.toLong()
+            is String -> v.toLongOrNull() ?: 0L
+            else -> 0L
+        }
+    }
+
     @JvmStatic
     fun load(c: Context): Snapshot {
         val p = prefs(c)
         val s = Snapshot()
-        s.token = p.getString("token", "") ?: ""
-        s.uid = p.getString("uid", "") ?: ""
-        s.username = p.getString("username", "") ?: ""
-        s.issuedAt = p.getLong("issuedAt", 0)
-        s.deviceId = p.getString("deviceId", "") ?: ""
-        s.verifyCode = p.getString("verifyCode", "") ?: ""
+        s.token = str(p, "token")
+        s.uid = str(p, "uid")
+        s.username = str(p, "username")
+        s.issuedAt = lng(p, "issuedAt")
+        s.deviceId = str(p, "deviceId")
+        s.verifyCode = str(p, "verifyCode")
+        healTypes(c, p, s)
         return s
+    }
+
+    /** 把历史遗留的错误类型就地改成正确类型，避免下次再炸。 */
+    private fun healTypes(c: Context, p: SharedPreferences, s: Snapshot) {
+        val all = p.all
+        val bad = ArrayList<String>()
+        for (k in arrayOf("token", "uid", "username", "deviceId", "verifyCode")) {
+            val v = all[k]
+            if (v != null && v !is String) bad.add(k)
+        }
+        val ia = all["issuedAt"]
+        if (ia != null && ia !is Long) bad.add("issuedAt")
+        if (bad.isEmpty()) return
+        android.util.Log.w("VANTA", "账号本地缓存类型异常，已修正：" + bad)
+        save(c, s)
     }
 
     @JvmStatic

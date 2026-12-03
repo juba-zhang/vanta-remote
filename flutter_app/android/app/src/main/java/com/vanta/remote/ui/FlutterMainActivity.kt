@@ -2,6 +2,7 @@ package com.vanta.remote.ui
 
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import com.vanta.remote.host.HostService
 import com.vanta.remote.net.AccountClient
 import com.vanta.remote.util.AccountStore

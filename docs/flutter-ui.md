@@ -85,3 +85,28 @@ flutter build apk --release
 - 单独编译 Kotlin（排查语法，不用整包）：`cd flutter_app\android; .\gradlew.bat :app:compileDebugKotlin --console=plain`
 - 迁移约定见 `docs/kotlin-migration-rules.md`；Java 原文件备份在 `out/_java-migration-backup/`（不入库）。
 - 迁移时踩的坑：Kotlin 不允许行首二元运算符续行（`+ "..."` 会被当成一元加号，报 `Unresolved reference 'unaryPlus'`），必须把 `+` 留在上一行末尾；`getString(...)` 返回值可空；`setLineSpacing` 要 `Float`；`TextView.isTextSelectable` 只有 getter，得调 `setTextIsSelectable()`。
+
+## 2.2.1 修复：点登录闪退（一加 Ace 5 / Android 16）
+
+现象：设置页点「登录」进账号页，App 直接消失、没有任何提示。
+
+栈（`logcat -b crash`）：
+
+```
+java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.remote/com.vanta.remote.ui.AccountActivity}: java.lang.ClassCastException: java.lang.Long cannot be cast to java.lang.String
+  at android.app.SharedPreferencesImpl.getString(SharedPreferencesImpl.java:370)
+  at com.vanta.remote.util.AccountStore.load(AccountStore.kt:57)
+  at com.vanta.remote.ui.AccountActivity.render(AccountActivity.kt:105)
+  at com.vanta.remote.ui.AccountActivity.onCreate(AccountActivity.kt:93)
+```
+
+根因：`vanta_account` 这份 SharedPreferences 里，某个 key（`uid` 那行）在个别机器上被存成了 **Long**（历史版本 / 系统备份恢复留下的同 key 不同型），`SharedPreferences.getString()` 遇到类型不符会直接抛 `ClassCastException`，而 `AccountActivity.onCreate → render → AccountStore.load` 全在启动路径上，于是整页崩掉。
+
+修法（`src/com/vanta/remote/util/AccountStore.kt`）：
+
+- 不再用 `getString/getLong` 直接取，改成 `p.all[key]` 取值后自行转换：`str()` 用 `toString()` 兜底、`lng()` 兼容 `Long/Int/String`；
+- `healTypes()` 在发现类型不符时打 `W/VANTA` 日志并把整份状态按正确类型**重写一遍**，下次启动就正常了；
+- 顺带把 `FlutterMainActivity` 里临时加的 `debug_open_account` 调试入口删掉。
+
+排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
+
