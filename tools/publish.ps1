@@ -295,9 +295,10 @@ if ($dirty.Count -gt 0) {
         if ($add.Code -ne 0) { throw "git add 失败：$($add.Out)" }
         $msgPath = Join-Path $env:TEMP ('vanta-commit-' + [guid]::NewGuid().ToString('N') + '.txt')
         Write-Utf8NoBom $msgPath ("release: " + ($tags -join ', ') + "`n`n自动发版提交（tools/publish.ps1）")
-        $commit = Invoke-GitNative @('-C', $RepoRoot, 'commit', '-F', $msgPath, '--quiet')
+        # 注意：变量名不能叫 $commit —— PowerShell 变量名不区分大小写，会撞上 [switch]$Commit 参数
+        $commitRes = Invoke-GitNative @('-C', $RepoRoot, 'commit', '-F', $msgPath, '--quiet')
         Remove-Item $msgPath -Force -ErrorAction SilentlyContinue
-        if ($commit.Code -ne 0) { throw "提交失败：$($commit.Out)" }
+        if ($commitRes.Code -ne 0) { throw "提交失败：$($commitRes.Out)" }
         Write-Host '   已提交'
     }
     elseif (-not $AllowDirty) {
