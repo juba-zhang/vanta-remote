@@ -186,8 +186,14 @@ function Push-VantaGit {
     param(
         [string]$Token,
         [string[]]$RefSpecs,
+        [string[]]$Branch,
         [int]$Retry = 3
     )
+
+    # -Branch 是 -RefSpecs 的便捷别名（简单函数不会拒绝未知命名参数，会被塞进 $args，
+    # 于是漏传时既不报错也不推送 —— 这里显式兜住）。
+    if ($Branch) { $RefSpecs = @(@($RefSpecs) + @($Branch) | Where-Object { $_ }) }
+    if (-not $RefSpecs) { throw 'Push-VantaGit 没有收到要推送的 ref（用 -RefSpecs 或 -Branch）' }
 
     $dir = Join-Path $env:TEMP ('vanta-deploy-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
