@@ -64,6 +64,35 @@ public static final String[] API_BASES = {
 
 只有「连不上/超时」才切下一个；业务错误（`code != 0`）直接返回，不会把"密码错误"当成网络问题重试。
 
+## 测试账号（统一用这个）
+
+2026-12-03 清空服务端全部历史账号后重建，**库里只有这一个账号**，之后所有端联调都用它：
+
+| 项 | 值 |
+|---|---|
+| 用户名 | `测试账号` |
+| 密码 | `123456` |
+| uid | `e65558e4968b59fa4b` |
+| 服务端 | `http://192.168.1.1:9100` |
+
+账号名支持中文，长度 1–32 个字符（`server/src/account.go` 的 `validName` 用 `unicode.IsLetter/IsDigit` 判断，允许中英文、数字、`_ - @ .`）。
+
+重建方式（路由器上执行）：
+
+```sh
+/etc/init.d/vanta stop
+printf '{"users":{},"devices":{}}' > /etc/vanta/account.json && chmod 600 /etc/vanta/account.json
+/etc/init.d/vanta start
+```
+
+然后注册：
+
+```sh
+curl -X POST http://192.168.1.1:9100/api/register \
+  -H "Content-Type: application/json" \
+  -d '{"username":"测试账号","password":"123456"}'
+```
+
 ### 服务端
 
 自建服务端源码在 `server/`（Go，账号后台 + FYR1 中继合并为一个二进制），部署到 OpenWrt 路由器的说明见 `server/README.md`。
@@ -75,6 +104,6 @@ EB:C4:62:EF:EA:91:CD:68:7D:0F:3D:7C:5F:C8:38:82:17:89:47:5A:63:D0:EB:99:50:84:CA
 
 ### 其他约定（自建服务端）
 
-- `uid` 在 `user.uid`，是 9 位十六进制字符串（不是数字），客户端按字符串解析并展示
+- `uid` 在 `user.uid`，是 18 位十六进制字符串（不是数字），客户端按字符串解析并展示
 - `verify_code` 6 位、不随心跳变化；`online` = 90 秒内有心跳
 - 设备上报 `heartbeat` 返回 25（客户端按 ≤25 秒截断）

@@ -122,6 +122,8 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 
 接口清单与本地文件位置见 `docs/account-api.md`。
 
+> **测试账号**：`测试账号` / `123456`（uid `e65558e4968b59fa4b`）。2026-12-03 已清空服务端全部历史账号，库里只有这一个，后续联调统一用它。账号名支持中文，长度 1–32 个字符。
+
 > 旧版自研账号服务（`vanta-account.jar`）的说明保留在 `docs/account-design.md`，客户端已不再使用。
 
 ## 安卓端界面（Flutter · iOS 风格）
