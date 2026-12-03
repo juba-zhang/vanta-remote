@@ -135,6 +135,17 @@ netstat -lntp | grep -E ':9100|:9000'
 
 数据都在 `/etc/vanta/`：`account.json`（账号+设备，原子写）、`token.key`、`relay.crt`/`relay.key`。删掉 `account.json` 重启即清空所有账号（证书和密钥保留）。
 
+### 备份（只在 PC 上，路由器不留备份）
+
+路由器上**不保留任何 `.bak`**，全部备份放 `D:\deepseek\服务器-备份\<日期>\`，每个日期文件夹里有 `说明.md` 逐个文件解释用途。
+
+```powershell
+# 动服务端之前先抓一份（密码走环境变量或交互输入）
+$env:VANTA_ROUTER_PASS = '***'
+.\tools\backup-server.ps1 -Note 清空前
+.\tools\backup-server.ps1 -Note 部署后 -Config -Keys
+```
+
 ## 当前部署
 
 - 账号 API：`http://192.168.1.1:9100`（局域网）/ `http://10.133.122.188:9100`（ZeroTier）
