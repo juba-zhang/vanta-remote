@@ -491,12 +491,12 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         SizedBox(
-          height: 26,
+          height: 30,
           child: Stack(
             clipBehavior: Clip.none,
             alignment: Alignment.center,
             children: [
-              Icon(icon, size: 23, color: color),
+              Icon(icon, size: 26, color: color),
               if (item.badge > 0)
                 Positioned(
                   right: -11,
@@ -522,7 +522,7 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
             ],
           ),
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 3),
         Text(
           item.label,
           maxLines: 1,
@@ -530,8 +530,8 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
           softWrap: false,
           style: TextStyle(
             color: color,
-            fontSize: 10,
-            height: 1.1,
+            fontSize: 11,
+            height: 1.08,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.1,
           ),
