@@ -1,0 +1,283 @@
+﻿#Requires -Version 5.1
+<#
+.SYNOPSIS
+    备份当前 DSH 会话（会话本体 + 长期记忆 + 会话缓存 + 交接文档）到「会话记忆备份」目录。
+
+.DESCRIPTION
+    每 N 轮对话备份一次：默认要求距上次备份至少新增 2 轮（每 2 次对话），
+    不满足则直接跳过并返回退出码 0。用于「每 2 次对话以后都备份这些文件」的约定。
+
+    备份内容：
+      session.v4.jsonl.zstd     会话本体（zstd 压缩 JSONL v4）
+      memory\*.md               memsearch 长期记忆
+      storages\session-*.json   该会话的项目缓存
+      storages\session_projcache.json / workspace.json  会话索引
+      handoff.md                交接文档（若存在则一并复制）
+
+clean.md                  清理稿/长文（取工作区根目录与历史备份里最新的那份）
+      说明.txt                  目录说明、轮数、校验值、恢复步骤
+
+.PARAMETER SessionId
+    会话 ID（形如 session-xxxxxxxx-....）。默认取该工作区最近写入的会话。
+
+.PARAMETER Destination
+    备份根目录，默认 D:\deepseek\会话记忆备份。每次在 <日期>\<时分>\ 下建目录。
+
+.PARAMETER MinTurnGap
+    距上次备份至少新增多少轮才真正备份，默认 2。
+
+.PARAMETER Force
+    忽略 MinTurnGap 与「同轮数已备份」判断，强制备份。
+
+.PARAMETER Workspace
+    工作区路径，用于定位会话池与记忆目录，默认 D:\deepseek\Feiyu。
+
+.EXAMPLE
+    .\tools\backup-session.ps1
+    不满足 2 轮间隔时什么都不做。
+
+.EXAMPLE
+    .\tools\backup-session.ps1 -Force
+    强制立刻备份一份（发版前、重要节点前建议用）。
+#>
+[CmdletBinding()]
+param(
+    [string]$SessionId,
+    [string]$Destination = 'D:\deepseek\会话记忆备份',
+    [int]$MinTurnGap = 2,
+    [switch]$Force,
+    [string]$Workspace = 'D:\deepseek\Feiyu'
+)
+
+$ErrorActionPreference = 'Stop'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$utf8Bom = New-Object System.Text.UTF8Encoding($true)
+
+function Write-Utf8NoBom([string]$Path, [string]$Text) {
+    [System.IO.File]::WriteAllText($Path, $Text, $utf8NoBom)
+}
+
+function Format-Size([long]$bytes) {
+    if ($bytes -ge 1MB) { return ('{0:N2} MB' -f ($bytes / 1MB)) }
+    if ($bytes -ge 1KB) { return ('{0:N1} KB' -f ($bytes / 1KB)) }
+    return "$bytes B"
+}
+
+# ---------- 定位会话池 ----------
+$dshRoot = Join-Path $env:USERPROFILE '.dsh'
+if (-not (Test-Path $dshRoot)) { throw "找不到 .dsh 目录：$dshRoot" }
+
+$wsName = '--' + ($Workspace -replace '[\\/:]', '-') + '--'
+$pool = Join-Path (Join-Path $dshRoot 'sessions') $wsName
+if (-not (Test-Path $pool)) {
+    $candidates = Get-ChildItem (Join-Path $dshRoot 'sessions') -Directory -ErrorAction SilentlyContinue
+    $hit = $candidates | Where-Object { $_.Name -like "*$(Split-Path $Workspace -Leaf)*" } | Select-Object -First 1
+    if (-not $hit) { throw "找不到工作区会话池：$pool" }
+    $pool = $hit.FullName
+}
+
+if ([string]::IsNullOrWhiteSpace($SessionId)) {
+    $newest = Get-ChildItem $pool -Directory |
+        Where-Object { $_.Name -like 'session-*' } |
+        Sort-Object { (Get-Item (Join-Path $_.FullName 'session.v4.jsonl.zstd') -ErrorAction SilentlyContinue).LastWriteTime } -Descending |
+        Select-Object -First 1
+    if (-not $newest) { throw "会话池里没有 session-* 目录：$pool" }
+    $SessionId = $newest.Name
+}
+
+$sessionDir = Join-Path $pool $SessionId
+$sessionFile = Join-Path $sessionDir 'session.v4.jsonl.zstd'
+if (-not (Test-Path $sessionFile)) { throw "找不到会话文件：$sessionFile" }
+
+# ---------- 统计轮数 ----------
+function Get-TurnCount([string]$File) {
+    $env:VANTA_SESSION_FILE = $File
+    $script = @'
+const z = require('zlib'), fs = require('fs');
+const buf = z.zstdDecompressSync(fs.readFileSync(process.env.VANTA_SESSION_FILE));
+const text = buf.toString('utf8');
+let turns = 0, lines = 0;
+for (const line of text.split('\n')) {
+  if (!line) continue;
+  lines++;
+  if (line.indexOf('"turn/start"') >= 0) turns++;
+}
+process.stdout.write(JSON.stringify({ turns: turns, lines: lines, bytes: buf.length }));
+'@
+    $tmp = Join-Path $env:TEMP ("vanta-turns-{0}.js" -f ([guid]::NewGuid().ToString('N')))
+    Write-Utf8NoBom $tmp $script
+    try {
+        $out = & node $tmp
+        return ($out | ConvertFrom-Json)
+    } finally {
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        Remove-Item env:VANTA_SESSION_FILE -ErrorAction SilentlyContinue
+    }
+}
+
+$stat = Get-TurnCount $sessionFile
+
+# ---------- 与上次备份比较 ----------
+New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+$stateFile = Join-Path $Destination '.state.json'
+$state = @{}
+if (Test-Path $stateFile) {
+    try {
+        $raw = Get-Content $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($p in $raw.PSObject.Properties) { $state[$p.Name] = $p.Value }
+    } catch { $state = @{} }
+}
+$lastTurns = 0
+if ($state.ContainsKey($SessionId)) { $lastTurns = [int]$state[$SessionId] }
+$gap = $stat.turns - $lastTurns
+
+if (-not $Force) {
+    if ($gap -lt $MinTurnGap) {
+        Write-Output ("跳过：当前 {0} 轮，上次备份 {1} 轮，间隔 {2} 轮（需 ≥{3}）。" -f $stat.turns, $lastTurns, $gap, $MinTurnGap)
+        exit 0
+    }
+}
+
+# ---------- 建立备份目录 ----------
+$stamp = Get-Date
+$dateDir = Join-Path $Destination $stamp.ToString('yyyy-MM-dd')
+$timeDir = $stamp.ToString('HHmm')
+$target = Join-Path $dateDir $timeDir
+if (Test-Path $target) {
+    $i = 2
+    while (Test-Path ("{0}-{1}" -f $target, $i)) { $i++ }
+    $target = "{0}-{1}" -f $target, $i
+}
+New-Item -ItemType Directory -Force -Path $target | Out-Null
+
+$copied = New-Object System.Collections.ArrayList
+function Copy-Into([string]$Source, [string]$SubPath) {
+    if (-not (Test-Path $Source)) { return }
+    $destPath = Join-Path $target $SubPath
+    $destDir = Split-Path $destPath -Parent
+    New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+    Copy-Item $Source $destPath -Force
+    $len = (Get-Item $destPath).Length
+    [void]$copied.Add([pscustomobject]@{ Name = $SubPath; Length = $len })
+}
+
+# 1) 会话本体
+Copy-Into $sessionFile 'session.v4.jsonl.zstd'
+
+# 2) 长期记忆
+$memDir = Join-Path $Workspace '.memsearch\memory'
+if (Test-Path $memDir) {
+    Get-ChildItem $memDir -File -Filter '*.md' | ForEach-Object {
+        Copy-Into $_.FullName ('memory\' + $_.Name)
+    }
+}
+
+# 3) 会话缓存与索引
+$storageDir = Join-Path $dshRoot 'storages'
+$statCandidates = @(
+    (Join-Path (Join-Path $storageDir 'session_projcache\sessions') ("{0}.json" -f $SessionId)),
+    (Join-Path $storageDir ("{0}.json" -f $SessionId))
+)
+foreach ($cand in $statCandidates) {
+    if (Test-Path $cand) {
+        Copy-Into $cand ('storages\' + (Split-Path $cand -Leaf))
+        break
+    }
+}
+Copy-Into (Join-Path $storageDir 'session_projcache.json') 'storages\session_projcache.json'
+Copy-Into (Join-Path $storageDir 'workspace.json') 'storages\workspace.json'
+
+# 4) 交接文档（从最近一次备份里带过来）
+$prevHandoff = Get-ChildItem $Destination -Directory -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending |
+    ForEach-Object {
+        $dayDir = $_.FullName
+        Get-ChildItem $dayDir -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'handoff.md' }
+    } |
+    Where-Object { Test-Path $_ } |
+    Select-Object -First 1
+if ($prevHandoff) { Copy-Into $prevHandoff 'handoff.md' }
+
+# 5) clean.md：优先用 tools/clean-session.js 从会话实时重生成，失败则回退到历史最新那份
+$cleanOut = Join-Path $target 'clean.md'
+$cleanGen = Join-Path $PSScriptRoot 'clean-session.js'
+$cleanOk = $false
+if (Test-Path $cleanGen) {
+    try {
+        $genOut = & node $cleanGen --file $sessionFile --out $cleanOut --workspace $Workspace 2>&1
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $cleanOut) -and ((Get-Item $cleanOut).Length -gt 0)) {
+            $cleanOk = $true
+            [void]$copied.Add([pscustomobject]@{ Name = 'clean.md'; Length = (Get-Item $cleanOut).Length })
+            Write-Host ("  重新生成 clean.md  {0:N0} B" -f (Get-Item $cleanOut).Length)
+        } else {
+            Write-Warning ("clean.md 生成失败：" + ($genOut -join ' '))
+        }
+    } catch {
+        Write-Warning ("clean.md 生成异常：" + $_.Exception.Message)
+    }
+}
+if (-not $cleanOk) {
+    $cand = @()
+    $wsCopy = Join-Path $Workspace 'clean.md'
+    if (Test-Path $wsCopy) { $cand += (Get-Item $wsCopy) }
+    $cand += @(Get-ChildItem $Destination -Recurse -File -Filter 'clean.md' -ErrorAction SilentlyContinue)
+    if ($cand.Count -gt 0) {
+        $best = $cand | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        Copy-Into $best.FullName 'clean.md'
+        Write-Host ("  复制 clean.md（{0:N0} B，来自 {1}）" -f $best.Length, $best.DirectoryName)
+    }
+}
+
+# ---------- 校验值 ----------
+$hashLines = ($copied | Where-Object { $_.Name -like '*.zstd' } | ForEach-Object {
+    $full = Join-Path $target $_.Name
+    "  sha256({0}) = {1}" -f $_.Name, (Get-FileHash $full -Algorithm SHA256).Hash
+}) -join "`r`n"
+
+$totalBytes = ($copied | Measure-Object Length -Sum).Sum
+$listLines = ($copied | ForEach-Object { '  {0,-34} {1,12} B' -f $_.Name, $_.Length }) -join "`r`n"
+
+$restoreStep = @"
+恢复方法
+  1. 关闭 DSH。
+  2. 把 session.v4.jsonl.zstd 放回
+     $sessionDir\
+  3. 把 storages\ 下的 json 放回 $storageDir\
+     （session-*.json 若存在，放回会话缓存目录）
+  4. 把 memory\*.md 放回 $memDir\
+  5. 重开 DSH 即可看到这次会话。
+"@
+
+$note = @"
+VANTA 会话备份 · $($stamp.ToString('yyyy-MM-dd HH:mm'))
+
+会话 ID : $SessionId
+工作区  : $Workspace
+规模    : $($stat.turns) 轮对话 / $($stat.lines) 条事件 / 解压后 $(Format-Size $stat.bytes)
+本次为第 $(@($copied).Count) 个文件，合计 $(Format-Size $totalBytes)
+上次备份轮数：$lastTurns（本次新增 $gap 轮）
+
+目录内容
+$listLines
+
+校验
+$hashLines
+
+$restoreStep
+
+解压校验（想自己确认内容）
+  node -e "const z=require('zlib'),f=require('fs');console.log(z.zstdDecompressSync(f.readFileSync('session.v4.jsonl.zstd')).toString().split('\n').length)"
+"@
+
+Write-Utf8NoBom (Join-Path $target '说明.txt') $note
+
+# ---------- 更新状态 ----------
+$state[$SessionId] = $stat.turns
+$state['lastBackupAt'] = $stamp.ToString('o')
+$state['workspace'] = $Workspace
+Write-Utf8NoBom $stateFile ($state | ConvertTo-Json -Depth 4)
+
+Write-Output ("已备份：{0}" -f $target)
+Write-Output ("会话 {0} 轮 / {1} 个文件 / {2}" -f $stat.turns, @($copied).Count, (Format-Size $totalBytes))
