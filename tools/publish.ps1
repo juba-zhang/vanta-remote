@@ -118,6 +118,16 @@ function Invoke-FlutterBuild {
     $env:PUB_CACHE = Join-Path $DevRoot 'pub-cache'
     $env:PATH = (Join-Path $DevRoot 'jdk17\jdk-17.0.2\bin') + ';' + (Split-Path $flutter) + ';' + $env:PATH
 
+    # Flutter 只认 ANDROID_HOME / ANDROID_SDK_ROOT，不读 android/local.properties 里的 sdk.dir
+    if (-not $env:ANDROID_HOME) {
+        $sdk = Join-Path $RepoRoot 'tools\sdk'
+        if (Test-Path -LiteralPath $sdk) {
+            $env:ANDROID_HOME = $sdk
+            $env:ANDROID_SDK_ROOT = $sdk
+        }
+    }
+    if (-not $env:ANDROID_HOME) { throw '找不到 Android SDK：请设置 ANDROID_HOME，或把 SDK 放到 tools\sdk' }
+
     Push-Location (Join-Path $RepoRoot 'flutter_app')
     try {
         $log = Join-Path $RepoRoot 'out\flutter-build-publish.log'
