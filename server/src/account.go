@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 const tokenTTL = 7 * 24 * time.Hour
@@ -81,17 +83,18 @@ func str(m map[string]any, k string) string {
 	return ""
 }
 
+// validName 账号名：1-32 个字符，允许中英文、数字、_ - @ .
 func validName(s string) bool {
-	if len(s) < 3 || len(s) > 32 {
+	n := utf8.RuneCountInString(s)
+	if n < 1 || n > 32 {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-			c == '_' || c == '-' || c == '@' || c == '.'
-		if !ok {
-			return false
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) ||
+			r == '_' || r == '-' || r == '@' || r == '.' {
+			continue
 		}
+		return false
 	}
 	return true
 }
@@ -104,7 +107,7 @@ func (a *apiServer) register(w http.ResponseWriter, r *http.Request) {
 	}
 	pass := str(body, "password")
 	if !validName(name) {
-		fail(w, 400, "账号长度需 3-32，只能包含字母、数字、_ - @ .")
+		fail(w, 400, "账号长度需 1-32 个字符，可用中英文、数字、_ - @ .")
 		return
 	}
 	if len(pass) < 6 {
