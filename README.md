@@ -2,11 +2,11 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 目前维护的只有两端：**桌面端 0.10.0（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.3.0（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
+> 目前维护的只有两端：**桌面端 0.10.1（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.3.0（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
 > 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、40 个 `.kt`。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.10.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.0) · [安卓端 2.3.0（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.3.0)
+**下载**：[桌面端 Tauri 0.10.1](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.1) · [安卓端 2.3.0（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.3.0)
 
 <sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 
@@ -71,7 +71,7 @@
 
 装 Tauri 版即可（需要 Windows 10+ 与 WebView2）：
 
-- 下载 [`VANTA-Tauri-0.10.0-Setup.exe`](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.0) 双击安装；`/S` 可静默安装。
+- 下载 [`VANTA-Tauri-0.10.1-Setup.exe`](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.1) 双击安装；`/S` 可静默安装。
 - 控制手机：「我的设备」里点账号设备直接连，或在「远程协助」页填对方 24 位设备识别码 + 6 位验证码。
 - 被手机控制：「远程协助」页点「开启本机被控服务」，把本机识别码与 6 位验证码发给手机端即可。
 
@@ -80,12 +80,12 @@
 
 ## 桌面端（Tauri 版，推荐）
 
-`pc-tauri/` 是用 Tauri（Rust + Web 前端）写的桌面客户端，0.9.0 起界面按 macOS Sonoma 风格重做，0.10.0 接入局域网/中继自动选路：
+`pc-tauri/` 是用 Tauri（Rust + Web 前端）写的桌面客户端，0.9.0 起界面按 macOS Sonoma 风格重做，0.10.0 接入局域网/中继自动选路，0.10.1 把选路改成「lookup 实时地址 + 800ms 探测 + 顶栏通道标签」：
 
 | 项 | 说明 |
 |---|---|
 | 技术栈 | Rust 负责协议/解码/中继，HTML+CSS 负责界面；WebView2 渲染 |
-| 安装包 | `VANTA-Tauri-0.10.0-Setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
+| 安装包 | `VANTA-Tauri-0.10.1-Setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
 | 主程序 | `vanta-desktop.exe`（约 6.4 MB，无需安装 JDK） |
 | 页面 | 首页仪表盘 / 我的设备 / 远程协助 / 远程控制工作区 / 文件传输 / 设置 |
 | 连接 | 局域网直连 + 公网中继（TLS 1.2、证书指纹 TOFU、设备码配对） |
@@ -111,7 +111,7 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 
 ## 账号体系
 
-桌面端（Tauri 0.10.0）接的是统一账号服务，服务器地址写死在常量 `API_BASES`（`pc-tauri/src-tauri/src/api.rs`，局域网 `http://192.168.1.1:9100` 优先、不可达自动切 `http://10.133.122.188:9100`），
+桌面端（Tauri 0.10.1）接的是统一账号服务，服务器地址写死在常量 `API_BASES`（`pc-tauri/src-tauri/src/api.rs`，局域网 `http://192.168.1.1:9100` 优先、不可达自动切 `http://10.133.122.188:9100`），
 界面里不提供自定义地址：
 
 - 启动自动检查本地 token（有效期 7 天），没登录直接进登录页
@@ -126,13 +126,13 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 
 > 旧版自研账号服务（`vanta-account.jar`）的说明保留在 `docs/account-design.md`，客户端已不再使用。
 
-## 局域网 / 中继自动选路（桌面 0.10.0 · 安卓 2.3.0）
+## 局域网 / 中继自动选路（桌面 0.10.1 · 安卓 2.3.0）
 
 被控端不再二选一：**局域网监听（8899）与中继登记同时常开**，控制端自己挑路。
 
 1. 被控端每 25 秒心跳时把本机私网 IPv4 列表（`lan_ips`）与监听端口（`lan_port`）一起上报，服务端存进设备记录，`/api/devices`、`/api/lookup` 原样返回
-2. 控制端点设备时先 `probe_lan`：按上报顺序对每个 `ip:8899` 做一次 TCP 探测（1.5 秒超时），命中就用局域网直连
-3. 全部候选都不可达（比如手机在 4G、或换了网段）→ 立刻切中继，界面顶部通道标签显示「直连 192.168.x.x:8899」或「中继 192.168.1.1」
+2. 控制端点设备时先 `api_lookup` 拿**实时**地址（列表快照可能是 20 秒前的，只作兜底），再调 `probe_lan` 按上报顺序逐个 TCP 探测 `ip:lan_port`（**800ms 超时**），第一个连得上的就直连
+3. 全部候选都不可达（比如手机在 4G、或换了网段）→ 立刻切中继；工作区顶栏 `#wsLinkBadge` 显示蓝色「直连 192.168.x.x」或橙色「中继 192.168.1.1」，断开会话自动复位成灰色「未连接」
 4. 一次连接只选一次路，会话期间不再重探，断开后下次连接重新判断
 5. 老用户升级自动迁移：`host_mode` 默认值改 `auto`（用 `host_mode_ver` 一次性迁移，只影响默认值不覆盖手改）、`relay_host` 为空时由账号服务地址推导、中继端口缺省 9000
 
@@ -149,7 +149,7 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 - 构建环境与踩坑记录见 `docs/flutter-ui.md`
 - 旧的纯 Java 界面 APK **已停止维护**，最后版本在 `android-v1.11` 存档；`build.ps1` 已改为直接提示停止维护
 
-## 桌面端界面（macOS Sonoma 风格 · 0.10.0）
+## 桌面端界面（macOS Sonoma 风格 · 0.10.1）
 
 整块界面按 macOS Sonoma 视觉重写：246px 毛玻璃侧栏（`backdrop-filter: blur(28px) saturate(1.6)`）、
 14px 圆角无边框窗口 + 可拖拽标题栏、右上三色窗口圆点、渐变 Hero 卡、胶囊标签与底部弹出层，
@@ -271,7 +271,7 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 
 ```
 D:\deepseek\VANTA-源码\
-  桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0  0.10.0
+  桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0  0.10.0  0.10.1
   安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0  2.2.0  2.2.1  2.3.0
   安卓端-Java\      1.4 … 1.11  2.0 … 2.4
   桌面端-Java\      1.0  1.6  2.0 … 2.5

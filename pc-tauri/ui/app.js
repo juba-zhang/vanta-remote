@@ -1,4 +1,4 @@
-/* VANTA 桌面端前端 v0.10.0 — 旗舰交互版
+/* VANTA 桌面端前端 v0.10.1 — 旗舰交互版
  * 完整对接 Rust Tauri 后端命令：
  *  - 窗口控制：最小化 / 最大化 / 关闭 + data-tauri-drag-region
  *  - 账号系统：api_status / api_login / api_register / api_logout
@@ -589,26 +589,28 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
     return;
   }
   let code = parseCode(verify);
+  let look = null;
   try {
-    await invoke('api_lookup', { deviceId, code });
+    look = await invoke('api_lookup', { deviceId, code });
   } catch (e) {
     const input = window.prompt(`校验「${name}」（${e}）\n请输入对方屏幕上显示的 6 位验证码：`, code);
     if (input === null) return;
     code = parseCode(input).slice(0, 6);
     if (code.length !== 6) { showToast('验证码必须是 6 位数字'); return; }
     try {
-      await invoke('api_lookup', { deviceId, code });
+      look = await invoke('api_lookup', { deviceId, code });
     } catch (e2) {
       showToast('校验失败: ' + e2);
       return;
     }
   }
 
-  // 局域网优先：被控端上报了候选 IP 就逐个 TCP 探活（1.5 秒/个），
+  // 局域网优先：被控端上报了候选 IP 就逐个 TCP 探活（800ms/个），
   // 第一个连得上的走直连，全部失败再走中继。判据只看 TCP，不看 Wi-Fi 还是流量。
+  // 地址优先用 lookup 刚拿到的实时上报值，列表可能是 20 秒前的快照。
   const dev = (state.devices || []).find((d) => d.id === deviceId) || {};
-  const lanIps = String(dev.lanIps || '').trim();
-  const lanPort = Number(dev.lanPort) || 8899;
+  const lanIps = String((look && look.lan_ips) || dev.lanIps || '').trim();
+  const lanPort = Number((look && look.lan_port) || dev.lanPort) || 8899;
   const pin = code || verify || '';
   let lanIp = null;
   if (lanIps) {
@@ -638,6 +640,7 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
         tls: false,
       });
       state.linkLabel = `直连 ${lanIp}:${lanPort}`;
+      setLinkBadge('lan', `直连 ${lanIp}`);
     } else {
       const relayHost = (s.relayHost || '').trim();
       if (!relayHost) {
@@ -655,6 +658,7 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
         tls: s.relayTls !== false,
       });
       state.linkLabel = `中继 ${relayHost}`;
+      setLinkBadge('relay', `中继 ${relayHost}`);
     }
     state.connected = true;
     updateWorkspaceLiveUI(true);
@@ -676,6 +680,7 @@ async function connectToDevice(name, deviceId, verify, relayCode) {
             tls: s.relayTls !== false,
           });
           state.linkLabel = `中继 ${relayHost}`;
+          setLinkBadge('relay', `中继 ${relayHost}`);
           state.connected = true;
           updateWorkspaceLiveUI(true);
           startFrameLoop();
@@ -870,6 +875,13 @@ function assistConnect(readonly) {
 const canvas = $('remoteDesktopCanvas');
 const ctx = canvas.getContext('2d');
 
+function setLinkBadge(kind, text) {
+  const el = $('wsLinkBadge');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'ws-link-badge ' + (kind === 'lan' ? 'ws-link-lan' : kind === 'relay' ? 'ws-link-relay' : 'ws-link-off');
+}
+
 function updateWorkspaceLiveUI(isLive) {
   if ($('workspaceEmpty')) $('workspaceEmpty').classList.toggle('hidden', isLive);
   if ($('wsControlHint')) $('wsControlHint').classList.toggle('hidden', !isLive);
@@ -880,6 +892,7 @@ function updateWorkspaceLiveUI(isLive) {
     if ($('workspaceDeviceId')) $('workspaceDeviceId').textContent = '等待连接';
     if ($('wsFps')) $('wsFps').textContent = '0 fps';
     if ($('wsKbps')) $('wsKbps').textContent = '0.0 Mbps';
+    setLinkBadge('off', '未连接');
   }
 }
 

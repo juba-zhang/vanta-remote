@@ -104,7 +104,7 @@ fn probe_lan(app: tauri::AppHandle, candidates: String, port: u16) -> Option<Str
                 continue;
             }
         };
-        match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(1500)) {
+        match std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(800)) {
             Ok(_) => {
                 session::log(&app, &format!("{ip}:{port} 可达，走直连"));
                 return Some(ip.to_string());
@@ -437,7 +437,7 @@ fn api_devices(state: State<'_, AppState>) -> Result<serde_json::Value, String> 
 
 /// 连接前校验；同账号免 code（code 传空）
 #[tauri::command]
-fn api_lookup(device_id: String, code: String) -> Result<(), String> {
+fn api_lookup(device_id: String, code: String) -> Result<api::Device, String> {
     let s = api::load_session();
     if !s.logged_in() {
         return Err("请先登录".into());

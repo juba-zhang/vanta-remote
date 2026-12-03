@@ -4489,7 +4489,7 @@ dependencies = [
 
 [[package]]
 name = "vanta-desktop"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "base64 0.22.1",
  "native-tls",

@@ -377,16 +377,10 @@ pub struct Device {
     pub lan_port: u16,
 }
 
-pub fn devices(session: &Session) -> Result<Vec<Device>, String> {
-    let m = get_json("/api/devices", Some(&session.token))?;
-    let arr = m
-        .get("devices")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let mut out = Vec::with_capacity(arr.len());
-    for d in arr {
-        out.push(Device {
+impl Device {
+    /// 从服务端返回的设备对象里取字段；缺字段一律回退到安全默认值
+    pub fn from_json(d: &serde_json::Value) -> Device {
+        Device {
             device_id: d.get("device_id").map(as_str).unwrap_or_default(),
             name: d.get("name").map(as_str).unwrap_or_default(),
             os: d.get("os").map(as_str).unwrap_or_default(),
@@ -402,19 +396,34 @@ pub fn devices(session: &Session) -> Result<Vec<Device>, String> {
                 .filter(|v| *v > 0 && *v < 65536)
                 .map(|v| v as u16)
                 .unwrap_or(0),
-        });
+        }
     }
-    Ok(out)
 }
 
-/// 连接前校验：同账号免 code（传空字符串）
-pub fn lookup(session: &Session, device_id: &str, code: &str) -> Result<(), String> {
+pub fn devices(session: &Session) -> Result<Vec<Device>, String> {
+    let m = get_json("/api/devices", Some(&session.token))?;
+    let arr = m
+        .get("devices")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    Ok(arr.iter().map(Device::from_json).collect())
+}
+
+/// 连接前校验：同账号免 code（传空字符串）。
+/// 返回服务端最新的设备信息（含 lan_ips / lan_port），供连接流程直接选路。
+pub fn lookup(session: &Session, device_id: &str, code: &str) -> Result<Device, String> {
     let q = format!(
         "/api/device/lookup?device_id={}&code={}",
         url_encode(device_id),
         url_encode(code)
     );
-    get_json(&q, Some(&session.token)).map(|_| ())
+    let m = get_json(&q, Some(&session.token))?;
+    // 服务端可能把设备嵌在 device 字段里，也可能平铺在根上
+    if let Some(d) = m.get("device") {
+        return Ok(Device::from_json(d));
+    }
+    Ok(Device::from_json(&serde_json::Value::Object(m)))
 }
 
 pub fn rename(session: &Session, device_id: &str, name: &str) -> Result<(), String> {
