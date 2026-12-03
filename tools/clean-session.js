@@ -50,9 +50,47 @@ function findSessionFile(args) {
   die('找不到会话 ' + args.session);
 }
 
+// DSH 的会话文件是「多帧拼接」的 zstd：zstdDecompressSync 默认只解第一帧，
+// 必须按帧头 28 B5 2F FD 切开逐帧解压，否则只能拿到开头的 session 元信息。
+function decodeAllFrames(raw) {
+  const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+  const bounds = [];
+  let i = 0;
+  while ((i = raw.indexOf(MAGIC, i)) >= 0) {
+    bounds.push(i);
+    i += 4;
+  }
+  if (bounds.length === 0) return zlib.zstdDecompressSync(raw);
+
+  const out = [];
+  let k = 0;
+  while (k < bounds.length) {
+    let next = k + 1;
+    let end = next < bounds.length ? bounds[next] : raw.length;
+    let decoded = null;
+    for (;;) {
+      try {
+        decoded = zlib.zstdDecompressSync(raw.subarray(bounds[k], end));
+        break;
+      } catch {
+        // 帧头字节可能碰巧出现在数据里，往后并入下一帧再试
+        if (next < bounds.length) {
+          next++;
+          end = next < bounds.length ? bounds[next] : raw.length;
+          continue;
+        }
+        break;
+      }
+    }
+    if (decoded) out.push(decoded);
+    k = next;
+  }
+  return Buffer.concat(out);
+}
+
 function readEvents(file) {
   const raw = fs.readFileSync(file);
-  const text = zlib.zstdDecompressSync(raw).toString('utf8');
+  const text = decodeAllFrames(raw).toString('utf8');
   const events = [];
   for (const line of text.split('\n')) {
     if (!line) continue;

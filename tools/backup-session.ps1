@@ -94,15 +94,42 @@ function Get-TurnCount([string]$File) {
     $env:VANTA_SESSION_FILE = $File
     $script = @'
 const z = require('zlib'), fs = require('fs');
-const buf = z.zstdDecompressSync(fs.readFileSync(process.env.VANTA_SESSION_FILE));
-const text = buf.toString('utf8');
+const raw = fs.readFileSync(process.env.VANTA_SESSION_FILE);
+
+// 会话文件是多帧拼接的 zstd，必须逐帧解压（单次 zstdDecompressSync 只解第一帧）
+function decodeAllFrames(buf) {
+  const MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
+  const bounds = [];
+  let i = 0;
+  while ((i = buf.indexOf(MAGIC, i)) >= 0) { bounds.push(i); i += 4; }
+  if (bounds.length === 0) return z.zstdDecompressSync(buf);
+  const out = [];
+  let k = 0;
+  while (k < bounds.length) {
+    let next = k + 1;
+    let end = next < bounds.length ? bounds[next] : buf.length;
+    let decoded = null;
+    for (;;) {
+      try { decoded = z.zstdDecompressSync(buf.subarray(bounds[k], end)); break; }
+      catch (e) {
+        if (next < bounds.length) { next++; end = next < bounds.length ? bounds[next] : buf.length; continue; }
+        break;
+      }
+    }
+    if (decoded) out.push(decoded);
+    k = next;
+  }
+  return Buffer.concat(out);
+}
+
+const text = decodeAllFrames(raw).toString('utf8');
 let turns = 0, lines = 0;
 for (const line of text.split('\n')) {
   if (!line) continue;
   lines++;
   if (line.indexOf('"turn/start"') >= 0) turns++;
 }
-process.stdout.write(JSON.stringify({ turns: turns, lines: lines, bytes: buf.length }));
+process.stdout.write(JSON.stringify({ turns: turns, lines: lines, bytes: text.length }));
 '@
     $tmp = Join-Path $env:TEMP ("vanta-turns-{0}.js" -f ([guid]::NewGuid().ToString('N')))
     Write-Utf8NoBom $tmp $script
