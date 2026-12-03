@@ -205,8 +205,10 @@ function Push-VantaGit {
     if (-not $repo) { $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 
     try {
-        & ssh-keygen -q -t ed25519 -f $keyPath -N '""' -C 'vanta-deploy-temp' | Out-Null
+        # -N 必须传真正的空串 ''；写成两个双引号会被 ssh-keygen 当成字面密码，私钥带密码后 ssh 非交互直接 Permission denied。
+        & ssh-keygen -q -t ed25519 -f $keyPath -N '' -C 'vanta-deploy-temp' | Out-Null
         if (-not (Test-Path $keyPath)) { throw 'ssh-keygen 失败，生成的私钥不存在' }
+        if ((Read-Utf8 $keyPath) -match 'bcrypt') { throw '生成的 deploy 私钥带密码，ssh 无法免密使用（-N 传参有误）' }
         $pub = (Read-Utf8 "$keyPath.pub").Trim()
 
         $created = Invoke-Gh -Method POST -Path "/repos/$script:VantaRepo/keys" -Token $Token `
