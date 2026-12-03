@@ -205,10 +205,14 @@ function Push-VantaGit {
     if (-not $repo) { $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 
     try {
-        # -N 必须传真正的空串 ''；写成两个双引号会被 ssh-keygen 当成字面密码，私钥带密码后 ssh 非交互直接 Permission denied。
-        & ssh-keygen -q -t ed25519 -f $keyPath -N '' -C 'vanta-deploy-temp' | Out-Null
+        # PowerShell 5.1 会把「空字符串实参」直接丢掉，`-N ''` 于是让 -N 吃掉了后面的
+        # -C，ssh-keygen 只打用法说明、连私钥都不生成。改用 Start-Process 传原始命令行，
+        # 让 C 运行时的 `-N ""` 解析成一个真正的空串（不加密码）。
+        $keyArg = '-q -t ed25519 -f "' + $keyPath + '" -N "" -C vanta-deploy-temp'
+        $kg = Start-Process -FilePath 'ssh-keygen' -ArgumentList $keyArg -Wait -PassThru -NoNewWindow
+        if ($kg.ExitCode -ne 0) { throw "ssh-keygen 失败（exit $($kg.ExitCode)）" }
         if (-not (Test-Path $keyPath)) { throw 'ssh-keygen 失败，生成的私钥不存在' }
-        if ((Read-Utf8 $keyPath) -match 'bcrypt') { throw '生成的 deploy 私钥带密码，ssh 无法免密使用（-N 传参有误）' }
+        if ((Read-Utf8 $keyPath) -match 'bcrypt') { throw '生成的 deploy 私钥带密码，ssh 无法免密使用' }
         $pub = (Read-Utf8 "$keyPath.pub").Trim()
 
         $created = Invoke-Gh -Method POST -Path "/repos/$script:VantaRepo/keys" -Token $Token `
