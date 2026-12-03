@@ -99,7 +99,7 @@ function Invoke-TauriBuild {
     Push-Location (Join-Path $RepoRoot 'pc-tauri')
     try {
         $log = Join-Path $RepoRoot 'out\tauri-build-publish.log'
-        & npx --yes '@tauri-apps/cli@^2' build 2>&1 | Tee-Object -FilePath $log | Select-Object -Last 8
+        & npx --yes '@tauri-apps/cli@^2' build 2>&1 | Tee-Object -FilePath $log | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败（exit $LASTEXITCODE），见 out\tauri-build-publish.log" }
     }
     finally { Pop-Location }
@@ -131,7 +131,7 @@ function Invoke-FlutterBuild {
     Push-Location (Join-Path $RepoRoot 'flutter_app')
     try {
         $log = Join-Path $RepoRoot 'out\flutter-build-publish.log'
-        & $flutter build apk --release 2>&1 | Tee-Object -FilePath $log | Select-Object -Last 8
+        & $flutter build apk --release 2>&1 | Tee-Object -FilePath $log | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "Flutter 构建失败（exit $LASTEXITCODE），见 out\flutter-build-publish.log" }
     }
     finally { Pop-Location }
@@ -147,7 +147,7 @@ function Invoke-AndroidBuild {
     Push-Location $RepoRoot
     try {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot 'build.ps1') 2>&1 |
-            Tee-Object -FilePath $log | Select-Object -Last 6
+            Tee-Object -FilePath $log | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "安卓 Java 构建失败（exit $LASTEXITCODE），见 out\android-build-publish.log" }
     }
     finally { Pop-Location }
@@ -163,7 +163,7 @@ function Invoke-PcBuild {
     Push-Location $RepoRoot
     try {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 |
-            Tee-Object -FilePath $log | Select-Object -Last 6
+            Tee-Object -FilePath $log | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "桌面 Java 构建失败（exit $LASTEXITCODE），见 out\pc-build-publish.log" }
     }
     finally { Pop-Location }
