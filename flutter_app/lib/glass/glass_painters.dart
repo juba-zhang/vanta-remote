@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -19,11 +20,46 @@ class CapsuleClipper extends CustomClipper<Path> {
       math.max(0, size.width - inset * 2),
       math.max(0, size.height - inset * 2),
     );
-    return Path()..addRRect(RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)));
+    return Path()
+      ..addRRect(RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)));
   }
 
   @override
-  bool shouldReclip(covariant CapsuleClipper oldClipper) => oldClipper.inset != inset;
+  bool shouldReclip(covariant CapsuleClipper oldClipper) =>
+      oldClipper.inset != inset;
+}
+
+/// 环形裁剪：外胶囊减去内缩 [band] 的内胶囊，用来裁「边缘折射带」。
+class RingClipper extends CustomClipper<Path> {
+  const RingClipper({required this.band, this.inset = 0});
+
+  final double band;
+  final double inset;
+
+  @override
+  Path getClip(Size size) {
+    final Rect outer = Rect.fromLTWH(
+      inset,
+      inset,
+      math.max(0, size.width - inset * 2),
+      math.max(0, size.height - inset * 2),
+    );
+    final Rect inner = outer.deflate(band);
+    final Path p = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(outer, Radius.circular(outer.height / 2)),
+      );
+    if (inner.width <= 2 || inner.height <= 2) return p;
+    final Path hole = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(inner, Radius.circular(inner.height / 2)),
+      );
+    return Path.combine(PathOperation.difference, p, hole);
+  }
+
+  @override
+  bool shouldReclip(covariant RingClipper oldClipper) =>
+      oldClipper.band != band || oldClipper.inset != inset;
 }
 
 /// 任意圆角矩形的裁剪（选中块）。
@@ -44,25 +80,12 @@ class RRectClipper extends CustomClipper<Path> {
       oldClipper.rect != rect || oldClipper.radius != radius;
 }
 
-/// 45° 方向的高光：源码 `Highlight.Default(angle = 45°, falloff = 1)` 的
-/// `intensity = pow(|dot(grad, normal)|, falloff)`，在矩形上正好等价于
-/// 一条左上 → 右下、两端亮中间暗的线性渐变。
-LinearGradient _rimGradient(Color color, double alpha) {
-  return LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [
-      color.withOpacity(alpha),
-      color.withOpacity(alpha * 0.10),
-      color.withOpacity(alpha),
-    ],
-    stops: const [0.0, 0.52, 1.0],
-  );
-}
-
-/// 容器玻璃自身的表面处理：冷色光泽 + 45° 高光边 + 底部内阴影。
-class BarSurfacePainter extends CustomPainter {
-  const BarSurfacePainter({required this.palette, required this.press});
+/// 玻璃外框：外投影 + 竖向明暗 + 顶部镜面高光 + 上下收边。
+///
+/// 这一层画在 [BackdropFilter] *之上*，所以它做的不是「模糊」，而是
+/// 让那层模糊看起来有厚度、有倒角、有反光。
+class GlassBarPainter extends CustomPainter {
+  const GlassBarPainter({required this.palette, required this.press});
 
   final GlassPalette palette;
   final double press;
@@ -73,195 +96,174 @@ class BarSurfacePainter extends CustomPainter {
     final double radius = size.height / 2;
     final RRect rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
 
-    // vibrancy：顶部一层极淡的冷白，让玻璃不是死板的纯色。
+    // 1. 外投影：浮起来的玻璃才有的那圈柔和暗边（画在框外，不裁剪）。
+    canvas.drawRRect(
+      rrect.shift(const Offset(0, 5)),
+      Paint()
+        ..color = palette.barShadow
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
+    );
+
     canvas.save();
     canvas.clipRRect(rrect);
-    final Paint sheen = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          palette.sheen,
-          Colors.transparent,
-          palette.sheen.withOpacity(palette.sheen.opacity * 0.35),
-        ],
-        stops: const [0.0, 0.55, 1.0],
-      ).createShader(rect);
-    canvas.drawRect(rect, sheen);
+
+    // 2. 内部竖向明暗：顶部亮、底部暗，玻璃有体积。
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            palette.barGradientTop,
+            Colors.transparent,
+            palette.barGradientBottom,
+          ],
+          stops: const [0.0, 0.46, 1.0],
+        ).createShader(rect),
+    );
+
+    // 3. 边缘亮带：贴着内壁的一圈柔光，读起来就是「玻璃倒角」。
+    final Paint edge = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = GlassMetrics.refractionBand
+      ..color = palette.barEdgeGlow
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+    canvas.drawRRect(rrect.deflate(GlassMetrics.refractionBand / 2), edge);
+
+    // 4. 顶部镜面高光：上半部分一条横向的亮弧。
+    final Rect spec = Rect.fromLTWH(
+      rect.width * 0.10,
+      -rect.height * 0.55,
+      rect.width * 0.80,
+      rect.height * 1.1,
+    );
+    canvas.drawOval(
+      spec,
+      Paint()
+        ..color = palette.barSpecular.withOpacity(
+          palette.barSpecular.opacity * (0.34 + 0.30 * press),
+        )
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+
     canvas.restore();
 
-    // 45° 高光边（blend Plus，和源码一致）。
-    final Paint rim = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.15
-      ..blendMode = BlendMode.plus
-      ..shader = _rimGradient(palette.rim, palette.barRimAlpha)
-          .createShader(rect.deflate(0.6));
-    canvas.drawRRect(rrect.deflate(0.6), rim);
-
-    // 底部内阴影：让玻璃看起来有厚度。
-    canvas.save();
-    canvas.clipRRect(rrect);
-    final Paint inner = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 10
-      ..color = palette.innerShadow.withOpacity(
-        palette.innerShadow.opacity * (0.32 + 0.25 * press),
-      )
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
-    canvas.drawRRect(rrect, inner);
-    canvas.restore();
+    // 5. 上下收边：顶部一条细亮线，底部一条细暗线。
+    canvas.drawRRect(
+      rrect.deflate(0.6),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            palette.barSpecular.withOpacity(
+              palette.barSpecular.opacity * 0.75,
+            ),
+            palette.barSpecular.withOpacity(0.05),
+            palette.barHairlineBottom,
+          ],
+          stops: const [0.0, 0.42, 1.0],
+        ).createShader(rect.deflate(0.6)),
+    );
   }
 
   @override
-  bool shouldRepaint(covariant BarSurfacePainter oldDelegate) =>
+  bool shouldRepaint(covariant GlassBarPainter oldDelegate) =>
       oldDelegate.press != press || oldDelegate.palette.isDark != palette.isDark;
 }
 
-/// 选中块的表面：内阴影、45° 高光边、按下时的色散与投影。
-class PillSurfacePainter extends CustomPainter {
-  const PillSurfacePainter({
+/// 选中块：亮面玻璃 + 镜面高光 + 细描边 + 投影。
+class GlassPillPainter extends CustomPainter {
+  const GlassPillPainter({
     required this.palette,
     required this.press,
-    required this.showDispersion,
   });
 
   final GlassPalette palette;
   final double press;
-  final bool showDispersion;
 
   @override
   void paint(Canvas canvas, Size size) {
     final Rect rect = Offset.zero & size;
-    final RRect rrect =
-        RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2));
+    final RRect rrect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(size.height / 2),
+    );
 
-    // 投影：只有按下时才出现（源码 Shadow(alpha = progress)）。
-    if (press > 0.01) {
-      canvas.drawRRect(
-        rrect.shift(const Offset(0, 6)),
-        Paint()
-          ..color = Colors.black.withOpacity(0.34 * press)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9),
-      );
-    }
+    // 1. 投影：胶囊比栏体亮，必须有一点投影才浮得起来。
+    canvas.drawRRect(
+      rrect.shift(const Offset(0, 3)),
+      Paint()
+        ..color = palette.pillShadow.withOpacity(
+          palette.pillShadow.opacity * (0.55 + 0.45 * press),
+        )
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    );
 
-    // 内阴影：`InnerShadow(radius = 8dp * progress)`。
-    if (press > 0.01) {
-      canvas.save();
-      canvas.clipRRect(rrect);
+    canvas.save();
+    canvas.clipRRect(rrect);
+
+    // 2. 填充：上亮下暗，玻璃有弧面。
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [palette.pillFillTop, palette.pillFillBottom],
+        ).createShader(rect),
+    );
+
+    // 3. 顶部镜面：贴着上沿的一条亮带。
+    canvas.drawOval(
+      Rect.fromLTWH(
+        rect.width * 0.06,
+        -rect.height * 0.62,
+        rect.width * 0.88,
+        rect.height * 1.05,
+      ),
+      Paint()
+        ..color = palette.pillSpecular.withOpacity(
+          palette.pillSpecular.opacity * (0.55 + 0.25 * press),
+        )
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+    );
+
+    // 4. 按下时的内阴影（源码 InnerShadow(radius = 8dp * progress)）。
+    if (press > 0.02) {
       canvas.drawRRect(
-        rrect,
+        rrect.deflate(1.2),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = GlassMetrics.pillInnerShadow *
-              GlassMetrics.pressedPillScale *
-              press *
-              0.5
-          ..color = Colors.black.withOpacity(0.42 * press)
+          ..strokeWidth = GlassMetrics.pillInnerShadow * press * 0.6
+          ..color = palette.pillInnerShadow.withOpacity(
+            palette.pillInnerShadow.opacity * press,
+          )
           ..maskFilter = MaskFilter.blur(
             BlurStyle.normal,
-            math.max(0.5, GlassMetrics.pillInnerShadow * press * 0.45),
-          ),
-      );
-      canvas.restore();
-    }
-
-    // 45° 高光边：`Highlight.Default.copy(alpha = progress)`。
-    final double rimAlpha = palette.rimAlpha * press;
-    if (rimAlpha > 0.004) {
-      canvas.drawRRect(
-        rrect.deflate(0.7),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.25
-          ..blendMode = BlendMode.plus
-          ..shader =
-              _rimGradient(palette.rim, rimAlpha).createShader(rect.deflate(0.7)),
-      );
-    }
-
-    // 色散：`lens(chromaticAberration = true)` 的近似 —— 左右两侧各一条错位的
-    // 红/青细弧，随按压强度显现。
-    if (showDispersion && press > 0.02) {
-      canvas.save();
-      canvas.clipRRect(rrect);
-      final double a = 0.20 * press;
-      final Paint red = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..blendMode = BlendMode.plus
-        ..color = const Color(0xFFFF4A5A).withOpacity(a)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2);
-      final Paint cyan = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..blendMode = BlendMode.plus
-        ..color = const Color(0xFF4AD8FF).withOpacity(a)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.2);
-      final double shift = 1.4 * press;
-      canvas.drawRRect(rrect.shift(Offset(shift, 0)), red);
-      canvas.drawRRect(rrect.shift(Offset(-shift, 0)), cyan);
-      canvas.restore();
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant PillSurfacePainter oldDelegate) =>
-      oldDelegate.press != press ||
-      oldDelegate.showDispersion != showDispersion ||
-      oldDelegate.palette.isDark != palette.isDark;
-}
-
-/// 环境光：贴在 Dock 背后的一团彩光。
-///
-/// 纯黑页面上 `BackdropFilter` 采到的全是黑，玻璃会彻底消失。Kyant 的示例
-/// 靠一张彩色壁纸喂料，这里改成自己画三团径向渐变当作「壁纸」。
-class AmbientBloomPainter extends CustomPainter {
-  const AmbientBloomPainter({required this.palette, required this.progress});
-
-  final GlassPalette palette;
-
-  /// 当前选中 tab 的归一化位置（0..1），让光团跟着走。
-  final double progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final List<Color> colors = palette.bloom;
-    final double base = palette.bloomAlpha;
-    final double h = size.height;
-    final double w = size.width;
-
-    final List<Offset> centers = [
-      Offset(w * (0.18 + progress * 0.30), h * 0.72),
-      Offset(w * (0.56 + progress * 0.12), h * 0.58),
-      Offset(w * 0.88, h * 0.80),
-    ];
-    final List<double> radii = [w * 0.46, w * 0.40, w * 0.38];
-    final List<double> alphas = [base, base * 0.78, base * 0.62];
-
-    for (int i = 0; i < centers.length; i++) {
-      canvas.drawCircle(
-        centers[i],
-        radii[i],
-        Paint()
-          ..blendMode = BlendMode.plus
-          ..shader = ui.Gradient.radial(
-            centers[i],
-            radii[i],
-            [
-              colors[i % colors.length].withOpacity(alphas[i]),
-              colors[i % colors.length].withOpacity(0),
-            ],
+            math.max(0.5, GlassMetrics.pillInnerShadow * press * 0.55),
           ),
       );
     }
+
+    canvas.restore();
+
+    // 5. 细描边。
+    canvas.drawRRect(
+      rrect.deflate(0.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0
+        ..color = palette.pillStroke,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant AmbientBloomPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.palette.isDark != palette.isDark;
+  bool shouldRepaint(covariant GlassPillPainter oldDelegate) =>
+      oldDelegate.press != press || oldDelegate.palette.isDark != palette.isDark;
 }
 
 /// 手指按点上的径向高光（InteractiveHighlight）。
@@ -279,13 +281,7 @@ class TouchGlowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (press <= 0.01) return;
-    final double radius = size.shortestSide * 1.5;
-    canvas.drawRect(
-      Offset.zero & size,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..color = Colors.white.withOpacity(0.08 * press),
-    );
+    final double radius = size.shortestSide * 1.6;
     canvas.drawCircle(
       position,
       radius,
@@ -295,8 +291,7 @@ class TouchGlowPainter extends CustomPainter {
           position,
           radius,
           [
-            Colors.white
-                .withOpacity(palette.touchGlowAlpha * press),
+            Colors.white.withOpacity(palette.touchGlowAlpha * press),
             Colors.white.withOpacity(0),
           ],
           [0.0, 1.0],

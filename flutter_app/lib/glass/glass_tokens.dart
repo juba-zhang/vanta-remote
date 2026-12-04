@@ -2,28 +2,28 @@ import 'package:flutter/material.dart';
 
 /// 液态玻璃底部导航的设计令牌。
 ///
-/// 所有几何与弹簧数值都取自 Kyant0/AndroidLiquidGlass（`kmp` 分支）的
-/// `LiquidBottomTabs.kt` / `DampedDragAnimation.kt` / `HighlightStyle.kt`，
-/// 单位保持 dp / sp，除标注「VANTA」的少数几项外不做放大缩小。
+/// 几何与弹簧数值对齐 Kyant0/AndroidLiquidGlass（`kmp` 分支）的
+/// `LiquidBottomTabs.kt` / `DampedDragAnimation.kt`，单位 dp / sp。
+/// 配色不照搬源码（源码假设背后有彩色壁纸），本文件按「纯黑/浅灰页面 +
+/// 真实内容从栏下滚过」这个场景重新定了一套。
 class GlassMetrics {
   const GlassMetrics._();
 
   /// 容器高。LiquidBottomTabs 里 `Modifier.height(64.dp)`。
-  static const double barHeight = 64;
+  static const double barHeight = 62;
 
-  /// 容器内边距。`padding(4.dp)`，所以内部可用高度是 56dp。
+  /// 容器内边距。`padding(4.dp)`，所以内部可用高度 = 54dp。
   static const double barPadding = 4;
 
-  /// 选中块高。`height(56.dp)`，正好是 64 - 4 * 2。
-  static const double pillHeight = 56;
+  /// 选中块高。
+  static const double pillHeight = 54;
 
-  /// 按下时选中块的目标高度。源码用 `pressedScale = 78f / 56f` 表达，
-  /// 78dp 会溢出 64dp 的容器 —— 这是故意的，玻璃会「鼓」出来。
-  static const double pressedPillScale = 78 / 56;
+  /// 按下时选中块的目标高度。`pressedScale = 78f / 56f`，胶囊会「鼓」出容器。
+  static const double pressedPillScale = 78 / 54;
 
-  /// 图标 28dp、文字 12sp、间距 2dp（BottomTabsContent.kt）。
-  static const double tabIconSize = 28;
-  static const double tabLabelSize = 12;
+  /// 图标 26dp、文字 11sp、间距 2dp。
+  static const double tabIconSize = 26;
+  static const double tabLabelSize = 11;
   static const double tabGap = 2;
 
   /// 按下时 tab 内容的缩放：`lerp(1, 1.2, pressProgress)`。
@@ -35,13 +35,22 @@ class GlassMetrics {
   /// 按下时整条栏的放大量：`1 + 16dp / width`。
   static const double barPressGrowPx = 16;
 
-  /// 折射/模糊参数（dp）。lens(24, 24)、blur(8)。
-  static const double lensRefractionHeight = 24;
-  static const double lensRefractionAmount = 24;
-  static const double pillLensHeight = 10;
-  static const double pillLensAmount = 14;
-  static const double blurBar = 8;
-  static const double blurPill = 8;
+  /// 玻璃模糊半径（dp）。源码是 `blur(8.dp)`，但那是 Compose 的 sigma 语义；
+  /// 这里要压住栏下滚过的真实内容，取 22 才够「磨砂」。
+  static const double blurBar = 22;
+  static const double blurPill = 26;
+
+  /// 边缘折射带宽度：源码 `lens(24.dp, 24.dp)`，按栏高比例收窄。
+  static const double refractionBand = 13;
+
+  /// 边缘折射的放大比例。
+  static const double refractionMagnify = 1.16;
+
+  /// 底部 Dock 到屏幕底的距离（手势条留白）。
+  static const double bottomGap = 8;
+
+  /// 左右外边距。
+  static const double sideMargin = 14;
 
   /// 选中块内阴影半径：`InnerShadow(radius = 8.dp * progress)`。
   static const double pillInnerShadow = 8;
@@ -77,65 +86,79 @@ class GlassSpringSpec {
 
 /// 深浅两套玻璃配色。
 ///
-/// Kyant 的参考实现里容器是 `#121212@40%` / `#FAFAFA@40%`，前提是背后有一张
-/// 彩色壁纸。VANTA 的页面底色是纯黑，直接照搬会让玻璃缩成一块黑，
-/// 因此暗色把容器底色调亮成 [containerDark] 并配合 [bloom] 环境光，
-/// 让折射/模糊有东西可采。
+/// 关键判断：玻璃要「像」玻璃，必须同时满足三件事 ——
+/// 1. 背后有真实内容（[GlassMetrics.blurBar] 才采得到东西）；
+/// 2. 表面只有很浅的一层白，而不是一块深灰底板；
+/// 3. 边缘有一圈比中间更亮的厚度线。
 class GlassPalette {
   const GlassPalette(this.isDark);
 
   final bool isDark;
 
-  /// 图标选中色：暗 `#0091FF` / 亮 `#0088FF`。
-  Color get accent =>
-      isDark ? const Color(0xFF0091FF) : const Color(0xFF0088FF);
+  /// 选中图标色：暗 `#0A84FF`（iOS 系统蓝）/ 亮 `#007AFF`。
+  Color get accent => isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
 
-  /// 容器底色。
-  Color get container => isDark
-      ? const Color(0xFF1B1D23).withOpacity(0.55)
-      : const Color(0xFFFAFAFA).withOpacity(0.62);
+  // ---------- 栏体 ----------
 
-  /// 选中块的表面填充：`White@10%`（按下时淡出）+ `Black@3% * progress`。
-  Color get pillFill =>
-      isDark ? Colors.white.withOpacity(0.10) : Colors.black.withOpacity(0.10);
-  Color get pillFillPressed => Colors.black.withOpacity(0.03);
+  /// 玻璃底色：只给一点点，主要靠模糊后的内容撑起来。
+  Color get barFill =>
+      isDark ? Colors.white.withOpacity(0.055) : Colors.white.withOpacity(0.55);
 
-  /// 玻璃边缘的高光（Highlight.Default：白 50%，45° 方向，blend Plus）。
-  Color get rim => Colors.white;
-  double get rimAlpha => isDark ? 0.50 : 0.42;
+  /// 玻璃内部的竖向明暗（顶部更亮，底部压暗，制造厚度）。
+  /// 幅度刻意压得很小 —— iOS 的深色玻璃几乎是平的，明暗只用来交代厚度。
+  Color get barGradientTop =>
+      isDark ? Colors.white.withOpacity(0.042) : Colors.white.withOpacity(0.34);
+  Color get barGradientBottom =>
+      isDark ? Colors.black.withOpacity(0.10) : Colors.black.withOpacity(0.05);
 
-  /// 容器比选中块更内敛一点。
-  double get barRimAlpha => isDark ? 0.34 : 0.30;
+  /// 边缘一圈的亮带（比中间亮，像玻璃的倒角）。
+  Color get barEdgeGlow =>
+      isDark ? Colors.white.withOpacity(0.075) : Colors.white.withOpacity(0.50);
 
-  /// 内阴影。
-  Color get innerShadow =>
-      isDark ? Colors.black.withOpacity(0.55) : Colors.black.withOpacity(0.16);
+  /// 顶部镜面高光线。
+  Color get barSpecular =>
+      isDark ? Colors.white.withOpacity(0.30) : Colors.white.withOpacity(0.95);
 
-  /// 顶部那层很淡的冷色光泽（vibrancy 的替代）。
-  Color get sheen =>
-      isDark ? Colors.white.withOpacity(0.045) : Colors.white.withOpacity(0.30);
+  /// 底部收边的暗线。
+  Color get barHairlineBottom =>
+      isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.10);
 
-  /// 未选中/选中文字。
-  Color get label => isDark ? const Color(0xFFB7B8BB) : const Color(0xFF5B6270);
+  /// 外投影。
+  Color get barShadow =>
+      isDark ? Colors.black.withOpacity(0.42) : Colors.black.withOpacity(0.16);
 
-  /// 徽标底色（危险/提醒色，沿用应用主色板）。
+  // ---------- 选中块 ----------
+
+  Color get pillFillTop =>
+      isDark ? Colors.white.withOpacity(0.24) : Colors.white.withOpacity(0.98);
+  Color get pillFillBottom =>
+      isDark ? Colors.white.withOpacity(0.11) : Colors.white.withOpacity(0.78);
+
+  Color get pillStroke =>
+      isDark ? Colors.white.withOpacity(0.24) : Colors.black.withOpacity(0.06);
+
+  Color get pillSpecular =>
+      isDark ? Colors.white.withOpacity(0.55) : Colors.white.withOpacity(0.90);
+
+  Color get pillShadow =>
+      isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.14);
+
+  /// 选中块按下时再加一点内阴影。
+  Color get pillInnerShadow =>
+      isDark ? Colors.black.withOpacity(0.30) : Colors.black.withOpacity(0.10);
+
+  // ---------- 内容 ----------
+
+  /// 未选中图标/文字。
+  Color get label => isDark ? Colors.white.withOpacity(0.62) : const Color(0xFF3C4250);
+  Color get labelSelected => accent;
+
+  /// 徽标底色。
   Color get badge => isDark ? const Color(0xFFFF453A) : const Color(0xFFE8342A);
 
-  /// 环境光：底部那一团用来喂给玻璃的彩光。
-  List<Color> get bloom => isDark
-      ? const [
-          Color(0xFF397EFF),
-          Color(0xFF7B67D8),
-          Color(0xFF1E4FD8),
-        ]
-      : const [
-          Color(0xFF7FA8FF),
-          Color(0xFFB49CFF),
-          Color(0xFF4C7BFF),
-        ];
+  /// 徽标描边（和玻璃底色对齐，避免徽标浮在玻璃上）。
+  Color get badgeRing => isDark ? const Color(0xFF1A1B20) : Colors.white;
 
-  double get bloomAlpha => isDark ? 0.34 : 0.30;
-
-  /// 手指按点上的径向高光（InteractiveHighlight：白 15%，blend Plus）。
-  double get touchGlowAlpha => isDark ? 0.15 : 0.20;
+  /// 手指按点上的径向高光。
+  double get touchGlowAlpha => isDark ? 0.10 : 0.22;
 }

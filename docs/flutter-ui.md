@@ -7,12 +7,12 @@
 
 ```
 flutter_app/
-  lib/main.dart                         全部 UI（首页/设备/传输/设置 + 连接弹层）
+  lib/main.dart                         全部 UI（首页/设备/传输/设置/我的 + 连接弹层 + 柔光层）
   lib/vanta_liquid_dock.dart            兼容入口，只做 export
   lib/glass/glass_tokens.dart           尺寸 / 弹簧 / 配色令牌（对齐 Kyant 源码）
   lib/glass/damped_drag.dart            弹簧积分、拖拽位移、甩动
   lib/glass/glass_painters.dart         高光边、内阴影、色散、环境光
-  lib/glass/liquid_dock.dart            Dock 组件装配（2.3.3 照 Kyant0/AndroidLiquidGlass 重构）
+  lib/glass/liquid_dock.dart            Dock 组件装配（2.3.4 四格：控制/设备/设置/我的）
   android/                              独立 Gradle 工程（applicationId com.vanta.remote）
     app/src/main/AndroidManifest.xml    启动页 = FlutterMainActivity，其余 Activity 仍是原生版
     app/src/main/java/.../FlutterMainActivity.kt   MethodChannel "vanta/native"
@@ -115,6 +115,46 @@ java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.rem
 
 排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
 
+## 2.3.4 第四次：四格 Dock + 重做玻璃材质
+
+前一版（2.3.3）的 Dock 在纯黑页面上「不像玻璃」，根因有三个，这一版逐个处理。
+
+### 根因与对策
+
+| 现象 | 根因 | 2.3.4 的做法 |
+| --- | --- | --- |
+| 栏体像一块灰板 | 页面底色纯黑，`BackdropFilter` 采到全黑，模糊等于没做 | 新增 `_AmbientGlowPainter` 柔光层，底部两团冷色（`#2E6BFF@26%` / `#7B67D8@20%`）常驻在页面和 Dock 之间，玻璃有东西可折射 |
+| 竖向白到黑渐变太抢眼 | `barGradientTop white@7.5%` / `barGradientBottom black@16%`，实测栏内亮度 68→13 | 压到 `4.2%` / `10%`，实测 22→12，读起来是「有厚度」而不是「渐变条」 |
+| 选中块对比不足、蓝色光晕多余 | 选中填充只有 `white@13%`；`AmbientBloomPainter` 三团蓝色径向光是非 iOS 的做法 | 选中块换成上亮下暗双段填充（`white@24% → @11%`）+ 1px 描边 `white@24%`；删掉 bloom |
+
+### 新增「我的」页
+
+Dock 从三格扩到四格：**控制 / 设备 / 设置 / 我的**（中文两字标签，`fontSize 11`）。第四页 `_ProfileTab`：
+
+- 账号卡：渐变头像（未登录显示 `V`）、用户名、UID、管理/登录按钮、`已同步 N 台设备 · M 台在线`
+- 本机卡：设备识别码（点击复制）、连接验证码（点击复制 + 刷新）、本机被控服务开关（`CupertinoSwitch`）
+- 关于卡：版本 2.3.4、外观切换（深/浅）、原生诊断界面 v1.11
+
+### 文件
+
+```
+lib/glass/glass_tokens.dart    GlassMetrics / GlassSpringSpec / GlassPalette
+lib/glass/glass_painters.dart  RingClipper / GlassBarPainter / GlassPillPainter
+lib/glass/liquid_dock.dart     四格装配 + L1b 边缘折射带
+lib/main.dart                  _ProfileTab / _InfoRow / _LinkRow / _AmbientGlowPainter
+```
+
+### 尺寸（`GlassMetrics`）
+
+`barHeight 62` · `pillHeight 54` · `bottomGap 8` · `sideMargin 14` · `blurBar 22` · `blurPill 26` · `refractionBand 13` · `refractionMagnify 1.16` · 图标 26dp · 标签 11sp。
+
+### 实测（1080×2340 @440dpi）
+
+- 栏体 `y=2147..2311`（164px = 60dp）、`x=39..1040`（1001px = 364dp），四格每格 244.7px
+- 选中块随 tab 移动正确：控制页亮列 `x=181`、设置页 `x=680`、我的页 `x=900`
+- accent 图标实测 `(10,132,255)` = `#0A84FF`
+- 栏体中性区从「灰度 (18,18,18) 平铺」变成偏蓝的 `(40,44,54)`，与栏外 `(5,12,30)` 形成层次
+- 竖向剖面 22→12（2.3.3 是 68→13）
 ## 2.3.3 液态玻璃 Dock 重构
 
 2.3.2 已经把形状和弹簧做对了，但材质是「模糊 + 外扩折射带」的近似，且**在纯黑背景上几乎看不见**

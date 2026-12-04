@@ -403,6 +403,15 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
       backgroundColor: p.bg,
       body: Stack(
         children: [
+          // 环境光：页面底色之外的一层柔光，给底部玻璃一点可折射的"料"。
+          // 没有它的话，纯黑背景下的玻璃只会退化成一块灰色板子。
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _AmbientGlowPainter(isDark: widget.themeCtrl.isDark),
+              ),
+            ),
+          ),
           IndexedStack(
             index: _tabIndex,
             children: [
@@ -424,6 +433,12 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                 ctrl: widget.ctrl,
                 onToast: _showToast,
               ),
+              _ProfileTab(
+                palette: p,
+                themeCtrl: widget.themeCtrl,
+                ctrl: widget.ctrl,
+                onToast: _showToast,
+              ),
             ],
           ),
 
@@ -439,21 +454,26 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                 setState(() => _tabIndex = i);
               },
               isDark: widget.themeCtrl.isDark,
-              height: 64,
-              bottomGap: 6,
               items: [
                 const VantaDockItem(
-                  icon: CupertinoIcons.square_grid_2x2_fill,
-                  label: '控制中心',
+                  icon: CupertinoIcons.square_grid_2x2,
+                  activeIcon: CupertinoIcons.square_grid_2x2_fill,
+                  label: '控制',
                 ),
                 VantaDockItem(
                   icon: CupertinoIcons.desktopcomputer,
-                  label: '我的设备',
+                  label: '设备',
                   badge: widget.ctrl.devices.where((d) => d.online).length,
                 ),
                 const VantaDockItem(
                   icon: CupertinoIcons.slider_horizontal_3,
-                  label: '偏好设置',
+                  label: '设置',
+                ),
+                VantaDockItem(
+                  icon: CupertinoIcons.person_crop_circle,
+                  activeIcon: CupertinoIcons.person_crop_circle_fill,
+                  label: '我的',
+                  badge: widget.ctrl.loggedIn ? null : 1,
                 ),
               ],
             ),
@@ -521,7 +541,7 @@ class _DashboardTabState extends State<_DashboardTab> {
           18,
           MediaQuery.of(context).padding.top + 12,
           18,
-206,
+             44,
         ),
         children: [
           // 顶部导航栏：品牌标题 + 账号状态胶囊 + 主题切换
@@ -1113,7 +1133,7 @@ class _DevicesTabState extends State<_DevicesTab> {
           18,
           MediaQuery.of(context).padding.top + 14,
           18,
-206,
+             44,
         ),
         children: [
           Row(
@@ -1461,7 +1481,7 @@ class _SettingsTabState extends State<_SettingsTab> {
         18,
         MediaQuery.of(context).padding.top + 14,
         18,
-206,
+             44,
       ),
       children: [
         Text(
@@ -1697,4 +1717,448 @@ class _SettingsTabState extends State<_SettingsTab> {
       ],
     );
   }
+}
+
+// ==================== TAB 4: 我的 ====================
+
+class _ProfileTab extends StatelessWidget {
+  final VantaPalette palette;
+  final VantaThemeController themeCtrl;
+  final VantaController ctrl;
+  final ValueChanged<String> onToast;
+
+  const _ProfileTab({
+    required this.palette,
+    required this.themeCtrl,
+    required this.ctrl,
+    required this.onToast,
+  });
+
+  void _copy(String text, String tip) {
+    if (text.isEmpty || text == '—' || text == '------') {
+      onToast('暂无可复制内容，请先登录或启动被控服务');
+      return;
+    }
+    Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.lightImpact();
+    onToast(tip);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final String initial = ctrl.loggedIn && ctrl.username.isNotEmpty
+        ? ctrl.username.substring(0, 1).toUpperCase()
+        : 'V';
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        MediaQuery.of(context).padding.top + 14,
+        18,
+        44,
+      ),
+      children: [
+        Text(
+          '我的',
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.4,
+            color: p.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // 账号卡
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: p.card,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [p.accent, const Color(0xFF7B67D8)],
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      initial,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          ctrl.loggedIn ? ctrl.username : '未登录',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          ctrl.loggedIn
+                              ? (ctrl.uid.isEmpty ? '已登录' : 'UID ${ctrl.uid}')
+                              : '登录后可在多台设备间同步',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: p.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: ctrl.openAccountPage,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: p.accent,
+                      side: BorderSide(color: p.accent.withOpacity(0.45)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    child: Text(
+                      ctrl.loggedIn ? '管理' : '登录',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (ctrl.loggedIn) ...[
+                const SizedBox(height: 16),
+                Divider(height: 1, color: p.border),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(CupertinoIcons.desktopcomputer,
+                        size: 16, color: p.textMuted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '已同步 ${ctrl.devices.length} 台设备 · '
+                        '${ctrl.devices.where((d) => d.online).length} 台在线',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: p.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // 本机信息卡
+        Container(
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
+          decoration: BoxDecoration(
+            color: p.card,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            children: [
+              _InfoRow(
+                palette: p,
+                icon: CupertinoIcons.device_phone_portrait,
+                title: '设备识别码',
+                value: ctrl.localDeviceId,
+                mono: true,
+                onTap: () => _copy(ctrl.localDeviceId, '设备识别码已复制'),
+              ),
+              Divider(height: 1, color: p.border),
+              _InfoRow(
+                palette: p,
+                icon: CupertinoIcons.lock_shield,
+                title: '连接验证码',
+                value: ctrl.hostRunning ? ctrl.verifyCode : '未启动被控',
+                mono: true,
+                onTap: () => _copy(ctrl.verifyCode, '验证码已复制'),
+                trailing: IconButton(
+                  icon: Icon(CupertinoIcons.refresh,
+                      size: 17, color: p.textMuted),
+                  onPressed: () async {
+                    await ctrl.refreshVerifyCode();
+                    onToast('验证码已刷新');
+                  },
+                ),
+              ),
+              Divider(height: 1, color: p.border),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(CupertinoIcons.waveform_path_ecg,
+                        size: 17, color: p.textMuted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '本机被控服务',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            ctrl.hostRunning
+                                ? '运行中 · 对方凭验证码接入'
+                                : '已关闭 · 无人能连接本机',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    CupertinoSwitch(
+                      value: ctrl.hostRunning,
+                      activeColor: p.success,
+                      onChanged: (_) async {
+                        final bool ok = await ctrl.toggleHostService();
+                        onToast(ok
+                            ? (ctrl.hostRunning ? '被控服务已启动' : '被控服务已关闭')
+                            : '请在弹出的页面中操作');
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // 关于卡
+        Container(
+          padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
+          decoration: BoxDecoration(
+            color: p.card,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            children: [
+              _LinkRow(
+                palette: p,
+                icon: CupertinoIcons.info_circle,
+                title: '版本',
+                value: '2.3.4',
+                onTap: () => onToast('VANTA 安卓端 2.3.4'),
+              ),
+              Divider(height: 1, color: p.border),
+              _LinkRow(
+                palette: p,
+                icon: CupertinoIcons.paintbrush,
+                title: '外观',
+                value: themeCtrl.isDark ? '深色' : '浅色',
+                onTap: () => themeCtrl.toggle(),
+              ),
+              Divider(height: 1, color: p.border),
+              _LinkRow(
+                palette: p,
+                icon: CupertinoIcons.square_stack_3d_up,
+                title: '原生诊断界面',
+                value: 'v1.11',
+                onTap: ctrl.openLegacyHome,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 「我的」页里的信息行：标题 + 值，可点击复制。
+class _InfoRow extends StatelessWidget {
+  final VantaPalette palette;
+  final IconData icon;
+  final String title;
+  final String value;
+  final bool mono;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  const _InfoRow({
+    required this.palette,
+    required this.icon,
+    required this.title,
+    required this.value,
+    this.mono = false,
+    this.onTap,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: p.textMuted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontFamily: mono ? 'monospace' : null,
+                      color: p.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (trailing != null)
+              trailing!
+            else if (onTap != null)
+              Icon(CupertinoIcons.doc_on_doc, size: 16, color: p.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「我的」页里的跳转行：标题 + 当前值 + 箭头。
+class _LinkRow extends StatelessWidget {
+  final VantaPalette palette;
+  final IconData icon;
+  final String title;
+  final String value;
+  final VoidCallback? onTap;
+
+  const _LinkRow({
+    required this.palette,
+    required this.icon,
+    required this.title,
+    required this.value,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: p.textMuted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(fontSize: 12, color: p.textSecondary),
+            ),
+            const SizedBox(width: 4),
+            Icon(CupertinoIcons.chevron_right, size: 14, color: p.textMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+/// 页面柔光层：深色模式在底部铺两团冷色光、顶部一团淡光。
+/// 底部玻璃靠它才"有东西可折射"，否则在纯黑底上只是一块灰板。
+class _AmbientGlowPainter extends CustomPainter {
+  final bool isDark;
+  const _AmbientGlowPainter({required this.isDark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double h = size.height;
+
+    void glow(Offset center, double radius, Color color) {
+      final Rect rect = Rect.fromCircle(center: center, radius: radius);
+      final Paint paint = Paint()
+        ..shader = RadialGradient(
+          colors: <Color>[color, color.withOpacity(0)],
+          stops: const <double>[0.0, 1.0],
+        ).createShader(rect);
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    if (isDark) {
+      glow(Offset(w * 0.06, h * 1.08), w * 0.74,
+          const Color(0xFF2E6BFF).withOpacity(0.26));
+      glow(Offset(w * 1.02, h * 0.90), w * 0.64,
+          const Color(0xFF7B67D8).withOpacity(0.20));
+      glow(Offset(w * 0.46, -h * 0.05), w * 0.82,
+          const Color(0xFF2A5BD8).withOpacity(0.11));
+    } else {
+      glow(Offset(w * 0.06, h * 1.08), w * 0.74,
+          const Color(0xFF3E8BFF).withOpacity(0.17));
+      glow(Offset(w * 1.02, h * 0.90), w * 0.64,
+          const Color(0xFF8B7BE8).withOpacity(0.13));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AmbientGlowPainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }

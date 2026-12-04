@@ -28,16 +28,17 @@ class VantaDockItem {
 
 /// 液态玻璃底部导航。
 ///
-/// 结构对齐 Kyant0/AndroidLiquidGlass 的 `LiquidBottomTabs`：
+/// 渲染分四层，从下往上：
 ///
 /// ```text
-/// ┌─ 环境光（本项目补充，纯黑页面上给玻璃喂料）
-/// ├─ L1 容器玻璃   64dp 胶囊 · blur + 折射 + 45° 高光 · 基础图标行
-/// ├─ L2 着色行     同一行图标，裁到选中块矩形内，整体 accent 色
-/// └─ L3 选中块     56dp 胶囊 · 玻璃 · 内阴影 · 色散 · 速度拉伸
+/// L0  真实页面内容        —— 列表滑到栏下时被 L1 的 BackdropFilter 采到
+/// L1  栏体玻璃            —— blur(22) + 5.5% 白 + 竖向明暗 + 镜面 + 收边
+/// L1b 边缘折射带          —— 环状 clip，放大 1.16 的二次采样
+/// L2  选中块玻璃          —— blur(26) + 上亮下暗 + 镜面 + 细描边 + 投影
+/// L3  着色行              —— 整行 accent，裁到选中块矩形，压在 L2 之上
 /// ```
 ///
-/// 交互：点按切 tab；在栏上横向拖动可以直接把选中块拖到相邻 tab
+/// 交互：点按切 tab；在栏上横向拖动可以把选中块拖到相邻 tab
 /// （位移弹簧 `spring(1, 1000)`，整条栏按 `4dp·easeOut` 跟着甩）。
 class VantaLiquidDock extends StatefulWidget {
   const VantaLiquidDock({
@@ -47,11 +48,10 @@ class VantaLiquidDock extends StatefulWidget {
     required this.items,
     this.isDark = true,
     this.height = GlassMetrics.barHeight,
-    this.margin = 16,
-    this.bottomGap = 6,
+    this.margin = GlassMetrics.sideMargin,
+    this.bottomGap = GlassMetrics.bottomGap,
     this.refraction = true,
     this.animateOnTap = true,
-    this.bloom = true,
   });
 
   final int index;
@@ -59,7 +59,7 @@ class VantaLiquidDock extends StatefulWidget {
   final List<VantaDockItem> items;
   final bool isDark;
 
-  /// 玻璃栏本身的高度（默认 64dp，内部结构按 64dp 设计）。
+  /// 玻璃栏本身的高度。
   final double height;
 
   /// 左右外边距。
@@ -68,14 +68,11 @@ class VantaLiquidDock extends StatefulWidget {
   /// 栏底到屏幕底部的距离（手势条/安全区）。
   final double bottomGap;
 
-  /// 是否启用「折射」层（放大采样 + 色散）。关掉只剩纯模糊。
+  /// 是否启用「边缘折射」（放大采样）。关掉只剩纯模糊。
   final bool refraction;
 
   /// 点按切换时是否播放按压动画。
   final bool animateOnTap;
-
-  /// 是否画底部环境光。
-  final bool bloom;
 
   @override
   State<VantaLiquidDock> createState() => _VantaLiquidDockState();
@@ -99,10 +96,7 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
   @override
   void initState() {
     super.initState();
-    _drag = DampedDrag(
-      tabCount: widget.items.length,
-      initialIndex: widget.index,
-    );
+    _drag = DampedDrag(tabCount: widget.items.length, initialIndex: widget.index);
     _emittedIndex = widget.index;
   }
 
@@ -143,7 +137,6 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
 
     final bool alive = _drag.step(dt) | _sway.step(dt) | _touchPress.step(dt);
     if (mounted) setState(() {});
-
     if (!alive) {
       _ticking = false;
       _ticker.stop();
@@ -223,28 +216,12 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
   Widget build(BuildContext context) {
     final GlassPalette p = GlassPalette(widget.isDark);
     final double barH = widget.height;
-    final double bloomH = barH * 2.35;
 
     return SizedBox(
       height: barH + widget.bottomGap,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          if (widget.bloom)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: widget.bottomGap - bloomH * 0.28,
-              height: bloomH,
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: AmbientBloomPainter(
-                    palette: p,
-                    progress: _drag.progress,
-                  ),
-                ),
-              ),
-            ),
           Positioned(
             left: widget.margin,
             right: widget.margin,
@@ -255,7 +232,7 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
                 _barWidth = c.maxWidth;
                 _tabWidth =
                     (c.maxWidth - GlassMetrics.barPadding * 2) /
-                        widget.items.length;
+                    widget.items.length;
                 return _buildDock(p, barH);
               },
             ),
@@ -270,7 +247,8 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     final double tabScale = 1 + GlassMetrics.tabPressGrow * press;
     final double sway = _sway.resolve(_barWidth);
 
-    final double restLeft = GlassMetrics.barPadding + _drag.value.value * _tabWidth;
+    final double restLeft =
+        GlassMetrics.barPadding + _drag.value.value * _tabWidth;
     final double pillTop = (barH - GlassMetrics.pillHeight) / 2;
     final double pillLeft = restLeft + sway;
     final Rect pillRect = Rect.fromLTWH(
@@ -282,22 +260,29 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     final double sx = _drag.stretchedScaleX;
     final double sy = _drag.stretchedScaleY;
 
-    final double barScale = 1 +
-        (GlassMetrics.barPressGrowPx / ( _barWidth <= 0 ? 360 : _barWidth)) *
+    final double barScale =
+        1 +
+        (GlassMetrics.barPressGrowPx / (_barWidth <= 0 ? 360 : _barWidth)) *
             press;
+
+    // 拖动时内容行跟着偏一点，玻璃才有「液体」的滞涩感。
+    final double fraction = _barWidth <= 0
+        ? 0
+        : ((_drag.value.value - _drag.value.target) / 1.0).clamp(-1.0, 1.0);
+    final double rowShift = fraction * 5.0;
 
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // L1 容器玻璃 + 基础图标行
+        // L1 栏体玻璃 + L1b 边缘折射 + 基础图标行
         Positioned.fill(
           child: Transform.scale(
             scale: barScale,
-            child: _container(p, barH, tabScale),
+            child: _container(p, barH, tabScale, rowShift),
           ),
         ),
 
-        // L2 选中块（玻璃透镜：会把底下的基础图标行模糊/折射掉）
+        // L2 选中块玻璃
         Positioned(
           left: pillLeft,
           top: pillTop,
@@ -315,14 +300,19 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
           ),
         ),
 
-        // L3 着色行：整行画成 accent 色，裁到选中块矩形里，盖在透镜之上保持清晰
+        // L3 着色行：整行 accent，裁到选中块矩形，盖在玻璃之上
         Positioned.fill(
           child: IgnorePointer(
             child: Transform(
               transform: _pivotMatrix(pillRect.center, sx, sy),
               child: ClipPath(
                 clipper: RRectClipper(pillRect),
-                child: _row(p, color: p.accent, tabScale: tabScale),
+                child: _row(
+                  p,
+                  color: p.accent,
+                  tabScale: tabScale,
+                  shift: rowShift,
+                ),
               ),
             ),
           ),
@@ -358,7 +348,7 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     );
   }
 
-  /// 绕 [pivot] 缩放的矩阵（Flutter 的 Transform.scale 只能绕中心）。
+  /// 绕 [pivot] 缩放的矩阵（Transform.scale 只能绕中心）。
   Matrix4 _pivotMatrix(Offset pivot, double sx, double sy) {
     return Matrix4.identity()
       ..translate(pivot.dx, pivot.dy)
@@ -366,38 +356,71 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
       ..translate(-pivot.dx, -pivot.dy);
   }
 
-  Widget _container(GlassPalette p, double barH, double tabScale) {
+  Widget _container(
+    GlassPalette p,
+    double barH,
+    double tabScale,
+    double rowShift,
+  ) {
     final Size size = Size(_barWidth, barH);
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        // 玻璃本体：模糊 + 极淡的白
         Positioned.fill(
           child: ClipPath(
             clipper: const CapsuleClipper(),
             child: BackdropFilter(
-              filter: _glassFilter(
-                GlassMetrics.blurBar,
-                widget.refraction ? 1.03 : 1.0,
-                size,
+              filter: ui.ImageFilter.blur(
+                sigmaX: GlassMetrics.blurBar,
+                sigmaY: GlassMetrics.blurBar,
+                tileMode: TileMode.clamp,
               ),
-              child: SizedBox.expand(child: ColoredBox(color: p.container)),
+              child: SizedBox.expand(
+                child: ColoredBox(color: p.barFill),
+              ),
             ),
           ),
         ),
+
+        // 边缘折射带：环状区域里再采一次、放大 1.16，边缘就「厚」了
+        if (widget.refraction)
+          Positioned.fill(
+            child: ClipPath(
+              clipper: const RingClipper(band: GlassMetrics.refractionBand),
+              child: BackdropFilter(
+                filter: _lensFilter(
+                  GlassMetrics.refractionMagnify,
+                  size,
+                  GlassMetrics.blurBar * 0.7,
+                ),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          ),
+
+        // 表面：明暗、镜面、收边
         Positioned.fill(
           child: CustomPaint(
-            painter: BarSurfacePainter(
+            painter: GlassBarPainter(
               palette: p,
               press: _drag.pressProgress,
             ),
           ),
         ),
+
+        // 基础图标行
         Positioned.fill(
           child: Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: GlassMetrics.barPadding,
             ),
-            child: _row(p, color: p.label, tabScale: tabScale),
+            child: _row(
+              p,
+              color: p.label,
+              tabScale: tabScale,
+              shift: rowShift,
+            ),
           ),
         ),
       ],
@@ -406,8 +429,6 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
 
   Widget _pill(GlassPalette p, double press) {
     final Size size = Size(_tabWidth, GlassMetrics.pillHeight);
-    final Color fill =
-        Color.lerp(p.pillFill, p.pillFillPressed, press) ?? p.pillFill;
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -415,30 +436,26 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
           child: ClipPath(
             clipper: const CapsuleClipper(),
             child: BackdropFilter(
-              filter: _glassFilter(
-                GlassMetrics.blurPill,
-                widget.refraction ? 1 + 0.06 * press.clamp(0.0, 1.0) : 1.0,
+              filter: _lensFilter(
+                widget.refraction ? 1 + 0.05 * press.clamp(0.0, 1.0) : 1.0,
                 size,
+                GlassMetrics.blurPill,
               ),
-              child: SizedBox.expand(child: ColoredBox(color: fill)),
+              child: const SizedBox.expand(),
             ),
           ),
         ),
         Positioned.fill(
           child: CustomPaint(
-            painter: PillSurfacePainter(
-              palette: p,
-              press: press,
-              showDispersion: widget.refraction,
-            ),
+            painter: GlassPillPainter(palette: p, press: press),
           ),
         ),
       ],
     );
   }
 
-  /// 模糊 + 放大（折射的 Flutter 近似）。
-  ui.ImageFilter _glassFilter(double sigma, double magnify, Size size) {
+  /// 放大 [magnify] 倍的采样（折射的 Flutter 近似），可叠加模糊。
+  ui.ImageFilter _lensFilter(double magnify, Size size, double sigma) {
     final ui.ImageFilter blur = ui.ImageFilter.blur(
       sigmaX: sigma,
       sigmaY: sigma,
@@ -460,22 +477,26 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     GlassPalette p, {
     required Color color,
     required double tabScale,
+    required double shift,
   }) {
-    return Row(
-      children: [
-        for (int i = 0; i < widget.items.length; i++)
-          Expanded(
-            child: Transform.scale(
-              scale: tabScale,
-              child: _tab(
-                p,
-                widget.items[i],
-                color: color,
-                selected: i == _drag.value.target.round(),
+    return Transform.translate(
+      offset: Offset(shift, 0),
+      child: Row(
+        children: [
+          for (int i = 0; i < widget.items.length; i++)
+            Expanded(
+              child: Transform.scale(
+                scale: tabScale,
+                child: _tab(
+                  p,
+                  widget.items[i],
+                  color: color,
+                  selected: i == _drag.value.target.round(),
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -516,12 +537,7 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
                     decoration: BoxDecoration(
                       color: p.badge,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: p.isDark
-                            ? const Color(0xFF16171B)
-                            : Colors.white,
-                        width: 1.2,
-                      ),
+                      border: Border.all(color: p.badgeRing, width: 1.2),
                     ),
                     alignment: Alignment.center,
                     child: Text(
@@ -546,8 +562,8 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
           style: TextStyle(
             color: color,
             fontSize: GlassMetrics.tabLabelSize,
-            height: 1.12,
-            fontWeight: FontWeight.w500,
+            height: 1.1,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             letterSpacing: 0.1,
           ),
         ),
