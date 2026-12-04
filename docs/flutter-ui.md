@@ -8,7 +8,11 @@
 ```
 flutter_app/
   lib/main.dart                         全部 UI（首页/设备/传输/设置 + 连接弹层）
-  lib/vanta_liquid_dock.dart            底部液态玻璃 Dock（2.3.2 照 Kyant0/AndroidLiquidGlass 重做，自包含单文件）
+  lib/vanta_liquid_dock.dart            兼容入口，只做 export
+  lib/glass/glass_tokens.dart           尺寸 / 弹簧 / 配色令牌（对齐 Kyant 源码）
+  lib/glass/damped_drag.dart            弹簧积分、拖拽位移、甩动
+  lib/glass/glass_painters.dart         高光边、内阴影、色散、环境光
+  lib/glass/liquid_dock.dart            Dock 组件装配（2.3.3 照 Kyant0/AndroidLiquidGlass 重构）
   android/                              独立 Gradle 工程（applicationId com.vanta.remote）
     app/src/main/AndroidManifest.xml    启动页 = FlutterMainActivity，其余 Activity 仍是原生版
     app/src/main/java/.../FlutterMainActivity.kt   MethodChannel "vanta/native"
@@ -110,6 +114,61 @@ java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.rem
 - 顺带把 `FlutterMainActivity` 里临时加的 `debug_open_account` 调试入口删掉。
 
 排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
+
+## 2.3.3 液态玻璃 Dock 重构
+
+2.3.2 已经把形状和弹簧做对了，但材质是「模糊 + 外扩折射带」的近似，且**在纯黑背景上几乎看不见**
+（`VantaPalette.bg` = `#000000`，`BackdropFilter` 采样到的全是黑，玻璃没有内容可折射）。
+2.3.3 按同一份 Kyant 源码重构为多文件模块，并补了「环境光」这一层。
+
+### 文件拆分
+
+| 文件 | 职责 |
+| --- | --- |
+| `lib/vanta_liquid_dock.dart` | 只 `export`，`main.dart` 的 import 不用改 |
+| `lib/glass/glass_tokens.dart` | `GlassMetrics`（尺寸）/ `GlassSpringSpec`（弹簧）/ `GlassPalette`（配色） |
+| `lib/glass/damped_drag.dart` | `Spring` 阻尼谐振子、`_VelocityTracker`、`DampedDrag`、`PanelSway` |
+| `lib/glass/glass_painters.dart` | `CapsuleClipper` / `RRectClipper` / `BarSurfacePainter` / `PillSurfacePainter` / `AmbientBloomPainter` / `TouchGlowPainter` |
+| `lib/glass/liquid_dock.dart` | `VantaDockItem` + `VantaLiquidDock` 装配 |
+
+### 三层渲染（与源码一一对应）
+
+1. **L1 容器**：`ClipPath(CapsuleClipper)` → `BackdropFilter(blur 8 + matrix 1.03)` → 容器色 →
+   `BarSurfacePainter`（顶部冷色光泽、45° 渐变描边 1.15px `BlendMode.plus`、底部内阴影 blur 5）→ 基础图标行。
+2. **L2 选中块**：`Positioned` 到 `pillLeft`，绕自身中心 `_pivotMatrix` 缩放（`stretchedScaleX/Y`）→
+   `BackdropFilter(blur 8 + matrix 1+0.06·press)` → 填充 `lerp(white@0.10, black@0.03, press)` →
+   `PillSurfacePainter`（投影 blur 9、内阴影、45° 高光边、红/青双弧色散）。
+3. **L3 着色行**：整行画成 `accent`，绕胶囊中心缩放后 `ClipPath(RRectClipper(pillRect))` 裁切，**盖在 L2 之上**。
+
+> L2、L3 的顺序是 2.3.3 修的关键 bug：2.3.2 把着色行放在透镜**下面**，accent 图标被 `blur 8` 揉成
+> `(57,91,127)` 的灰蓝，选中项反而比未选中项暗。现在着色行在透镜之上，实测选中图标恢复成
+> `(0,145,255)` 纯 accent。
+
+### 新增：环境光 AmbientBloom
+
+`AmbientBloomPainter` 在 Dock 背后画三团 `BlendMode.plus` 径向渐变（暗色 `#397EFF`/`#7B67D8`/`#1E4FD8`，
+alpha 0.34；亮色 `#7FA8FF`/`#B49CFF`/`#4C7BFF`，0.30），圆心随 `_drag.progress` 平移，高度 `barHeight×2.35`，
+用 `Stack(clipBehavior: Clip.none)` 负 `bottom` 溢出。这样玻璃底下才有可折射的彩色光，而不是纯黑。
+
+### 与源码的差异（有意为之）
+
+- **整条栏都能拖**：源码只有胶囊能拖，这里用透明 `GestureDetector` 盖满（`HitTestBehavior.opaque`）。
+- **参数改回源码原值**：图标 28dp、文字 12sp、间距 2dp（2.3.2 误用 26/11）。
+- **没有真折射**：Flutter 3.24.5 的 `dart:ui` 只有 `ImageFilter.blur/dilate/erode/matrix/compose`
+  （`flutter/bin/cache/pkg/sky_engine/lib/ui/painting.dart:3722-3755`），**没有 `ImageFilter.shader`**，
+  AGSL 的 `content.eval()` 用不了，只能用 `compose(outer: matrix 放大, inner: blur)` 近似。
+
+### 实测（红米 `76d20fd8`，1080×2340 @440dpi）
+
+| 项目 | 期望 | 实测 |
+| --- | --- | --- |
+| 栏外框 | x 44..1036（margin 16dp） | 44..1035 ✓ |
+| 胶囊 | 宽 322.7px，左 56 / 379 / 701 | 56..378、701..1024 ✓ |
+| 按下放大 | 栏宽 ×1.0454 | 992 → 1036（×1.0444）✓ |
+| 按下上移 | 顶边 −7dp = −19px | 2148 → 2131 ✓ |
+| 选中图标 | `#0091FF` | `(0,145,255)` ✓ |
+| 点/拖切换 | 吸附 + 触感 | 三格往返正确 ✓ |
+| 异常 | 无 | logcat 无 `E/flutter`、无 `FATAL` ✓ |
 
 ## 2.3.2 液态玻璃 Dock 重做（照 Kyant0/AndroidLiquidGlass）
 
