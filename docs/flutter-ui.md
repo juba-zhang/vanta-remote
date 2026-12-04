@@ -13,7 +13,7 @@ flutter_app/
   lib/vanta_liquid_dock.dart            兼容入口，只做 export
   lib/glass/glass_tokens.dart           尺寸 / 弹簧 / 配色令牌（对齐 Kyant 源码）
   lib/glass/damped_drag.dart            弹簧积分、拖拽位移、甩动
-  lib/glass/glass_painters.dart         高光边、内阴影、色散、环境光
+  lib/glass/glass_painters.dart         高光边、内阴影、色散、环境光（按点高光 2.4.6 已删）
   lib/glass/liquid_dock.dart            Dock 组件装配（2.4.0 三格：控制/设备/我的）
   android/                              独立 Gradle 工程（applicationId com.vanta.remote）
     app/src/main/AndroidManifest.xml    启动页 = FlutterMainActivity，其余 Activity 仍是原生版
@@ -171,6 +171,21 @@ PIN 大卡（38 号等宽、字距 9，点按复制；过期时点按重新生�
 柔光本来是给液态玻璃 Dock 折射用的，去掉后 Dock 靠自身的高光边、内阴影和选中块维持层次，黑色底上实测就一块中性灰玻璃（均值 RGB 42,42,42），不再泛蓝。
 
 实测：左侧 x=10 整列纯黑（0,0,0），页面四边留白全部 `#000000`。
+
+## 2.4.6 去掉 Dock 的手指按点高光
+
+原实现里 `liquid_dock.dart` 在手势层下面叠了一层 `TouchGlowPainter`：以 `_touchPos` 为圆心、半径 `size.shortestSide * 1.6` 画一个 `BlendMode.plus` 的白色径向渐变，强度由 `_touchPress` 弹簧（`GlassSpringSpec.press`，1.0/1000/0.001）驱动，α 取 `palette.touchGlowAlpha`（深色 0.10 / 浅色 0.22）。效果是手指按下去时按点周围泛一圈白光。
+
+已整层删除：
+
+- `liquid_dock.dart`：删 `_touchPress` 弹簧、`_onTick` 里的 `| _touchPress.step(dt)`、`_onTapDown/_onTapUp/_onTapCancel/_onDragStart` 四处 `animateTo`，以及「手指按点高光」的 `Positioned.fill(CustomPaint(TouchGlowPainter(...)))`。`_touchPos` 保留（`_indexAt` 用）。
+- `glass_painters.dart`：删 `TouchGlowPainter` 类与随之无用的 `import 'dart:ui' as ui;`。
+- `glass_tokens.dart`：删 `touchGlowAlpha`。
+
+按下反馈保留：`_drag.pressDown()` 仍让选中胶囊放大到 `1.08`、投影与内阴影加深，只是不再在按点打光。
+
+验证（同一页按两处不同 x，比较整条 Dock 的横向亮度剖面）：按住 x=540 与按住 x=850 得到**完全相同**的剖面 `18.4 / 17.5 / 18.2 / 20.4 / 24.3 / 57.x / 23.9 / 25.8 / 25.8 / 24.8 / 21.5 / 17.0 / 11.9 / 9.1 / 8.0 / 9.0`，说明亮的部分不再跟随手指位置，中段那点抬升来自胶囊放大与条体变高（`barPressGrowPx = 16`），不是高光。
+
 ## 实测（Redmi K20 Pro / Android 11）
 
 - 启动即深色 iOS 风格首页：VANTA Remote 品牌头、渐变 Hero「跨越距离，触手可及」、两张动作卡（开始远程控制 / 被控模式）、设备状态指标、最近连接空态
@@ -334,7 +349,7 @@ lib/main.dart                  _ProfileTab / _InfoRow / _LinkRow / _AmbientGlowP
 | `lib/vanta_liquid_dock.dart` | 只 `export`，`main.dart` 的 import 不用改 |
 | `lib/glass/glass_tokens.dart` | `GlassMetrics`（尺寸）/ `GlassSpringSpec`（弹簧）/ `GlassPalette`（配色） |
 | `lib/glass/damped_drag.dart` | `Spring` 阻尼谐振子、`_VelocityTracker`、`DampedDrag`、`PanelSway` |
-| `lib/glass/glass_painters.dart` | `CapsuleClipper` / `RRectClipper` / `BarSurfacePainter` / `PillSurfacePainter` / `AmbientBloomPainter` / `TouchGlowPainter` |
+| `lib/glass/glass_painters.dart` | `CapsuleClipper` / `RRectClipper` / `BarSurfacePainter` / `PillSurfacePainter` / `AmbientBloomPainter`（`TouchGlowPainter` 已于 2.4.6 删除） |
 | `lib/glass/liquid_dock.dart` | `VantaDockItem` + `VantaLiquidDock` 装配 |
 
 ### 三层渲染（与源码一一对应）

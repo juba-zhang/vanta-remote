@@ -82,7 +82,6 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     with SingleTickerProviderStateMixin {
   late DampedDrag _drag;
   final PanelSway _sway = PanelSway();
-  final Spring _touchPress = Spring(GlassSpringSpec.press);
 
   late final Ticker _ticker = createTicker(_onTick);
   Duration _lastElapsed = Duration.zero;
@@ -135,7 +134,7 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     if (dt.isNaN || dt <= 0) dt = 1 / 60;
     if (dt > 1 / 30) dt = 1 / 30;
 
-    final bool alive = _drag.step(dt) | _sway.step(dt) | _touchPress.step(dt);
+    final bool alive = _drag.step(dt) | _sway.step(dt);
     if (mounted) setState(() {});
     if (!alive) {
       _ticking = false;
@@ -160,7 +159,6 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
   void _onTapDown(TapDownDetails d) {
     _touchPos = d.localPosition;
     _drag.pressDown();
-    _touchPress.animateTo(1);
     _kick();
   }
 
@@ -174,20 +172,17 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     }
     _emit(i);
     _drag.releaseUp();
-    _touchPress.animateTo(0);
     _kick();
   }
 
   void _onTapCancel() {
     _drag.releaseUp();
-    _touchPress.animateTo(0);
     _kick();
   }
 
   void _onDragStart(DragStartDetails d) {
     _touchPos = d.localPosition;
     _drag.pressDown();
-    _touchPress.animateTo(1);
     _kick();
   }
 
@@ -206,7 +201,6 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     _emit(idx);
     _drag.releaseUp();
     _sway.offset.animateTo(0);
-    _touchPress.animateTo(0);
     _kick();
   }
 
@@ -386,18 +380,6 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
           ),
         ),
 
-        // 手指按点高光
-        Positioned.fill(
-          child: IgnorePointer(
-            child: CustomPaint(
-              painter: TouchGlowPainter(
-                palette: p,
-                position: _touchPos,
-                press: _touchPress.value,
-              ),
-            ),
-          ),
-        ),
 
         // 手势层
         Positioned.fill(

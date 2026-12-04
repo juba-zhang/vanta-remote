@@ -1,7 +1,5 @@
 import 'dart:math' as math;
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 
 import 'glass_tokens.dart';
@@ -279,42 +277,4 @@ class GlassPillPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant GlassPillPainter oldDelegate) =>
       oldDelegate.press != press || oldDelegate.palette.isDark != palette.isDark;
-}
-
-/// 手指按点上的径向高光（InteractiveHighlight）。
-class TouchGlowPainter extends CustomPainter {
-  const TouchGlowPainter({
-    required this.palette,
-    required this.position,
-    required this.press,
-  });
-
-  final GlassPalette palette;
-  final Offset position;
-  final double press;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (press <= 0.01) return;
-    final double radius = size.shortestSide * 1.6;
-    canvas.drawCircle(
-      position,
-      radius,
-      Paint()
-        ..blendMode = BlendMode.plus
-        ..shader = ui.Gradient.radial(
-          position,
-          radius,
-          [
-            Colors.white.withOpacity(palette.touchGlowAlpha * press),
-            Colors.white.withOpacity(0),
-          ],
-          [0.0, 1.0],
-        ),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant TouchGlowPainter oldDelegate) =>
-      oldDelegate.press != press || oldDelegate.position != position;
 }

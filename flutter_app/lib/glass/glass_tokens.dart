@@ -160,7 +160,4 @@ class GlassPalette {
 
   /// 徽标描边（和玻璃底色对齐，避免徽标浮在玻璃上）。
   Color get badgeRing => isDark ? const Color(0xFF1A1B20) : Colors.white;
-
-  /// 手指按点上的径向高光。
-  double get touchGlowAlpha => isDark ? 0.10 : 0.22;
 }
