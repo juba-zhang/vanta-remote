@@ -448,7 +448,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                 ctrl: widget.ctrl,
                 onToast: _showToast,
                 onSwitchTab: (idx) => setState(() => _tabIndex = idx),
-                onOpenHost: _openHost,
               ),
               _DevicesTab(
                 palette: p,
@@ -470,6 +469,7 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                         themeCtrl: widget.themeCtrl,
                         ctrl: widget.ctrl,
                         onToast: _showToast,
+                        onOpenHost: _openHost,
                       ),
                     ),
                   );
@@ -526,7 +526,6 @@ class _DashboardTab extends StatefulWidget {
   final VantaController ctrl;
   final ValueChanged<String> onToast;
   final ValueChanged<int> onSwitchTab;
-  final VoidCallback onOpenHost;
 
   const _DashboardTab({
     required this.palette,
@@ -534,7 +533,6 @@ class _DashboardTab extends StatefulWidget {
     required this.ctrl,
     required this.onToast,
     required this.onSwitchTab,
-    required this.onOpenHost,
   });
 
   @override
@@ -925,19 +923,6 @@ class _DashboardTabState extends State<_DashboardTab> {
                   unit: '零拷贝',
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GestureDetector(
-                  onTap: widget.onOpenHost,
-                  child: _MetricTile(
-                    palette: p,
-                    label: '高级被控',
-                    value: '配置',
-                    unit: 'Root/权限 →',
-                    highlight: true,
-                  ),
-                ),
-              ),
             ],
           ),
 
@@ -1032,14 +1017,12 @@ class _MetricTile extends StatelessWidget {
   final String label;
   final String value;
   final String unit;
-  final bool highlight;
 
   const _MetricTile({
     required this.palette,
     required this.label,
     required this.value,
     required this.unit,
-    this.highlight = false,
   });
 
   @override
@@ -1061,7 +1044,7 @@ class _MetricTile extends StatelessWidget {
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w700,
-              color: highlight ? palette.accent : palette.textPrimary,
+              color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 1),
@@ -1418,11 +1401,13 @@ class _SettingsScreen extends StatelessWidget {
   final VantaThemeController themeCtrl;
   final VantaController ctrl;
   final ValueChanged<String> onToast;
+  final VoidCallback onOpenHost;
 
   const _SettingsScreen({
     required this.themeCtrl,
     required this.ctrl,
     required this.onToast,
+    required this.onOpenHost,
   });
 
   @override
@@ -1469,6 +1454,7 @@ class _SettingsScreen extends StatelessWidget {
                     themeCtrl: themeCtrl,
                     ctrl: ctrl,
                     onToast: onToast,
+                    onOpenHost: onOpenHost,
                     embedded: true,
                   ),
                 ),
@@ -1489,6 +1475,9 @@ class _SettingsTab extends StatefulWidget {
   final VantaController ctrl;
   final ValueChanged<String> onToast;
 
+  /// 打开被控端页（2.4.9 起「高级被控」入口从首页挪到这里）
+  final VoidCallback onOpenHost;
+
   /// 作为独立页面（从「我的」右上角推进来）时不再画自己的标题与安全区留白。
   final bool embedded;
 
@@ -1497,6 +1486,7 @@ class _SettingsTab extends StatefulWidget {
     required this.themeCtrl,
     required this.ctrl,
     required this.onToast,
+    required this.onOpenHost,
     this.embedded = false,
   });
 
@@ -1547,6 +1537,57 @@ class _SettingsTabState extends State<_SettingsTab> {
           ),
           const SizedBox(height: 16),
         ],
+
+        // 高级被控入口（2.4.9 起从首页快捷指标条挪进来）
+        GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            widget.onOpenHost();
+          },
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            decoration: BoxDecoration(
+              color: p.card,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: p.border),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: p.accentSoft,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: Icon(CupertinoIcons.bolt_horizontal_circle_fill, size: 20, color: p.accent),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '高级被控',
+                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.textPrimary),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        ctrl.hostRunning
+                            ? '被控服务运行中 · 验证码 ${ctrl.verifyCode}'
+                            : 'Root 注入、权限与传输方式等被控端设置',
+                        style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(CupertinoIcons.chevron_forward, size: 18, color: p.textMuted),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 14),
 
         // 中继网络设置卡片
         Container(

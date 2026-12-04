@@ -111,6 +111,7 @@ Flutter 3.24 的 Cupertino 差异（写的时候踩的）：`CupertinoButton` �
 
 首页「高级被控 → 配置」原本跳原生 `HostActivity`（967 行、`Ui.kt` 旧控件），是最后一个格格不入的页面。
 2.4.4 用 `lib/host_screen.dart` 整页重写，接口和字段都以原生那套为唯一事实来源，原生 `HostActivity` 保留但不从主界面进入。
+（这一格在 2.4.9 已从首页遥测条挪进设置页顶部，见文末。）
 
 被控端桥接（返回都是 `Map`，失败为 `{ok:false, err}`）：
 
@@ -601,3 +602,28 @@ Flutter 的通道跳原生 Activity 时默认是系统转场，各 ROM 表现不
 | 设置页截图逐行扫描 | 只剩两张卡：y 250–802（中继服务器/端口）与 y 841–1465（画面编码 / 外观主题 / 自动锁屏），1465 以下到手势条之间整片纯背景，原按钮位置无任何文字 |
 | 冷启动 + logcat | 无 `FATAL` / `E/flutter`；Dock 三格切换、我的页、进设置页、返回都正常 |
 | 首页对比 2.4.7 | 同一张 `控制` 页截图逐块亮度一致，改动没有波及首页 |
+
+## 2.4.9 首页「高级被控」入口移进设置页
+
+`控制` 页验证码卡下面那条遥测指标原本是三格并排：`在线节点` / `硬件解码` / `高级被控`，第三格写着「配置 · Root/权限 →」，
+点了跳被控端页。被控端属于「配一次就不常动」的设置类入口，留在首页占着最显眼的一格不合适，这一版把它整格挪进设置页：
+
+| 位置 | 改动 |
+| --- | --- |
+| `flutter_app/lib/main.dart` `_DashboardTab` | 遥测行只剩 `在线节点` + `硬件解码` 两格（`Expanded` 各占一半）；`_DashboardTab` 的 `onOpenHost` 字段与构造参数一并删除，`_MetricTile` 的 `highlight` 参数随之删除（唯一使用者就是被删的那格） |
+| `flutter_app/lib/main.dart` `_SettingsScreen` / `_SettingsTab` | 两个类都新增 `required VoidCallback onOpenHost`，由 Shell 传入 `_openHost`（和账号页一样，返回后 `syncNativeState()`） |
+| `flutter_app/lib/main.dart` 设置页列表 | 列表最上方新增一张入口卡：`accentSoft` 圆形底 + `bolt_horizontal_circle_fill` 图标、标题「高级被控」、副标题运行中显示「被控服务运行中 · 验证码 xxxxxx」否则「Root 注入、权限与传输方式等被控端设置」、右侧 `chevron_forward`；整卡 `GestureDetector` + `HapticFeedback.selectionClick()` 后打开 `HostScreen` |
+
+设置页现在的顺序：**高级被控** → 中继服务器节点 → 视频解码与交互。
+
+### 验证（红米 `76d20fd8`，1080x2340，2.4.9 / versionCode 46）
+
+| 项目 | 结果 |
+| --- | --- |
+| `flutter analyze --no-pub` | No issues found（删 `highlight` 前先报了一条 `unused_element`，删掉后清零） |
+| APK 体积 | 47.2 MB（49,521,536 B），与 2.4.8 基本持平 |
+| 首页遥测行 | `_ascii.py` 亮度图同一行只剩两块（2.4.7 同位置是三块），列边界为两等分 |
+| 设置页 | 三张卡：y 260–450（高级被控入口）、490–1030（中继服务器）、1080–1690（视频解码与交互）；入口卡内可见 `accent` 蓝色（57,126,255）图标块与右侧 `chevron_forward` |
+| 点入口卡 | 进入 `HostScreen`（底部蓝色「启动/停止被控服务」大按钮、被控开关与选项卡都在），`adb shell input keyevent 4` 返回后仍是设置页 |
+| 冷启动 + logcat | 无 `FATAL` / `E/flutter` / `PlatformException` |
+| 主题 | 深色下卡片 `#1C1D22`、页面纯黑，与 2.4.8 一致 |
