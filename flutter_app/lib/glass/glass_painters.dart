@@ -170,15 +170,18 @@ class GlassBarShadowPainter extends CustomPainter {
       oldDelegate.palette.isDark != palette.isDark;
 }
 
-/// 玻璃外框：竖向明暗 + 顶部镜面高光 + 上下收边。
+/// 玻璃外框：竖向明暗 + 上下收边。
 ///
 /// 这一层画在 [BackdropFilter] *之上*，所以它做的不是「模糊」，而是
-/// 让那层模糊看起来有厚度、有倒角、有反光。
+/// 让那层模糊看起来有厚度、有倒角。
+///
+/// 2.4.10 起不再画顶部镜面高光（那条横贯上半部的亮弧）：纯黑/浅灰页面上它
+/// 只是「一块反光」，把栏体上半截提亮成一圈白边，反而让玻璃看起来像塑料。
+/// 现在只留竖向明暗 + 描边，哑光磨砂感。
 class GlassBarPainter extends CustomPainter {
-  const GlassBarPainter({required this.palette, required this.press});
+  const GlassBarPainter({required this.palette});
 
   final GlassPalette palette;
-  final double press;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -207,25 +210,9 @@ class GlassBarPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // 3. 顶部镜面高光：上半部分一条横向的亮弧。
-    final Rect spec = Rect.fromLTWH(
-      rect.width * 0.10,
-      -rect.height * 0.55,
-      rect.width * 0.80,
-      rect.height * 1.1,
-    );
-    canvas.drawOval(
-      spec,
-      Paint()
-        ..color = palette.barSpecular.withOpacity(
-          palette.barSpecular.opacity * (0.30 + 0.26 * press),
-        )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
-    );
-
     canvas.restore();
 
-    // 4. 一圈 1px 描边：浅色下是深色发丝线（白描边压在白色栏体上等于没有），
+    // 3. 一圈 1px 描边：浅色下是深色发丝线（白描边压在白色栏体上等于没有），
     //    深色下仍是上亮下暗的高光边。整条栏只有这一道边。
     canvas.drawRRect(
       rrect.deflate(0.6),
@@ -247,10 +234,10 @@ class GlassBarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant GlassBarPainter oldDelegate) =>
-      oldDelegate.press != press || oldDelegate.palette.isDark != palette.isDark;
+      oldDelegate.palette.isDark != palette.isDark;
 }
 
-/// 选中块：亮面玻璃 + 镜面高光 + 细描边 + 投影。
+/// 选中块：亮面玻璃 + 细描边 + 投影（2.4.10 起不再画镜面高光）。
 class GlassPillPainter extends CustomPainter {
   const GlassPillPainter({
     required this.palette,
@@ -293,22 +280,7 @@ class GlassPillPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // 3. 顶部镜面：贴着上沿的一条亮带。
-    canvas.drawOval(
-      Rect.fromLTWH(
-        rect.width * 0.06,
-        -rect.height * 0.62,
-        rect.width * 0.88,
-        rect.height * 1.05,
-      ),
-      Paint()
-        ..color = palette.pillSpecular.withOpacity(
-          palette.pillSpecular.opacity * (0.55 + 0.25 * press),
-        )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-    );
-
-    // 4. 按下时的内阴影（源码 InnerShadow(radius = 8dp * progress)）。
+    // 3. 按下时的内阴影（源码 InnerShadow(radius = 8dp * progress)）。
     if (press > 0.02) {
       canvas.drawRRect(
         rrect.deflate(1.2),
@@ -327,7 +299,7 @@ class GlassPillPainter extends CustomPainter {
 
     canvas.restore();
 
-    // 5. 细描边。
+    // 4. 细描边。
     canvas.drawRRect(
       rrect.deflate(0.5),
       Paint()

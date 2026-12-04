@@ -627,3 +627,37 @@ Flutter 的通道跳原生 Activity 时默认是系统转场，各 ROM 表现不
 | 点入口卡 | 进入 `HostScreen`（底部蓝色「启动/停止被控服务」大按钮、被控开关与选项卡都在），`adb shell input keyevent 4` 返回后仍是设置页 |
 | 冷启动 + logcat | 无 `FATAL` / `E/flutter` / `PlatformException` |
 | 主题 | 深色下卡片 `#1C1D22`、页面纯黑，与 2.4.8 一致 |
+
+## 2.4.10 取消 Dock 玻璃的镜面反光
+
+需求：Dock 那条玻璃看着「在反光」，去掉。
+
+改动（Glass 只有 4 个文件，反光只来自两个椭圆）：
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/glass/glass_painters.dart` | `GlassBarPainter` 删掉横贯栏体上半部的镜面椭圆（`barSpecular`，`Rect.fromLTWH(w*0.10, -h*0.55, w*0.80, h*1.1)`，blur 6，透明度 0.30/0.92），顺带删掉只为它服务的 `press` 字段；`GlassPillPainter` 删掉选中块上沿那条亮带（`pillSpecular`，blur 3，0.55/0.60） |
+| `flutter_app/lib/glass/glass_tokens.dart` | 删除 `barSpecular` / `pillSpecular` 两个色板项（反光没了，留着只会诱人再画回去） |
+| `flutter_app/lib/glass/liquid_dock.dart` | 调用改为 `GlassBarPainter(palette: p)`；层级图注释去掉「镜面」 |
+
+保留的（这些不是反光，是玻璃的形）：竖向明暗（`barGradientTop/Bottom`，顶部亮、底部压暗）与 1px 描边（`barStrokeTop/Bottom`，深色下上亮下暗、浅色下是深色发丝线）—— 删掉它们整条栏会和纯黑页面糊在一起。
+
+### 验证（红米 `76d20fd8`，1080x2340，2.4.10 / versionCode 47）
+
+Dock 物理位置 y 2103–2273，取栏体空白处 x 300–780 的行平均亮度：
+
+| 位置 | 2.4.9 | 2.4.10 | 说明 |
+| --- | --- | --- | --- |
+| 顶边 y=2104 | 108 | 93 | 只剩 1px 描边（白 .30 压在栏体上 ≈ 93） |
+| 栏体 y=2108 | 43 | 22 | 镜面椭圆原来给整个上半部加了约 +22 亮度 |
+| 栏体 y=2120 | 47 | 23 | — |
+| 选中块上沿 y=2116 | 127 | 83 | 选中块亮带（白 .55）已删，只剩填充 + accent 图标 |
+| 栏体下部 y=2200 | 35 | 33 | 本来就没反光，基本不变 |
+
+| 项目 | 结果 |
+| --- | --- |
+| `flutter analyze --no-pub` | No issues found |
+| APK 体积 | 47.2 MB，与 2.4.9 持平 |
+| 浅色主题 | 页面 `#F2F2F7`、Dock 顶边为深色发丝线（229），栏内 245–247，不再有白色亮弧；`out\v250-dock-cmp-light.png` 为 2.4.7 与 2.4.10 的浅色 Dock 上下对比 |
+| 冷启动 + logcat | 无 `FATAL` / `E/flutter` / `PlatformException` |
+| 主题 | 验证后已切回深色（用户原设置） |

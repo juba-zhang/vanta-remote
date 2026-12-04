@@ -115,10 +115,6 @@ class GlassPalette {
   Color get barEdgeGlow =>
       isDark ? Colors.white.withOpacity(0.075) : Colors.white.withOpacity(0.55);
 
-  /// 顶部镜面高光线。
-  Color get barSpecular =>
-      isDark ? Colors.white.withOpacity(0.30) : Colors.white.withOpacity(0.92);
-
   /// 底部收边的暗线。
   Color get barHairlineBottom =>
       isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.13);
@@ -150,9 +146,7 @@ class GlassPalette {
   Color get pillStroke =>
       isDark ? Colors.white.withOpacity(0.24) : Colors.black.withOpacity(0.07);
 
-  Color get pillSpecular =>
-      isDark ? Colors.white.withOpacity(0.55) : Colors.white.withOpacity(0.60);
-
+  /// 选中块外投影（2.4.10 起去掉了镜面高光，只靠填充 + 描边分层）。
   Color get pillShadow =>
       isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.13);
 

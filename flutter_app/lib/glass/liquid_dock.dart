@@ -33,7 +33,7 @@ class VantaDockItem {
 ///
 /// ```text
 /// L0  真实页面内容   —— 列表滑到栏下时被 L1 采到
-/// L1  栏体玻璃       —— blur(22) + 薄白 + 竖向明暗 + 镜面 + 细描边
+/// L1  栏体玻璃       —— blur(22) + 薄白 + 竖向明暗 + 细描边（无镜面反光）
 ///        ├ 选中块高亮  —— 同一层内，上亮下暗 + 细描边
 ///        └ 图标行      —— 底层灰、选中黄行裁到选中块内变 accent
 /// ```
@@ -326,11 +326,11 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
                     ),
                   ),
 
-                  // 3. 表面：竖向明暗、顶部镜面、一圈细描边
+                  // 3. 表面：竖向明暗、一圈细描边（不再有顶部镜面高光）
                   Positioned.fill(
                     child: IgnorePointer(
                       child: CustomPaint(
-                        painter: GlassBarPainter(palette: p, press: press),
+                        painter: GlassBarPainter(palette: p),
                       ),
                     ),
                   ),
