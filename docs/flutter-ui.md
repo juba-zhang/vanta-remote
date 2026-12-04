@@ -115,6 +115,22 @@ java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.rem
 
 排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
 
+## 2.3.8 让开手势导航的小白条
+
+用户反馈：「安卓的小白条会遮挡住 dock 栏」。
+
+Dock 原来固定贴在 `bottom: 0`，只留 `bottomGap`（6dp），而系统手势条本身要占掉底部一块安全区，所以那一截被系统画的横线压住，滑动手势也容易被系统抢走。
+
+修法是读 `MediaQuery.viewPadding.bottom`：
+
+```dart
+final double systemInset = MediaQuery.of(context).viewPadding.bottom;
+final double gap = widget.bottomGap + systemInset;
+```
+
+- 整条 Dock 抬到安全区之上，`SizedBox` 高度同步 + gap
+- 本机（Redmi K20 Pro）实测 `viewPadding.bottom = 16dp`：Dock 从 `y 2148..2313` 抬到 `2104..2274`，白色手势条在 `y 2315` 附近，两者不再重叠
+- 因为 `SafeArea` 会清掉 `padding` 但保留 `viewPadding`，所以用的是 `viewPadding` —— 页面本身还是边到边铺满，只有 Dock 让位
 ## 2.3.7 只有一份内容，放大来自镜片
 
 用户原话：「液体需要的是放大效果，不是在液体上再加一层选项」。

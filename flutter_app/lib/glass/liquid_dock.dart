@@ -216,9 +216,14 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
   Widget build(BuildContext context) {
     final GlassPalette p = GlassPalette(widget.isDark);
     final double barH = widget.height;
+    // 手势导航的「小白条」有自己的安全区，Dock 必须抬到它上面去，
+    // 否则会被系统那条横线压住、还会抢掉它的上滑手势。
+    final EdgeInsets viewPadding = MediaQuery.of(context).viewPadding;
+    final double systemInset = viewPadding.bottom;
+    final double gap = widget.bottomGap + systemInset;
 
     return SizedBox(
-      height: barH + widget.bottomGap,
+      height: barH + gap,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
