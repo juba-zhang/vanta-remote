@@ -99,8 +99,14 @@ function Invoke-TauriBuild {
     Push-Location (Join-Path $RepoRoot 'pc-tauri')
     try {
         $log = Join-Path $RepoRoot 'out\tauri-build-publish.log'
-        & npx --yes '@tauri-apps/cli@^2' build 2>&1 | Tee-Object -FilePath $log | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "Tauri 构建失败（exit $LASTEXITCODE），见 out\tauri-build-publish.log" }
+        $prevErr = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & npx --yes '@tauri-apps/cli@^2' build 2>&1 | Tee-Object -FilePath $log | Out-Host
+            $buildCode = $LASTEXITCODE
+        }
+        finally { $ErrorActionPreference = $prevErr }
+        if ($buildCode -ne 0) { throw "Tauri 构建失败（exit $buildCode），见 out\tauri-build-publish.log" }
     }
     finally { Pop-Location }
 
@@ -131,8 +137,16 @@ function Invoke-FlutterBuild {
     Push-Location (Join-Path $RepoRoot 'flutter_app')
     try {
         $log = Join-Path $RepoRoot 'out\flutter-build-publish.log'
-        & $flutter build apk --release 2>&1 | Tee-Object -FilePath $log | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw "Flutter 构建失败（exit $LASTEXITCODE），见 out\flutter-build-publish.log" }
+        # flutter.bat 会往 stderr 打进度（例如 git fetch --tags 失败），Stop 偏好下会被包成
+        # NativeCommandError 直接终止脚本，这里临时放宽成 Continue，只认退出码。
+        $prevErr = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $flutter build apk --release 2>&1 | Tee-Object -FilePath $log | Out-Host
+            $buildCode = $LASTEXITCODE
+        }
+        finally { $ErrorActionPreference = $prevErr }
+        if ($buildCode -ne 0) { throw "Flutter 构建失败（exit $buildCode），见 out\flutter-build-publish.log" }
     }
     finally { Pop-Location }
 
