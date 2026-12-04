@@ -12,7 +12,7 @@ flutter_app/
   lib/glass/glass_tokens.dart           尺寸 / 弹簧 / 配色令牌（对齐 Kyant 源码）
   lib/glass/damped_drag.dart            弹簧积分、拖拽位移、甩动
   lib/glass/glass_painters.dart         高光边、内阴影、色散、环境光
-  lib/glass/liquid_dock.dart            Dock 组件装配（2.3.4 四格：控制/设备/设置/我的）
+  lib/glass/liquid_dock.dart            Dock 组件装配（2.4.0 三格：控制/设备/我的）
   android/                              独立 Gradle 工程（applicationId com.vanta.remote）
     app/src/main/AndroidManifest.xml    启动页 = FlutterMainActivity，其余 Activity 仍是原生版
     app/src/main/java/.../FlutterMainActivity.kt   MethodChannel "vanta/native"
@@ -371,4 +371,26 @@ Kyant 把隐藏的 accent 着色层录制成 backdrop 塞进胶囊；Flutter 里
 | 输入设备识别码登录 | 首页头部胶囊、设备页空态、我的页账号卡（3 处） | 只留 我的 → 账号卡（设备页空态保留，是未登录时的引导） |
 | 被控服务开关 / 设备识别码 / 连接验证码 / 刷新 / 分享邀请 | 首页"允许控制本机"卡、我的页本机卡（2 份） | 只留 首页"允许控制本机"卡（功能最全，含分享邀请） |
 
-首页头部因此只剩 Logo 与标题；我的页只剩账号卡与"版本"一行。顺带删掉了随之失效的 _InfoRow 组件与 _copy 辅助方法，lutter analyze 零告警。
+首页头部因此只剩 Logo 与标题；我的页只剩账号卡与"版本"一行。顺带删掉了随之失效的 _InfoRow 组件与 _copy 辅助方法，flutter analyze 零告警。
+
+
+## 2.4.0 设置搬进「我的」右上角
+
+Dock 从四格收敛回三格（控制 / 设备 / 我的），设置改成「我的」页标题右侧的圆形齿轮按钮，点击后
+`Navigator.push` 一个独立设置页 —— 设置本就是低频页面，占一格 Dock 不划算。
+
+- `lib/main.dart` 的 `_VantaShellState.build`：`IndexedStack` 从 4 个子页减到 3 个，`items` 去掉「设置」。
+- `_ProfileTab` 新增 `onOpenSettings` 回调，标题行改为 `Text('我的') + Spacer() + 38dp 圆形齿轮按钮`。
+- 新增 `_SettingsScreen`：`AnimatedBuilder(animation: Listenable.merge([themeCtrl, ctrl]))` 包住
+  `Scaffold`，顶部 48dp 返回条（`CupertinoIcons.chevron_back` + 居中「设置」），正文复用 `_SettingsTab`。
+  必须同时监听两个 Notifier，否则在设置页里切主题、换编码器不会原地重绘（路由的 widget 是缓存的）。
+- `_SettingsTab` 新增 `embedded` 参数：为 true 时不再画自己的「偏好设置」大标题与安全区留白，避免与返回条重复。
+
+实测（红米 `76d20fd8`，1080x2340）：
+
+| 项目 | 结果 |
+| --- | --- |
+| Dock 三格中心 | x `209 / 539 / 869`（`(364-8)/3` 均分） |
+| 齿轮按钮 | `x 890..1040 / y 140..235`，38dp 圆 |
+| 进设置页 | 设置内容从 y 585 起，底部无 Dock |
+| 返回 | 点左上箭头回到「我的」，Dock 仍在、选中项不变 |
