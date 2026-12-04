@@ -275,6 +275,16 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     return Stack(
       clipBehavior: Clip.none,
       children: [
+        // 外投影：画在胶囊裁剪之外，否则会被 ClipPath 吃掉（或反过来糊进栏体内部）。
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Transform.scale(
+              scale: barScale,
+              child: CustomPaint(painter: GlassBarShadowPainter(palette: p)),
+            ),
+          ),
+        ),
+
         // 唯一的一层玻璃：一次模糊 + 一层薄色 + 选中块高亮 + 描边，全部在同一个裁剪里
         Positioned.fill(
           child: Transform.scale(

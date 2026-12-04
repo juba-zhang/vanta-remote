@@ -101,7 +101,76 @@ class ExcludeRRectClipper extends CustomClipper<Path> {
       oldClipper.rect != rect || oldClipper.radius != radius;
 }
 
-/// 玻璃外框：外投影 + 竖向明暗 + 顶部镜面高光 + 上下收边。
+/// 只画在形状**外侧**的投影。
+///
+/// 直接 `drawRRect` 一个「填充 + 模糊」的话，模糊会把阴影渗进形状内部，
+/// 等于给玻璃底面糊了一层灰。深色主题下这层灰还算「有厚度」，浅色主题下
+/// 就是脏：栏体本该比页面白，结果被压成 `#D2D3D6`，白色选中块也跟着糊掉。
+/// 这里用 `evenOdd` 把形状内部挖空再画，阴影只落在外面。
+void paintOuterShadow(
+  Canvas canvas,
+  RRect rrect, {
+  required Color color,
+  required double blur,
+  required double dy,
+  double spread = 56,
+}) {
+  if (color.opacity <= 0) return;
+  final Path outside = Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(rrect.outerRect.inflate(spread))
+    ..addRRect(rrect);
+  canvas.save();
+  canvas.clipPath(outside);
+  canvas.drawRRect(
+    rrect.shift(Offset(0, dy)),
+    Paint()
+      ..color = color
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur),
+  );
+  canvas.restore();
+}
+
+/// 栏体的外投影。
+///
+/// 必须画在 [CapsuleClipper] 之外、并且只落在形状外面：画在里面会被裁掉
+/// （之前就是画在里面，结果阴影全糊在玻璃自己身上，浅色主题下把栏体压成
+/// 一条脏灰）；画在外面又会被胶囊裁剪吃掉。所以单独一层，画在裁剪之前。
+class GlassBarShadowPainter extends CustomPainter {
+  const GlassBarShadowPainter({required this.palette});
+
+  final GlassPalette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Rect rect = Offset.zero & size;
+    final RRect rrect = RRect.fromRectAndRadius(
+      rect,
+      Radius.circular(size.height / 2),
+    );
+    // 一层扩散（交代离地高度）+ 一层贴边（交代边缘）。
+    paintOuterShadow(
+      canvas,
+      rrect,
+      color: palette.barShadow,
+      blur: 15,
+      dy: 9,
+    );
+    paintOuterShadow(
+      canvas,
+      rrect.deflate(1),
+      color: palette.barShadowEdge,
+      blur: 5,
+      dy: 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant GlassBarShadowPainter oldDelegate) =>
+      oldDelegate.palette.isDark != palette.isDark;
+}
+
+/// 玻璃外框：竖向明暗 + 顶部镜面高光 + 上下收边。
 ///
 /// 这一层画在 [BackdropFilter] *之上*，所以它做的不是「模糊」，而是
 /// 让那层模糊看起来有厚度、有倒角、有反光。
@@ -117,13 +186,7 @@ class GlassBarPainter extends CustomPainter {
     final double radius = size.height / 2;
     final RRect rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
 
-    // 1. 外投影：浮起来的玻璃才有的那圈柔和暗边（画在框外，不裁剪）。
-    canvas.drawRRect(
-      rrect.shift(const Offset(0, 5)),
-      Paint()
-        ..color = palette.barShadow
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
-    );
+    // 1. 外投影画在裁剪外面的 [GlassBarShadowPainter] 上，这里不再画。
 
     canvas.save();
     canvas.clipRRect(rrect);
@@ -162,7 +225,8 @@ class GlassBarPainter extends CustomPainter {
 
     canvas.restore();
 
-    // 4. 一圈 1px 描边：顶部亮、底部暗。整条栏只有这一道边，不再有内壁亮带。
+    // 4. 一圈 1px 描边：浅色下是深色发丝线（白描边压在白色栏体上等于没有），
+    //    深色下仍是上亮下暗的高光边。整条栏只有这一道边。
     canvas.drawRRect(
       rrect.deflate(0.6),
       Paint()
@@ -172,11 +236,9 @@ class GlassBarPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            palette.barSpecular.withOpacity(
-              palette.barSpecular.opacity * 0.75,
-            ),
-            palette.barSpecular.withOpacity(0.05),
-            palette.barHairlineBottom,
+            palette.barStrokeTop,
+            palette.barStrokeTop.withOpacity(palette.barStrokeTop.opacity * 0.7),
+            palette.barStrokeBottom,
           ],
           stops: const [0.0, 0.42, 1.0],
         ).createShader(rect.deflate(0.6)),
@@ -206,14 +268,15 @@ class GlassPillPainter extends CustomPainter {
       Radius.circular(size.height / 2),
     );
 
-    // 1. 投影：胶囊比栏体亮，必须有一点投影才浮得起来。
-    canvas.drawRRect(
-      rrect.shift(const Offset(0, 3)),
-      Paint()
-        ..color = palette.pillShadow.withOpacity(
-          palette.pillShadow.opacity * (0.55 + 0.45 * press),
-        )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
+    // 1. 投影：只落在胶囊外面，否则会把浅色主题的选中块糊成灰片。
+    paintOuterShadow(
+      canvas,
+      rrect,
+      color: palette.pillShadow.withOpacity(
+        palette.pillShadow.opacity * (0.55 + 0.45 * press),
+      ),
+      blur: 8,
+      dy: 3,
     );
 
     canvas.save();

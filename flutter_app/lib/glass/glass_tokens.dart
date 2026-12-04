@@ -102,58 +102,71 @@ class GlassPalette {
 
   /// 玻璃底色：只给一点点，主要靠模糊后的内容撑起来。
   Color get barFill =>
-      isDark ? Colors.white.withOpacity(0.055) : Colors.white.withOpacity(0.55);
+      isDark ? Colors.white.withOpacity(0.055) : Colors.white.withOpacity(0.74);
 
   /// 玻璃内部的竖向明暗（顶部更亮，底部压暗，制造厚度）。
   /// 幅度刻意压得很小 —— iOS 的深色玻璃几乎是平的，明暗只用来交代厚度。
   Color get barGradientTop =>
-      isDark ? Colors.white.withOpacity(0.042) : Colors.white.withOpacity(0.34);
+      isDark ? Colors.white.withOpacity(0.042) : Colors.white.withOpacity(0.26);
   Color get barGradientBottom =>
-      isDark ? Colors.black.withOpacity(0.10) : Colors.black.withOpacity(0.05);
+      isDark ? Colors.black.withOpacity(0.12) : Colors.black.withOpacity(0.035);
 
   /// 边缘一圈的亮带（比中间亮，像玻璃的倒角）。
   Color get barEdgeGlow =>
-      isDark ? Colors.white.withOpacity(0.075) : Colors.white.withOpacity(0.50);
+      isDark ? Colors.white.withOpacity(0.075) : Colors.white.withOpacity(0.55);
 
   /// 顶部镜面高光线。
   Color get barSpecular =>
-      isDark ? Colors.white.withOpacity(0.30) : Colors.white.withOpacity(0.95);
+      isDark ? Colors.white.withOpacity(0.30) : Colors.white.withOpacity(0.92);
 
   /// 底部收边的暗线。
   Color get barHairlineBottom =>
-      isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.10);
+      isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.13);
 
   /// 外投影。
   Color get barShadow =>
-      isDark ? Colors.black.withOpacity(0.42) : Colors.black.withOpacity(0.16);
+      isDark ? Colors.black.withOpacity(0.55) : Colors.black.withOpacity(0.15);
+
+  /// 贴着边缘那一圈更实的阴影（投影的「接触面」）。
+  Color get barShadowEdge =>
+      isDark ? Colors.black.withOpacity(0.45) : Colors.black.withOpacity(0.09);
+
+  /// 外框描边（上 / 下）。
+  ///
+  /// 深色玻璃靠白色高光边交代厚度；浅色玻璃反过来 —— 白边压在白色栏体上
+  /// 等于没画，必须用一条深色发丝线，否则整条栏和 `#F2F2F7` 页面糊在一起。
+  Color get barStrokeTop =>
+      isDark ? Colors.white.withOpacity(0.30) : Colors.black.withOpacity(0.07);
+  Color get barStrokeBottom =>
+      isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.15);
 
   // ---------- 选中块 ----------
 
   Color get pillFillTop =>
-      isDark ? Colors.white.withOpacity(0.13) : Colors.white.withOpacity(0.98);
+      isDark ? Colors.white.withOpacity(0.13) : const Color(0xFFF3F4F8);
   Color get pillFillBottom =>
-      isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.78);
+      isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFE7E9EF);
 
   Color get pillStroke =>
-      isDark ? Colors.white.withOpacity(0.24) : Colors.black.withOpacity(0.06);
+      isDark ? Colors.white.withOpacity(0.24) : Colors.black.withOpacity(0.07);
 
   Color get pillSpecular =>
-      isDark ? Colors.white.withOpacity(0.55) : Colors.white.withOpacity(0.90);
+      isDark ? Colors.white.withOpacity(0.55) : Colors.white.withOpacity(0.60);
 
   Color get pillShadow =>
-      isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.14);
+      isDark ? Colors.black.withOpacity(0.35) : Colors.black.withOpacity(0.13);
 
   /// 选中块按下时再加一点内阴影。
   Color get pillInnerShadow =>
-      isDark ? Colors.black.withOpacity(0.30) : Colors.black.withOpacity(0.10);
+      isDark ? Colors.black.withOpacity(0.30) : Colors.black.withOpacity(0.09);
 
   // ---------- 内容 ----------
 
   /// 未选中图标/文字。
-  Color get label => isDark ? Colors.white.withOpacity(0.62) : const Color(0xFF3C4250);
+  Color get label => isDark ? Colors.white.withOpacity(0.62) : const Color(0xFF5E6672);
   // 选中项不做染色，只靠放大 + 玻璃折射区分；给一个更亮的同色系即可。
   Color get labelSelected =>
-      isDark ? Colors.white.withOpacity(0.96) : const Color(0xFF10131A);
+      isDark ? Colors.white.withOpacity(0.96) : const Color(0xFF0B0E14);
 
   /// 徽标底色。
   Color get badge => isDark ? const Color(0xFFFF453A) : const Color(0xFFE8342A);
