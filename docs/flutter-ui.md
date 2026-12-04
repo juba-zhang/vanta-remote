@@ -27,8 +27,7 @@ flutter_app/
 |---|---|
 | `openController` | 打开 `ControllerActivity`，可带 host/port/pin/relay/deviceCode/tls |
 | `openHost` | 打开 `HostActivity`（内含 root 检查，**2.4.4 起主界面不再用**，改走 `lib/host_screen.dart`） |
-| `openAccount` | 打开原生 `AccountActivity`（**2.4.3 起主界面不再用**，仅旧版首页仍可进） |
-| `openLegacyHome` | 打开旧的 `MainActivity` |
+| `openAccount` | 打开原生 `AccountActivity`（**2.4.3 起主界面不再用**） |
 
 账号页桥接（2.4.3，返回都是 `Map`，失败为 `{ok:false, err}`）：
 

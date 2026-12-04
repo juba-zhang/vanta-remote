@@ -3,7 +3,7 @@
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
 > 目前维护的只有两端：**桌面端 0.10.1（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.4.8（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
-> 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、40 个 `.kt`。
+> 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、39 个 `.kt`。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
 **下载**：[桌面端 Tauri 0.10.1](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.1) · [安卓端 2.4.8（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.4.8)
@@ -230,7 +230,7 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 
 | 包 | 文件数 | 内容 |
 |---|---|---|
-| `ui/` | 9 | `ControllerActivity`（远控页：解码显示、触摸/键盘回传、文件、截屏、隐私黑屏）、`HostActivity`、`AccountActivity`、`MainActivity`、`Ui`（自绘设计系统）、`VideoPlayer`、`AudioPlayer`、`HistorySheet`、`BackTwice` |
+| `ui/` | 8 | `ControllerActivity`（远控页：解码显示、触摸/键盘回传、文件、截屏、隐私黑屏）、`HostActivity`、`AccountActivity`、`Ui`（自绘设计系统）、`VideoPlayer`、`AudioPlayer`、`HistorySheet`、`BackTwice` |
 | `host/` | 13 | `Session`（会话状态机）、`HostService`（前台服务 + 25s 心跳）、`HostCore`/`HostServer`/`RelayHost`、`Capturer`/`ScreenEncoder` 相关、`SpsParser`/`NalParser`、`RootShell`、`PrivacyCurtain`、`FileReceiver`、`PinGate` |
 | `net/` | 6 | `AccountClient`、`RelayClient`、`Link`、`Proto`、`MiniJson`、`FileSender` |
 | `root/` | 8 | `RootAgent`、`ScreenEncoder`、`AudioEncoder`、`JpegCapturer`、`InputInject`、`FileOps`、`ActivityThreadHolder`、`InjectorMain` |
