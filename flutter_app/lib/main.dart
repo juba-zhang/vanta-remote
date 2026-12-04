@@ -579,65 +579,6 @@ class _DashboardTabState extends State<_DashboardTab> {
                   ),
                 ],
               ),
-              const Spacer(),
-              // 账号状态按钮
-              GestureDetector(
-                onTap: ctrl.openAccountPage,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: p.card,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: ctrl.loggedIn ? p.success : p.textMuted,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        ctrl.loggedIn ? ctrl.username : '登录账号',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              // 主题切换按钮
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.lightImpact();
-                  widget.themeCtrl.toggle();
-                },
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: p.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: Icon(
-                    widget.themeCtrl.isDark
-                        ? CupertinoIcons.sun_max_fill
-                        : CupertinoIcons.moon_stars_fill,
-                    size: 16,
-                    color: p.textPrimary,
-                  ),
-                ),
-              ),
             ],
           ),
 
@@ -1734,16 +1675,6 @@ class _ProfileTab extends StatelessWidget {
     required this.onToast,
   });
 
-  void _copy(String text, String tip) {
-    if (text.isEmpty || text == '—' || text == '------') {
-      onToast('暂无可复制内容，请先登录或启动被控服务');
-      return;
-    }
-    Clipboard.setData(ClipboardData(text: text));
-    HapticFeedback.lightImpact();
-    onToast(tip);
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = palette;
@@ -1877,92 +1808,6 @@ class _ProfileTab extends StatelessWidget {
 
         const SizedBox(height: 14),
 
-        // 本机信息卡
-        Container(
-          padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: p.border),
-          ),
-          child: Column(
-            children: [
-              _InfoRow(
-                palette: p,
-                icon: CupertinoIcons.device_phone_portrait,
-                title: '设备识别码',
-                value: ctrl.localDeviceId,
-                mono: true,
-                onTap: () => _copy(ctrl.localDeviceId, '设备识别码已复制'),
-              ),
-              Divider(height: 1, color: p.border),
-              _InfoRow(
-                palette: p,
-                icon: CupertinoIcons.lock_shield,
-                title: '连接验证码',
-                value: ctrl.hostRunning ? ctrl.verifyCode : '未启动被控',
-                mono: true,
-                onTap: () => _copy(ctrl.verifyCode, '验证码已复制'),
-                trailing: IconButton(
-                  icon: Icon(CupertinoIcons.refresh,
-                      size: 17, color: p.textMuted),
-                  onPressed: () async {
-                    await ctrl.refreshVerifyCode();
-                    onToast('验证码已刷新');
-                  },
-                ),
-              ),
-              Divider(height: 1, color: p.border),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(
-                  children: [
-                    Icon(CupertinoIcons.waveform_path_ecg,
-                        size: 17, color: p.textMuted),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '本机被控服务',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            ctrl.hostRunning
-                                ? '运行中 · 对方凭验证码接入'
-                                : '已关闭 · 无人能连接本机',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: p.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    CupertinoSwitch(
-                      value: ctrl.hostRunning,
-                      activeColor: p.success,
-                      onChanged: (_) async {
-                        final bool ok = await ctrl.toggleHostService();
-                        onToast(ok
-                            ? (ctrl.hostRunning ? '被控服务已启动' : '被控服务已关闭')
-                            : '请在弹出的页面中操作');
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 14),
 
         // 关于卡
         Container(
@@ -1978,97 +1823,13 @@ class _ProfileTab extends StatelessWidget {
                 palette: p,
                 icon: CupertinoIcons.info_circle,
                 title: '版本',
-                value: '2.3.8',
-                onTap: () => onToast('VANTA 安卓端 2.3.5'),
-              ),
-              Divider(height: 1, color: p.border),
-              _LinkRow(
-                palette: p,
-                icon: CupertinoIcons.paintbrush,
-                title: '外观',
-                value: themeCtrl.isDark ? '深色' : '浅色',
-                onTap: () => themeCtrl.toggle(),
-              ),
-              Divider(height: 1, color: p.border),
-              _LinkRow(
-                palette: p,
-                icon: CupertinoIcons.square_stack_3d_up,
-                title: '原生诊断界面',
-                value: 'v1.11',
-                onTap: ctrl.openLegacyHome,
+                value: '2.3.9',
+                onTap: () => onToast('VANTA 安卓端 2.3.9'),
               ),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-/// 「我的」页里的信息行：标题 + 值，可点击复制。
-class _InfoRow extends StatelessWidget {
-  final VantaPalette palette;
-  final IconData icon;
-  final String title;
-  final String value;
-  final bool mono;
-  final VoidCallback? onTap;
-  final Widget? trailing;
-
-  const _InfoRow({
-    required this.palette,
-    required this.icon,
-    required this.title,
-    required this.value,
-    this.mono = false,
-    this.onTap,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = palette;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            Icon(icon, size: 17, color: p.textMuted),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontFamily: mono ? 'monospace' : null,
-                      color: p.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (trailing != null)
-              trailing!
-            else if (onTap != null)
-              Icon(CupertinoIcons.doc_on_doc, size: 16, color: p.textMuted),
-          ],
-        ),
-      ),
     );
   }
 }
