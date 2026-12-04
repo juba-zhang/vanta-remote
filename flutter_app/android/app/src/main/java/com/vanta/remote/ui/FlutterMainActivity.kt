@@ -1,5 +1,6 @@
 package com.vanta.remote.ui
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +25,14 @@ import java.util.concurrent.TimeUnit
  *   getStatus  -> {loggedIn, username, uid, deviceId, hostRunning, verifyCode, devices[]}
  *   toggleHost {enable} -> {running, verifyCode}
  *   refreshVerifyCode   -> "123456"
+ *
+ *   账号页（2.4.3 起界面搬进 Flutter，网络与存储仍在原生侧，避免两套 token）：
+ *   accountState                -> {loggedIn, username, uid, deviceId, verifyCode, remainSecs, apiBase, hostRunning, expired}
+ *   accountSubmit {username, password, register} -> {ok, err, state...}
+ *   accountDevices              -> {ok, err, devices[{deviceId,name,os,verifyCode,online,self}]}
+ *   accountRename {deviceId, name} / accountDelete {deviceId} -> {ok, err}
+ *   accountConnect {deviceId, code} -> {ok, err}
+ *   accountLogout               -> {ok}
  */
 class FlutterMainActivity : FlutterActivity() {
 
@@ -85,6 +94,77 @@ class FlutterMainActivity : FlutterActivity() {
 
                         "refreshVerifyCode" -> result.success(rotateVerifyCode())
 
+                        /* -------------------- 账号页（Flutter 界面） -------------------- */
+
+                        "accountState" -> result.success(accountStateMap())
+
+                        "accountSubmit" -> {
+                            val username = str(args?.get("username")).trim()
+                            val password = str(args?.get("password"))
+                            val register = args != null && bool(args["register"])
+                            bg(result) {
+                                if (username.isEmpty()) throw AccountClient.ApiException("请填用户名")
+                                if (password.length < 6) throw AccountClient.ApiException("密码至少 6 位")
+                                val r = if (register) {
+                                    AccountClient.register(username, password)
+                                } else {
+                                    AccountClient.login(username, password)
+                                }
+                                val token = r.str("token")
+                                if (token.isEmpty()) throw AccountClient.ApiException("服务没有返回 token")
+                                AccountStore.saveLogin(this, token, r.uid(), username)
+                                AccountStore.ensureDeviceId(this)
+                                ok(accountStateMap())
+                            }
+                        }
+
+                        "accountDevices" -> bg(result) {
+                            val s = AccountStore.load(this)
+                            if (!s.loggedIn()) return@bg ok(hashMapOf("devices" to ArrayList<Any>()))
+                            val self = if (s.deviceId.isEmpty()) AccountStore.ensureDeviceId(this) else s.deviceId
+                            val rows = ArrayList<Any>()
+                            for (d in AccountClient.devices(s.token)) rows.add(deviceRow(d, self))
+                            ok(hashMapOf("devices" to rows))
+                        }
+
+                        "accountRename" -> {
+                            val deviceId = str(args?.get("deviceId"))
+                            val name = str(args?.get("name")).trim()
+                            bg(result) {
+                                if (name.isEmpty()) throw AccountClient.ApiException("名字不能为空")
+                                val s = AccountStore.load(this)
+                                AccountClient.rename(s.token, deviceId, name)
+                                ok(hashMapOf<String, Any?>())
+                            }
+                        }
+
+                        "accountDelete" -> {
+                            val deviceId = str(args?.get("deviceId"))
+                            bg(result) {
+                                val s = AccountStore.load(this)
+                                AccountClient.delete(s.token, deviceId)
+                                ok(hashMapOf<String, Any?>())
+                            }
+                        }
+
+                        "accountConnect" -> {
+                            val deviceId = str(args?.get("deviceId"))
+                            val code = str(args?.get("code")).trim()
+                            bg(result) {
+                                val s = AccountStore.load(this)
+                                if (!s.loggedIn()) throw AccountClient.ApiException("请先登录")
+                                AccountClient.lookup(s.token, deviceId, code)
+                                runOnUiThread { openControllerFor(deviceId, code) }
+                                ok(hashMapOf<String, Any?>())
+                            }
+                        }
+
+                        "accountLogout" -> {
+                            AccountStore.clear(this)
+                            HostService.stopCurrent()
+                            result.success(accountStateMap())
+                        }
+
                         else -> result.notImplemented()
                     }
                 } catch (t: Throwable) {
@@ -100,6 +180,83 @@ class FlutterMainActivity : FlutterActivity() {
         startActivity(i)
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
+    /* ------------------------------ 账号页 ------------------------------ */
+
+    /** 账号页状态：一次给全，Flutter 侧不用再拼 */
+    private fun accountStateMap(): Map<String, Any?> {
+        val s = AccountStore.load(this)
+        val m = HashMap<String, Any?>()
+        m["loggedIn"] = s.loggedIn()
+        m["username"] = s.username
+        m["uid"] = s.uid
+        m["deviceId"] = if (s.deviceId.isEmpty()) AccountStore.ensureDeviceId(this) else s.deviceId
+        m["verifyCode"] = s.verifyCode
+        m["remainSecs"] = s.remainSecs()
+        m["apiBase"] = AccountClient.API_BASE
+        m["hostRunning"] = HostService.isRunning()
+        m["expired"] = s.expired()
+        return m
+    }
+
+    private fun deviceRow(d: AccountClient.Device, self: String): Map<String, Any?> {
+        val row = HashMap<String, Any?>()
+        row["deviceId"] = d.deviceId
+        row["name"] = d.name
+        row["os"] = d.os
+        row["online"] = d.online
+        row["verifyCode"] = d.verifyCode
+        row["self"] = d.deviceId == self
+        return row
+    }
+
+    /** 网络调用放后台线程，结果回主线程；异常统一转成 {ok:false, err}。 */
+    private fun bg(result: MethodChannel.Result, work: () -> Map<String, Any?>) {
+        val t = Thread({
+            val out: Map<String, Any?>
+            try {
+                out = work()
+            } catch (t: Throwable) {
+                val msg = t.message
+                val err = if (msg.isNullOrEmpty()) t.javaClass.simpleName else msg
+                runOnUiThread { result.success(hashMapOf<Any?, Any?>("ok" to false, "err" to err)) }
+                return@Thread
+            }
+            runOnUiThread { result.success(out) }
+        }, "vanta-flutter-account")
+        t.isDaemon = true
+        t.start()
+    }
+
+    private fun ok(body: Map<String, Any?>): Map<String, Any?> {
+        val m = HashMap<String, Any?>(body)
+        m["ok"] = true
+        return m
+    }
+
+    /** 账号页点设备：先 lookup 通过再进控制页（与原生账号页同一套取中继参数的逻辑）。 */
+    private fun openControllerFor(deviceId: String, pin: String) {
+        val fy = getSharedPreferences("fy", Context.MODE_PRIVATE)
+        var relayHost = fy.getString("relay_host", "") ?: ""
+        var relayPort = fy.getInt("relay_port", 9000)
+        var tls = fy.getBoolean("relay_tls", false)
+        if (relayHost.isEmpty()) {
+            // 原生没配过就退回 Flutter 设置页存的中继地址
+            val fp = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            relayHost = fp.getString("flutter.vanta.relayHost", "") ?: ""
+            val fpPort = fp.getLong("flutter.vanta.relayPort", 9000L)
+            if (fpPort > 0 && fpPort < 65536) relayPort = fpPort.toInt()
+            tls = false
+        }
+        val i = Intent(this, ControllerActivity::class.java)
+        i.putExtra("prefill", true)
+        i.putExtra("relay_host", relayHost)
+        i.putExtra("relay_port", relayPort)
+        i.putExtra("device_code", deviceId)
+        i.putExtra("pin", pin)
+        i.putExtra("relay_tls", tls)
+        go(i)
+    }
+
     /* ------------------------------ 状态 ------------------------------ */
 
     private fun statusMap(): Map<String, Any> {

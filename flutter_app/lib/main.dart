@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'vanta_liquid_dock.dart';
 import 'motion/route_motion.dart';
 import 'motion/tab_cross_fade.dart';
+import 'account_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -383,6 +384,22 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
     }
   }
 
+  /// 账号页（2.4.3 起是 Flutter 页面，不再是那个灰扑扑的原生 Activity）
+  Future<void> _openAccount() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push(
+      vantaSlideRoute<void>(
+        (_) => AccountScreen(
+          themeCtrl: widget.themeCtrl,
+          ctrl: widget.ctrl,
+          onToast: _showToast,
+        ),
+      ),
+    );
+    // 回来后同步一次：可能刚登录、退出、或者开关过被控服务
+    await widget.ctrl.syncNativeState();
+  }
+
   void _showToast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -432,12 +449,14 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                 palette: p,
                 ctrl: widget.ctrl,
                 onToast: _showToast,
+                onOpenAccount: _openAccount,
               ),
               _ProfileTab(
                 palette: p,
                 themeCtrl: widget.themeCtrl,
                 ctrl: widget.ctrl,
                 onToast: _showToast,
+                onOpenAccount: _openAccount,
                 onOpenSettings: () {
                   HapticFeedback.selectionClick();
                   Navigator.of(context).push(
@@ -1055,11 +1074,13 @@ class _DevicesTab extends StatefulWidget {
   final VantaPalette palette;
   final VantaController ctrl;
   final ValueChanged<String> onToast;
+  final VoidCallback onOpenAccount;
 
   const _DevicesTab({
     required this.palette,
     required this.ctrl,
     required this.onToast,
+    required this.onOpenAccount,
   });
 
   @override
@@ -1149,7 +1170,7 @@ class _DevicesTabState extends State<_DevicesTab> {
               title: '尚未登录 VANTA 账号',
               subtitle: '登录后可自动云同步名下所有 Windows、macOS 与 Android 设备并免密直连',
               actionLabel: '立即登录 / 注册',
-              onAction: ctrl.openAccountPage,
+              onAction: widget.onOpenAccount,
             )
           else if (list.isEmpty)
             _EmptyStateCard(
@@ -1699,6 +1720,7 @@ class _ProfileTab extends StatelessWidget {
   final VantaController ctrl;
   final ValueChanged<String> onToast;
   final VoidCallback onOpenSettings;
+  final VoidCallback onOpenAccount;
 
   const _ProfileTab({
     required this.palette,
@@ -1706,6 +1728,7 @@ class _ProfileTab extends StatelessWidget {
     required this.ctrl,
     required this.onToast,
     required this.onOpenSettings,
+    required this.onOpenAccount,
   });
 
   @override
@@ -1818,7 +1841,7 @@ class _ProfileTab extends StatelessWidget {
                     ),
                   ),
                   OutlinedButton(
-                    onPressed: ctrl.openAccountPage,
+                    onPressed: onOpenAccount,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: p.accent,
                       side: BorderSide(color: p.accent.withOpacity(0.45)),

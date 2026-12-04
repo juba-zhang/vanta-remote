@@ -8,6 +8,7 @@
 ```
 flutter_app/
   lib/main.dart                         全部 UI（首页/设备/传输/设置/我的 + 连接弹层 + 柔光层）
+  lib/account_screen.dart               账号页（2.4.3：登录注册 / 设备列表 / 改名删除 / 被控开关）
   lib/vanta_liquid_dock.dart            兼容入口，只做 export
   lib/glass/glass_tokens.dart           尺寸 / 弹簧 / 配色令牌（对齐 Kyant 源码）
   lib/glass/damped_drag.dart            弹簧积分、拖拽位移、甩动
@@ -25,8 +26,21 @@ flutter_app/
 |---|---|
 | `openController` | 打开 `ControllerActivity`，可带 host/port/pin/relay/deviceCode/tls |
 | `openHost` | 打开 `HostActivity`（内含 root 检查） |
-| `openAccount` | 打开 `AccountActivity`（账号体系） |
+| `openAccount` | 打开原生 `AccountActivity`（**2.4.3 起主界面不再用**，仅旧版首页仍可进） |
 | `openLegacyHome` | 打开旧的 `MainActivity` |
+
+账号页桥接（2.4.3，返回都是 `Map`，失败为 `{ok:false, err}`）：
+
+| Flutter 调用 | 原生行为 |
+|---|---|
+| `accountState` | 读 `AccountStore` + `HostService.isRunning()`，回 `{loggedIn, username, uid, deviceId, verifyCode, remainSecs, apiBase, hostRunning, expired}` |
+| `accountSubmit {username, password, register}` | `/api/login` 或 `/api/register`，成功后 `saveLogin` + `ensureDeviceId`，回状态 |
+| `accountDevices` | `/api/devices`，每行带 `self`（是不是本机） |
+| `accountRename {deviceId, name}` / `accountDelete {deviceId}` | `/api/device/rename`、`/api/device/delete` |
+| `accountConnect {deviceId, code}` | 先 `lookup` 校验，通过后带 `prefill=true` 打开 `ControllerActivity`（中继参数优先取 `fy` 偏好，没有就退回 Flutter 设置页存的 `vanta.relayHost`） |
+| `accountLogout` | `AccountStore.clear` + 停被控服务 |
+
+**为什么界面在 Flutter、网络仍在 Kotlin**：token 和 device_id 只存一份（`AccountStore`），被控服务的心跳线程要用同一个 token 换验证码；如果 Flutter 自己再存一份，就会出现「Flutter 登录了、被控服务还不知道」的状态分裂。
 
 ## 构建环境（本机已验证的一整套）
 
@@ -66,6 +80,31 @@ flutter build apk --release
 5. **图标名**：`CupertinoIcons.gearshape_fill` / `paintpalette` 在 Flutter 3.24 不存在，换成 `settings` / `paintbrush_fill`。
 6. **中文用户目录**：pub 缓存放在 `C:\Users\张天淼\...` 时 Kotlin 编译器报 `source file not found: C:\Users\u5F20u5929u6DFC\...`，改用 ASCII 的 `D:\1ruanjian\vanta-dev\pub-cache` 解决；同时在 gradle.properties 里指定 `-Dfile.encoding=UTF-8`。
 7. **Gradle/Maven 自建镜像**：`D:\1ruanjian\vanta-dev\gradle-home\init.d\mirrors.gradle` 把插件与依赖仓库指向阿里云；wrapper 指向腾讯镜像。
+
+## 2.4.3 账号页搬进 Flutter
+
+起因：「我的 → 管理」打开的是原生 `AccountActivity`（`Ui.kt` 旧设计系统：`kicker`/`hero` 大字、12px 灰字直接把 `API_BASE` 地址印在副标题上、改名/删除用系统 `AlertDialog`、反馈全是 `Toast`），和 Flutter 那套 iOS 观感明显不是同一个 App。
+
+做法：**界面全 Flutter，网络与存储仍在 Kotlin**（`lib/account_screen.dart` + `vanta/native` 的 `account*` 方法，见上表）。
+
+页面结构：
+
+```
+导航栏 48（返回 / 账号 17 w700 / 刷新）
+未登录：26 w800 标题 + 说明 → 卡[分段控件 登录|注册, 用户名, 密码, 错误行, 48 主按钮] → 锁图标小字（含当前 apiBase）
+已登录：账号卡（56 渐变头像 / 名字 / UID · 有效期剩 N 天）
+        本机（小标题）
+        卡[设备识别码(点复制) / 被控验证码(20 w700 tabular + 刷新) / 被控服务 CupertinoSwitch]
+        账号设备 N（小标题）
+        卡[● 名字 [本机] / 在线 · id · 验证码 xxx / 连接 ›]   ← 点=连，长按=ActionSheet 改名/删除
+        退出登录（红字，48）/ token 7 天有效
+```
+
+实测（1080×2340 @440dpi，卡片左右各 18dp、x=52–1028）：账号卡 253px、本机卡三段共约 550px、单台设备行 190px、退出按钮 130px，无 overflow 警告；`flutter analyze` 无 issue。
+
+Flutter 3.24 的 Cupertino 差异（写的时候踩的）：`CupertinoButton` 没有 `minimumSize`（用 `padding` 控）、`CupertinoSwitch` 用 `activeColor` 而不是 `activeTrackColor`、`FontFeature` 由 `package:flutter/cupertino.dart` 直接导出（不要 `import 'dart:ui'`）。
+
+截图：`docs/screenshots/26-flutter-profile.png`（我的）、`27-flutter-account.png`（账号）。
 
 ## 实测（Redmi K20 Pro / Android 11）
 
