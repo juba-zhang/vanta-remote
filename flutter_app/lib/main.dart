@@ -9,6 +9,7 @@ import 'vanta_liquid_dock.dart';
 import 'motion/route_motion.dart';
 import 'motion/tab_cross_fade.dart';
 import 'account_screen.dart';
+import 'host_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -400,6 +401,22 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
     await widget.ctrl.syncNativeState();
   }
 
+  /// 被控端页（2.4.4 起也是 Flutter 页面）
+  Future<void> _openHost() async {
+    HapticFeedback.selectionClick();
+    await Navigator.of(context).push(
+      vantaSlideRoute<void>(
+        (_) => HostScreen(
+          themeCtrl: widget.themeCtrl,
+          ctrl: widget.ctrl,
+          onToast: _showToast,
+        ),
+      ),
+    );
+    // 回来后同步：可能刚启动/停止过被控服务
+    await widget.ctrl.syncNativeState();
+  }
+
   void _showToast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -444,6 +461,7 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                 ctrl: widget.ctrl,
                 onToast: _showToast,
                 onSwitchTab: (idx) => setState(() => _tabIndex = idx),
+                onOpenHost: _openHost,
               ),
               _DevicesTab(
                 palette: p,
@@ -521,6 +539,7 @@ class _DashboardTab extends StatefulWidget {
   final VantaController ctrl;
   final ValueChanged<String> onToast;
   final ValueChanged<int> onSwitchTab;
+  final VoidCallback onOpenHost;
 
   const _DashboardTab({
     required this.palette,
@@ -528,6 +547,7 @@ class _DashboardTab extends StatefulWidget {
     required this.ctrl,
     required this.onToast,
     required this.onSwitchTab,
+    required this.onOpenHost,
   });
 
   @override
@@ -921,7 +941,7 @@ class _DashboardTabState extends State<_DashboardTab> {
               const SizedBox(width: 10),
               Expanded(
                 child: GestureDetector(
-                  onTap: ctrl.openHostPage,
+                  onTap: widget.onOpenHost,
                   child: _MetricTile(
                     palette: p,
                     label: '高级被控',

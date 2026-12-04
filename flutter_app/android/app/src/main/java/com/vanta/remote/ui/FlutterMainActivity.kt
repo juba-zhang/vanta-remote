@@ -4,9 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import com.vanta.remote.host.HostCore
 import com.vanta.remote.host.HostService
+import com.vanta.remote.host.RelayHost
+import com.vanta.remote.host.RootShell
 import com.vanta.remote.net.AccountClient
+import com.vanta.remote.net.Proto
 import com.vanta.remote.util.AccountStore
+import com.vanta.remote.util.FileHistory
+import com.vanta.remote.util.Util
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -33,8 +39,18 @@ import java.util.concurrent.TimeUnit
  *   accountRename {deviceId, name} / accountDelete {deviceId} -> {ok, err}
  *   accountConnect {deviceId, code} -> {ok, err}
  *   accountLogout               -> {ok}
+ *
+ *   被控端页（2.4.4 起界面搬进 Flutter，服务/root/日志仍在原生侧）：
+ *   hostState      -> 全部被控状态（root/running/pin/mode/日志/接收文件…）
+ *   hostStart {customPin, mode, port, relayHost, relayPort, deviceCode, tls, oneTime, useHevc, audioEnabled, ttlMin}
+ *   hostStop / hostRenew / hostSave {任意字段} / hostRecheckRoot / hostClearFingerprint / hostClearFiles
  */
 class FlutterMainActivity : FlutterActivity() {
+
+    /** root 检测结果缓存：null 表示还没检测过 */
+    @Volatile
+    private var hostRootOk: Boolean? = null
+    @Volatile private var rootChecking = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -93,6 +109,66 @@ class FlutterMainActivity : FlutterActivity() {
                         }
 
                         "refreshVerifyCode" -> result.success(rotateVerifyCode())
+
+                        /* -------------------- 被控端页（Flutter 界面） -------------------- */
+
+                        "hostState" -> {
+                    // 首次进入时后台探测一次 root，避免界面一直显示「检测中…」
+                    if (hostRootOk == null && !rootChecking) {
+                        rootChecking = true
+                        val t = Thread({
+                            hostRootOk = RootShell.available()
+                            rootChecking = false
+                        }, "vanta-flutter-root")
+                        t.isDaemon = true
+                        t.start()
+                    }
+                    result.success(hostStateMap())
+                }
+
+                        "hostStart" -> result.success(hostStart(args))
+
+                        "hostStop" -> {
+                            stopHostService()
+                            HostService.stopCurrent()
+                            result.success(ok(hostStateMap()))
+                        }
+
+                        "hostRenew" -> result.success(hostRenew(args))
+
+                        "hostSave" -> {
+                            saveHostForm(args)
+                            result.success(ok(hostStateMap()))
+                        }
+
+                        "hostRecheckRoot" -> {
+                            val t = Thread({
+                                val rok = RootShell.available()
+                                hostRootOk = rok
+                                runOnUiThread {
+                                    result.success(hashMapOf<Any?, Any?>("rootOk" to rok))
+                                }
+                            }, "vanta-flutter-root")
+                            t.isDaemon = true
+                            t.start()
+                        }
+
+                        "hostNewPin" -> {
+                            val p = hostPrefs()
+                            p.edit().remove("custom_pin").apply()
+                            p.edit().putString("host_random_pin", Util.randomPin(6)).apply()
+                            result.success(ok(hostStateMap()))
+                        }
+
+                        "hostClearFingerprint" -> {
+                            RelayHost.clearFingerprint(this)
+                            result.success(ok(hostStateMap()))
+                        }
+
+                        "hostClearFiles" -> {
+                            FileHistory.clear(this)
+                            result.success(ok(hostStateMap()))
+                        }
 
                         /* -------------------- 账号页（Flutter 界面） -------------------- */
 
@@ -218,7 +294,7 @@ class FlutterMainActivity : FlutterActivity() {
             } catch (t: Throwable) {
                 val msg = t.message
                 val err = if (msg.isNullOrEmpty()) t.javaClass.simpleName else msg
-                runOnUiThread { result.success(hashMapOf<Any?, Any?>("ok" to false, "err" to err)) }
+                runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to false, "err" to err)) }
                 return@Thread
             }
             runOnUiThread { result.success(out) }
@@ -255,6 +331,227 @@ class FlutterMainActivity : FlutterActivity() {
         i.putExtra("pin", pin)
         i.putExtra("relay_tls", tls)
         go(i)
+    }
+
+    /* ------------------------------ 被控端页 ------------------------------ */
+
+    private fun hostPrefs() = getSharedPreferences("fy", Context.MODE_PRIVATE)
+
+    /** 该显示的命令 PIN：自定义优先，其次账号验证码，最后本机持久保存的随机码。 */
+    private fun hostPin(): String {
+        val p = hostPrefs()
+        val custom = (p.getString("custom_pin", "") ?: "").trim()
+        if (custom.isNotEmpty()) return custom
+        val acct = AccountStore.load(this)
+        if (acct.token.isNotEmpty() && acct.verifyCode.length == 6) return acct.verifyCode
+        var saved = (p.getString("host_random_pin", "") ?: "").trim()
+        if (saved.length != 6) {
+            saved = Util.randomPin(6)
+            p.edit().putString("host_random_pin", saved).apply()
+        }
+        return saved
+    }
+
+    /** 一次给全，Flutter 侧不用自己拼状态。 */
+    private fun hostStateMap(): Map<String, Any?> {
+        val p = hostPrefs()
+        val acct = AccountStore.load(this)
+        val running = HostService.isRunning()
+        var mode = (p.getString("host_mode", "auto") ?: "auto").trim()
+        if (mode != "lan" && mode != "relay") mode = "auto"
+        val port = p.getInt("port", HostCore.DEFAULT_PORT)
+        val relayPort = p.getInt("relay_port", 9000)
+        var relayHost = (p.getString("relay_host", "") ?: "").trim()
+        if (relayHost.isEmpty()) relayHost = AccountClient.relayHostOf(AccountClient.API_BASE)
+        var device = (p.getString("device_code", "") ?: "").trim()
+        if (acct.token.isNotEmpty()) {
+            val did = AccountStore.ensureDeviceId(this)
+            if (did.isNotEmpty()) device = did
+        }
+        if (device.isEmpty()) {
+            device = Util.randomPin(6)
+            p.edit().putString("device_code", device).apply()
+        }
+        val tls = p.getBoolean("relay_tls", true)
+        val ips = Util.localIps()
+        val ip = if (ips.isEmpty()) "" else ips[0]
+        val effPort = if (running) HostCore.port else port
+        val shownCode = if (running && HostCore.deviceCode.isNotEmpty()) HostCore.deviceCode else device
+        val lanAddr = if (ip.isEmpty()) "未连接 Wi-Fi" else "$ip:$effPort"
+        val addr = when (mode) {
+            "relay" -> shownCode
+            "lan" -> lanAddr
+            else -> "$lanAddr  ·  设备码 $shownCode"
+        }
+
+        val m = HashMap<String, Any?>()
+        m["rootOk"] = hostRootOk ?: true
+        m["rootChecked"] = hostRootOk != null
+        m["running"] = running
+        m["clientConnected"] = HostCore.clientConnected
+        m["pin"] = if (running && HostCore.pin.isNotEmpty()) HostCore.pin else hostPin()
+        m["pinExpired"] = HostCore.pinExpired
+        m["pinExpiresAt"] = if (running) HostCore.pinExpiresAt else 0L
+        m["pinTtlMin"] = if (running) HostCore.pinTtlMin else p.getInt("pin_ttl_min", 0)
+        m["mode"] = mode
+        m["modeText"] = when (mode) {
+            "lan" -> "局域网直连"
+            "relay" -> if (tls) "公网中继 · TLS" else "公网中继 · 明文"
+            else -> "自动 · 局域网优先，失败走中继"
+        }
+        m["port"] = port
+        m["relayHost"] = relayHost
+        m["relayPort"] = relayPort
+        m["deviceCode"] = shownCode
+        m["tls"] = tls
+        m["oneTime"] = p.getBoolean("one_time_code", false)
+        m["useHevc"] = p.getBoolean("use_hevc", false)
+        m["audioEnabled"] = p.getBoolean("audio_enabled", true)
+        m["customPin"] = (p.getString("custom_pin", "") ?: "").trim()
+        m["pinFromAccount"] = acct.token.isNotEmpty() && acct.verifyCode.length == 6
+        m["lanIp"] = ip
+        m["addr"] = addr
+        m["fingerprint"] = RelayHost.fingerprint(this) ?: ""
+        m["log"] = HostCore.logText()
+        m["files"] = hostFileRows()
+        return m
+    }
+
+    private fun hostFileRows(): List<Map<String, Any?>> {
+        val out = ArrayList<Map<String, Any?>>()
+        val list = FileHistory.load(this)
+        val show = if (list.size > 6) 6 else list.size
+        for (i in 0 until show) {
+            val e = list[i]
+            val r = HashMap<String, Any?>()
+            r["name"] = e.name
+            r["path"] = e.path
+            r["size"] = e.size
+            r["sizeText"] = e.sizeText()
+            r["at"] = e.at
+            out.add(r)
+        }
+        return out
+    }
+
+    private fun saveHostForm(args: Map<*, *>?) {
+        if (args == null) return
+        val p = hostPrefs()
+        val e = p.edit()
+        if (args.containsKey("mode")) {
+            val m = str(args["mode"])
+            e.putString("host_mode", if (m == "lan" || m == "relay") m else "auto")
+        }
+        if (args.containsKey("port")) {
+            val v = num(args["port"], HostCore.DEFAULT_PORT)
+            e.putInt("port", if (v in 1..65535) v else HostCore.DEFAULT_PORT)
+        }
+        if (args.containsKey("relayHost")) e.putString("relay_host", str(args["relayHost"]).trim())
+        if (args.containsKey("relayPort")) {
+            val v = num(args["relayPort"], 9000)
+            e.putInt("relay_port", if (v in 1..65535) v else 9000)
+        }
+        if (args.containsKey("deviceCode")) e.putString("device_code", str(args["deviceCode"]).trim())
+        if (args.containsKey("tls")) e.putBoolean("relay_tls", bool(args["tls"]))
+        if (args.containsKey("oneTime")) e.putBoolean("one_time_code", bool(args["oneTime"]))
+        if (args.containsKey("useHevc")) e.putBoolean("use_hevc", bool(args["useHevc"]))
+        if (args.containsKey("audioEnabled")) {
+            val on = bool(args["audioEnabled"])
+            e.putBoolean("audio_enabled", on)
+            HostCore.audioEnabled = on
+        }
+        if (args.containsKey("customPin")) {
+            val c = str(args["customPin"]).trim()
+            if (c.isEmpty()) e.remove("custom_pin") else e.putString("custom_pin", c)
+        }
+        if (args.containsKey("ttlMin")) {
+            val t = num(args["ttlMin"], 0)
+            e.putInt("pin_ttl_min", t)
+            if (!HostService.isRunning()) HostCore.pinTtlMin = t
+        }
+        e.apply()
+    }
+
+    /** 启动被控服务；表单校验与原生页完全一致。 */
+    private fun hostStart(args: Map<*, *>?): Map<String, Any?> {
+        if (hostRootOk == false) {
+            return hashMapOf<String, Any?>("ok" to false, "err" to "未获得 root 权限，被控端无法启动")
+        }
+        val p = hostPrefs()
+        val custom = str(args?.get("customPin")).trim()
+        if (custom.isNotEmpty() &&
+            (custom.length < 4 || custom.length > 8 || !custom.matches(Regex("[0-9]+")))
+        ) {
+            return hashMapOf<String, Any?>("ok" to false, "err" to "自定义 PIN 需为 4-8 位数字")
+        }
+        saveHostForm(args)
+        var mode = (p.getString("host_mode", "auto") ?: "auto").trim()
+        if (mode != "lan" && mode != "relay") mode = "auto"
+        val port = p.getInt("port", HostCore.DEFAULT_PORT).let { if (it in 1..65535) it else HostCore.DEFAULT_PORT }
+        val relayPort = p.getInt("relay_port", 9000).let { if (it in 1..65535) it else 9000 }
+        var relayHost = (p.getString("relay_host", "") ?: "").trim()
+        if (relayHost.isEmpty()) relayHost = AccountClient.relayHostOf(AccountClient.API_BASE)
+        var device = (p.getString("device_code", "") ?: "").trim()
+        if (device.isEmpty()) device = hostStateMap()["deviceCode"].toString()
+        val tls = p.getBoolean("relay_tls", true)
+        val oneTime = p.getBoolean("one_time_code", false)
+        val useHevc = p.getBoolean("use_hevc", false)
+        val audioEnabled = p.getBoolean("audio_enabled", true)
+        val ttlMin = p.getInt("pin_ttl_min", 0)
+        val effPin = if (custom.isNotEmpty()) custom else hostPin()
+
+        if (mode == "relay" && (relayHost.isEmpty() || device.isEmpty())) {
+            return hashMapOf<String, Any?>("ok" to false, "err" to "请填写中继地址与设备码")
+        }
+
+        HostCore.deviceCode = device
+        HostCore.oneTimeCode = oneTime
+        HostCore.codec = if (useHevc) Proto.CODEC_HEVC else Proto.CODEC_AVC
+        HostCore.audioEnabled = audioEnabled
+        HostCore.pinTtlMin = ttlMin
+        HostCore.clearLogs()
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            try {
+                requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+            } catch (_: Throwable) {
+            }
+        }
+
+        val i = Intent(this, HostService::class.java)
+        i.action = HostService.ACTION_START
+        i.putExtra(HostService.EXTRA_PIN, effPin)
+        i.putExtra(HostService.EXTRA_PORT, port)
+        i.putExtra(HostService.EXTRA_MODE, mode)
+        i.putExtra(HostService.EXTRA_RELAY_HOST, relayHost)
+        i.putExtra(HostService.EXTRA_RELAY_PORT, relayPort)
+        i.putExtra(HostService.EXTRA_DEVICE, device)
+        i.putExtra(HostService.EXTRA_TLS, tls)
+        i.putExtra(HostService.EXTRA_TTL_MIN, ttlMin)
+        i.putExtra(HostService.EXTRA_ONETIME, oneTime)
+        i.putExtra(HostService.EXTRA_CODEC, if (useHevc) Proto.CODEC_HEVC else Proto.CODEC_AVC)
+        i.putExtra(HostService.EXTRA_AUDIO, audioEnabled)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+        return ok(hostStateMap())
+    }
+
+    /** PIN 过期后重新生效（自定义 PIN 走这条）。 */
+    private fun hostRenew(args: Map<*, *>?): Map<String, Any?> {
+        if (!HostService.isRunning()) return hashMapOf<String, Any?>("ok" to false, "err" to "服务未启动")
+        val p = hostPrefs()
+        val i = Intent(this, HostService::class.java)
+        i.action = HostService.ACTION_START
+        i.putExtra(HostService.EXTRA_RENEW, true)
+        i.putExtra(HostService.EXTRA_PIN, hostPin())
+        i.putExtra(HostService.EXTRA_PORT, p.getInt("port", HostCore.DEFAULT_PORT))
+        i.putExtra(HostService.EXTRA_MODE, p.getString("host_mode", "auto"))
+        i.putExtra(HostService.EXTRA_RELAY_HOST, p.getString("relay_host", ""))
+        i.putExtra(HostService.EXTRA_RELAY_PORT, p.getInt("relay_port", 9000))
+        i.putExtra(HostService.EXTRA_DEVICE, p.getString("device_code", ""))
+        i.putExtra(HostService.EXTRA_TLS, p.getBoolean("relay_tls", true))
+        i.putExtra(HostService.EXTRA_TTL_MIN, p.getInt("pin_ttl_min", 0))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+        return ok(hostStateMap())
     }
 
     /* ------------------------------ 状态 ------------------------------ */

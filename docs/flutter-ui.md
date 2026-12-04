@@ -9,6 +9,7 @@
 flutter_app/
   lib/main.dart                         全部 UI（首页/设备/传输/设置/我的 + 连接弹层 + 柔光层）
   lib/account_screen.dart               账号页（2.4.3：登录注册 / 设备列表 / 改名删除 / 被控开关）
+  lib/host_screen.dart                  被控端页（2.4.4：root 检测 / PIN 与有效期 / 传输方式 / 中继与 TLS / 日志 / 接收文件）
   lib/vanta_liquid_dock.dart            兼容入口，只做 export
   lib/glass/glass_tokens.dart           尺寸 / 弹簧 / 配色令牌（对齐 Kyant 源码）
   lib/glass/damped_drag.dart            弹簧积分、拖拽位移、甩动
@@ -25,7 +26,7 @@ flutter_app/
 | Flutter 调用 | 原生行为 |
 |---|---|
 | `openController` | 打开 `ControllerActivity`，可带 host/port/pin/relay/deviceCode/tls |
-| `openHost` | 打开 `HostActivity`（内含 root 检查） |
+| `openHost` | 打开 `HostActivity`（内含 root 检查，**2.4.4 起主界面不再用**，改走 `lib/host_screen.dart`） |
 | `openAccount` | 打开原生 `AccountActivity`（**2.4.3 起主界面不再用**，仅旧版首页仍可进） |
 | `openLegacyHome` | 打开旧的 `MainActivity` |
 
@@ -106,6 +107,58 @@ Flutter 3.24 的 Cupertino 差异（写的时候踩的）：`CupertinoButton` �
 
 截图：`docs/screenshots/26-flutter-profile.png`（我的）、`27-flutter-account.png`（账号）。
 
+## 2.4.4 被控端页搬进 Flutter
+
+首页「高级被控 → 配置」原本跳原生 `HostActivity`（967 行、`Ui.kt` 旧控件），是最后一个格格不入的页面。
+2.4.4 用 `lib/host_screen.dart` 整页重写，接口和字段都以原生那套为唯一事实来源，原生 `HostActivity` 保留但不从主界面进入。
+
+被控端桥接（返回都是 `Map`，失败为 `{ok:false, err}`）：
+
+| Flutter 调用 | 原生行为 |
+|---|---|
+| `hostState` | 汇总 `HostService` / `HostCore` / prefs，首次调用顺带在后台探测一次 root |
+| `hostStart {mode,port,relayHost,relayPort,deviceCode,tls,ttlMin,oneTime,useHevc,audioEnabled,customPin}` | 校验自定义 PIN（4–8 位纯数字）→ 存 prefs → `HostService.ACTION_START` |
+| `hostStop` | `stopService` + `HostService.stopCurrent()` |
+| `hostRenew {ttlMin}` | 重新计有效期（`EXTRA_RENEW`） |
+| `hostSave {...}` | 只存表单，不启动服务 |
+| `hostRecheckRoot` | 后台 `RootShell.available()` |
+| `hostNewPin` | 清 `custom_pin`，写新的 `host_random_pin` |
+| `hostClearFingerprint` / `hostClearFiles` | 清 TLS 指纹 / 清接收记录 |
+
+`hostState` 返回的键：
+
+```
+rootOk rootChecked running clientConnected pin pinExpired pinExpiresAt pinTtlMin
+mode modeText port relayHost relayPort deviceCode tls oneTime useHevc audioEnabled
+customPin pinFromAccount lanIp addr fingerprint log files[]
+```
+
+### PIN 的来源顺序
+
+1. `custom_pin`（用户手填的自定义 PIN）
+2. 账号登录态里的 `verifyCode`（此时 `pinFromAccount=true`，点「随机」只会提示去账号页刷新）
+3. 持久化的 `host_random_pin`
+
+### 页面结构
+
+PIN 大卡（38 号等宽、字距 9，点按复制；过期时点按重新生效）→ 状态卡（运行状态 / 本机地址 / 传输方式 / root 权限 / 声音）→ 传输方式卡（自动·局域网·中继分段控件、端口、中继地址端口、设备码、一次性码、TLS、证书指纹）→ 安全卡（自定义 PIN + 随机、有效期 `CupertinoActionSheet`）→ 画面卡（H.265）→ 运行日志卡（150dp 深色等宽）→ 接收文件卡 → 底部固定启动/停止按钮。
+未获得 root 时整页盖一层门禁（`_rootGate`），带「重新检测」与「返回」。
+
+### 这版踩的坑
+
+- `hashMapOf<Any?, Any?>(...)` 返回 `HashMap<Any?, Any?>`，不能当 `Map<String, Any?>` 返回，编译报
+  `Return type mismatch: expected 'kotlin.collections.Map<kotlin.String, kotlin.Any?>', actual 'java.util.HashMap<kotlin.Any?, kotlin.Any?>'`
+  ——改成 `hashMapOf<String, Any?>`。
+- Flutter **3.24.5** 没有 `Color.withValues(alpha:)`（3.27+ 才有），只能用 `withOpacity()`。
+- `@Volatile` 不能写两遍（`This annotation is not repeatable`）。
+- 页面每 1 秒拉一次 `hostState`，所以**表单只在第一次 `_applyForm` 时填**，否则会把正在输的内容冲掉；设备码输入框有焦点时也不覆盖。
+
+### 实测（红米 `76d20fd8`，Android 11）
+
+- `hostState` 原样打印出来：`pin=453639`（账号 `verifyCode`）、`pinFromAccount=true`、`customPin=` 空、`deviceCode=85f6fadb4e9967d5659c7c4a`、`mode=lan` / `modeText=局域网直连`、`port=8899`、`addr=192.168.1.133:8899`、`lanIp=192.168.1.133`、`tls=true`、`relayHost=192.168.1.1` / `relayPort=9000`、`fingerprint=EB:C4:…`、`rootOk=true`。
+- 点底部按钮 → `dumpsys activity services` 出现 `com.vanta.remote/.host.HostService`、`isForeground=true`；再点一次服务消失。
+- 全程 `logcat` 无 `FATAL` / `RenderFlex overflowed`。
+- 卡片左右各 18dp（x 52–1028），PIN 文字 y 400–478、x 280–771，底部按钮 y 2120–2256。
 ## 实测（Redmi K20 Pro / Android 11）
 
 - 启动即深色 iOS 风格首页：VANTA Remote 品牌头、渐变 Hero「跨越距离，触手可及」、两张动作卡（开始远程控制 / 被控模式）、设备状态指标、最近连接空态
