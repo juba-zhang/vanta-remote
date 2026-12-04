@@ -244,7 +244,9 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
 
   Widget _buildDock(GlassPalette p, double barH) {
     final double press = _drag.pressProgress;
-    final double tabScale = 1 + GlassMetrics.tabPressGrow * press;
+    // 基础行不缩放，只有选中那一格在按住时被「镜片」顶大
+    const double tabScale = 1.0;
+    final double lens = 1.0 + 0.26 * press;
     final double sway = _sway.resolve(_barWidth);
 
     final double restLeft =
@@ -341,20 +343,25 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
                     ),
                   ),
 
-                  // 5. 选中行：整行 accent，裁到选中块矩形
+                  // 5. 选中项：不刷颜色，而是把它在玻璃里「放大折射」
+                  //    按住 / 拖动时以胶囊中心为原点放大，像透镜一样把那一格顶起来
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: Transform(
-                        transform: _pivotMatrix(pillRect.center, sx, sy),
-                        child: ClipPath(
-                          clipper: RRectClipper(pillRect),
+                      child: ClipPath(
+                        clipper: RRectClipper(pillRect),
+                        child: Transform(
+                          transform: _pivotMatrix(
+                            pillRect.center,
+                            lens,
+                            lens,
+                          ),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: GlassMetrics.barPadding,
                             ),
                             child: _row(
                               p,
-                              color: p.accent,
+                              color: p.labelSelected,
                               tabScale: tabScale,
                               shift: rowShift,
                             ),

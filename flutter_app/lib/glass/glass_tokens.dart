@@ -18,8 +18,8 @@ class GlassMetrics {
   /// 选中块高。
   static const double pillHeight = 54;
 
-  /// 按下时选中块的目标高度。`pressedScale = 78f / 56f`，胶囊会「鼓」出容器。
-  static const double pressedPillScale = 78 / 54;
+  /// 按下时选中块的目标高度：54 -> 58.3dp，仍在 60dp 的栏内，不会糊满整条。
+  static const double pressedPillScale = 1.08;
 
   /// 图标 26dp、文字 11sp、间距 2dp。
   static const double tabIconSize = 26;
@@ -151,7 +151,9 @@ class GlassPalette {
 
   /// 未选中图标/文字。
   Color get label => isDark ? Colors.white.withOpacity(0.62) : const Color(0xFF3C4250);
-  Color get labelSelected => accent;
+  // 选中项不做染色，只靠放大 + 玻璃折射区分；给一个更亮的同色系即可。
+  Color get labelSelected =>
+      isDark ? Colors.white.withOpacity(0.96) : const Color(0xFF10131A);
 
   /// 徽标底色。
   Color get badge => isDark ? const Color(0xFFFF453A) : const Color(0xFFE8342A);

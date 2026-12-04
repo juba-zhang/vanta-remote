@@ -2,11 +2,11 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 目前维护的只有两端：**桌面端 0.10.1（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.3.5（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
+> 目前维护的只有两端：**桌面端 0.10.1（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.3.6（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
 > 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、40 个 `.kt`。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.10.1](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.1) · [安卓端 2.3.5（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.3.5)
+**下载**：[桌面端 Tauri 0.10.1](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.1) · [安卓端 2.3.6（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.3.6)
 
 <sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 
@@ -26,7 +26,7 @@
   <img src="docs/screenshots/22-flutter-dock-settings.png" width="24%" alt="安卓端 · 偏好设置">
 </p>
 
-<sub>安卓端 2.3.5 起底部导航为四格单层液态玻璃 Dock（控制 / 设备 / 设置 / 我的，一次模糊、拖动形变、松手吸附）；`uiautomator` 抓不到 Flutter 控件树，故直接截图存档；`docs/screenshots/30`–`35` 是上一代 Java 界面，仅存档。</sub>
+<sub>安卓端 2.3.6 起底部导航为四格单层液态玻璃 Dock（控制 / 设备 / 设置 / 我的，按住拖动时选中格被镜片放大折射，松手吸附）；`uiautomator` 抓不到 Flutter 控件树，故直接截图存档；`docs/screenshots/30`–`35` 是上一代 Java 界面，仅存档。</sub>
 
 ## 特性
 
@@ -64,7 +64,7 @@
 
 ## 快速开始
 
-1. 下载 APK：[**Releases → 安卓端 2.3.5**](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.3.5)，两台手机都安装（Android 7.0+）。
+1. 下载 APK：[**Releases → 安卓端 2.3.6**](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.3.6)，两台手机都安装（Android 7.0+）。
 2. **被控端**：打开 App → 底部「设备」→ 开启被控模式 → 允许 root 授权（KernelSU / Magisk）→ 点「启动被控服务」，记下屏幕上的大号 PIN。
 3. **控制端**：在「首页」点「开始远程控制」→ 填被控端局域网 IP / 端口 / PIN → 点「连接」。
 
@@ -275,7 +275,7 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 ```
 D:\deepseek\VANTA-源码\
   桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0  0.10.0  0.10.1
-  安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0  2.2.0  2.2.1  2.3.0  2.3.1  2.3.2  2.3.3  2.3.4  2.3.5
+  安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0  2.2.0  2.2.1  2.3.0  2.3.1  2.3.2  2.3.3  2.3.4  2.3.6
   安卓端-Java\      1.4 … 1.11  2.0 … 2.4
   桌面端-Java\      1.0  1.6  2.0 … 2.5
 ```
