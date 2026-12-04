@@ -1513,59 +1513,6 @@ class _SettingsTabState extends State<_SettingsTab> {
           const SizedBox(height: 16),
         ],
 
-        // 账号与云同步卡片
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: p.border),
-          ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 22,
-                backgroundColor: p.accent,
-                child: Text(
-                  ctrl.loggedIn && ctrl.username.isNotEmpty
-                      ? ctrl.username.substring(0, 1).toUpperCase()
-                      : 'V',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 16),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      ctrl.loggedIn ? ctrl.username : '未登录 VANTA 账号',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.textPrimary),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      ctrl.loggedIn ? 'UID ${ctrl.uid} · 云端节点已同步' : '登录以同步多端设备列表与免密访问',
-                      style: TextStyle(fontSize: 12, color: p.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              ElevatedButton(
-                onPressed: ctrl.openAccountPage,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: p.accentSoft,
-                  foregroundColor: p.accent,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-                ),
-                child: Text(ctrl.loggedIn ? '管理' : '登录'),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 14),
-
         // 中继网络设置卡片
         Container(
           padding: const EdgeInsets.all(16),
