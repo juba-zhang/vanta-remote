@@ -130,9 +130,9 @@ class GlassPalette {
   // ---------- 选中块 ----------
 
   Color get pillFillTop =>
-      isDark ? Colors.white.withOpacity(0.24) : Colors.white.withOpacity(0.98);
+      isDark ? Colors.white.withOpacity(0.13) : Colors.white.withOpacity(0.98);
   Color get pillFillBottom =>
-      isDark ? Colors.white.withOpacity(0.11) : Colors.white.withOpacity(0.78);
+      isDark ? Colors.white.withOpacity(0.05) : Colors.white.withOpacity(0.78);
 
   Color get pillStroke =>
       isDark ? Colors.white.withOpacity(0.24) : Colors.black.withOpacity(0.06);

@@ -246,7 +246,7 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     final double press = _drag.pressProgress;
     // 基础行不缩放，只有选中那一格在按住时被「镜片」顶大
     const double tabScale = 1.0;
-    final double lens = 1.0 + 0.26 * press;
+    final double lens = 1.10 + 0.24 * press;
     final double sway = _sway.resolve(_barWidth);
 
     final double restLeft =
@@ -326,25 +326,30 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
                     ),
                   ),
 
-                  // 4. 基础图标行
+                  // 4. 基础图标行（胶囊下面那一段被挖掉，
+                  //    这样胶囊里只剩放大后的那一份，不会出现两层图标）
                   Positioned.fill(
                     child: IgnorePointer(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: GlassMetrics.barPadding,
-                        ),
-                        child: _row(
-                          p,
-                          color: p.label,
-                          tabScale: tabScale,
-                          shift: rowShift,
+                      child: ClipPath(
+                        clipper: ExcludeRRectClipper(pillRect),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: GlassMetrics.barPadding,
+                          ),
+                          child: _row(
+                            p,
+                            color: p.label,
+                            tabScale: tabScale,
+                            shift: rowShift,
+                          ),
                         ),
                       ),
                     ),
                   ),
 
-                  // 5. 选中项：不刷颜色，而是把它在玻璃里「放大折射」
-                  //    按住 / 拖动时以胶囊中心为原点放大，像透镜一样把那一格顶起来
+                  // 5. 镜片：把胶囊底下那一段「同一份」内容放大。
+                  //    基础行已经在胶囊范围内被挖空，所以这里不是叠加，
+                  //    而是那一格的唯一一份内容被透镜放大。
                   Positioned.fill(
                     child: IgnorePointer(
                       child: ClipPath(

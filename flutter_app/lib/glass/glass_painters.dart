@@ -80,6 +80,29 @@ class RRectClipper extends CustomClipper<Path> {
       oldClipper.rect != rect || oldClipper.radius != radius;
 }
 
+/// 整条栏减去选中块：用来把「原尺寸」的图标行从胶囊里挖掉，
+/// 这样胶囊里只剩下放大后的那一份，视觉上才是「同一层内容被镜片放大」，
+/// 而不是「原图标 + 盖上去的放大图标」两张叠在一起。
+class ExcludeRRectClipper extends CustomClipper<Path> {
+  const ExcludeRRectClipper(this.rect, {this.radius});
+
+  final Rect rect;
+  final double? radius;
+
+  @override
+  Path getClip(Size size) {
+    final Path outer = Path()..addRect(Offset.zero & size);
+    final double r = radius ?? rect.height / 2;
+    final Path hole = Path()
+      ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(r)));
+    return Path.combine(PathOperation.difference, outer, hole);
+  }
+
+  @override
+  bool shouldReclip(covariant ExcludeRRectClipper oldClipper) =>
+      oldClipper.rect != rect || oldClipper.radius != radius;
+}
+
 /// 玻璃外框：外投影 + 竖向明暗 + 顶部镜面高光 + 上下收边。
 ///
 /// 这一层画在 [BackdropFilter] *之上*，所以它做的不是「模糊」，而是

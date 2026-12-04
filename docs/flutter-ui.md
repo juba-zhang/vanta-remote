@@ -115,6 +115,19 @@ java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.rem
 
 排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
 
+## 2.3.7 只有一份内容，放大来自镜片
+
+用户原话：「液体需要的是放大效果，不是在液体上再加一层选项」。
+
+2.3.6 的放大是**叠上去的**：基础图标行照常画满整条栏，然后在胶囊里再画一份放大后的行 —— 胶囊是半透明的，两层图标同时可见，看起来就是「液体上加了一层」。
+
+2.3.7 把这件事改成物理上唯一的一份：
+
+- 新增 `ExcludeRRectClipper`（`Path.combine(difference)`），**先把基础行在胶囊范围内的那一段挖掉**
+- 胶囊里只剩放大后的那一份，胶囊外只有原尺寸的那一份
+- 所以任何位置都只有一份图标，"放大"完全来自镜片本身，而不是多画一层
+- 静置时镜片就有 `1.10` 的放大（选中那一格本来就比旁边大），按住时到 `1.34`（`1.10 + 0.24 × press`）
+- 胶囊填充透明度降到 `white@0.13 / 0.05`，让放大后的图标透出来，而不是被一层白雾盖住
 ## 2.3.6 选中项不染色，改成「镜片放大」
 
 用户原话：「长按玻璃滑动时是放大折射 dock 栏的选项，不是再加一层蓝色的选项在液体玻璃上」。
