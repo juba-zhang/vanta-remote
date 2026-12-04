@@ -214,18 +214,100 @@ foreach ($cand in $statCandidates) {
 Copy-Into (Join-Path $storageDir 'session_projcache.json') 'storages\session_projcache.json'
 Copy-Into (Join-Path $storageDir 'workspace.json') 'storages\workspace.json'
 
-# 4) 交接文档（从最近一次备份里带过来）
-$prevHandoff = Get-ChildItem $Destination -Directory -ErrorAction SilentlyContinue |
-    Sort-Object Name -Descending |
-    ForEach-Object {
-        $dayDir = $_.FullName
-        Get-ChildItem $dayDir -Directory -ErrorAction SilentlyContinue |
-            Sort-Object Name -Descending |
-            ForEach-Object { Join-Path $_.FullName 'handoff.md' }
-    } |
-    Where-Object { Test-Path $_ } |
-    Select-Object -First 1
-if ($prevHandoff) { Copy-Into $prevHandoff 'handoff.md' }
+# 4) 交接文档：以 docs\handoff.md 为唯一源，每次备份重写其中的 AUTO 状态块
+function Get-GitText([string[]]$GitArgs) {
+    try {
+        $out = & git -C $Workspace @GitArgs 2>$null
+        if ($LASTEXITCODE -eq 0 -and $out) { return (($out -join "`n").Trim()) }
+    } catch { }
+    return ''
+}
+
+function Get-FirstMatch([string]$Path, [string]$Pattern) {
+    if (-not (Test-Path $Path)) { return '—' }
+    $m = [regex]::Match([System.IO.File]::ReadAllText($Path), $Pattern)
+    if ($m.Success) { return $m.Groups[1].Value }
+    return '—'
+}
+
+function New-HandoffStatus {
+    $turns = 0; $lines = 0
+    if ($null -ne $script:stat) { $turns = $script:stat.turns; $lines = $script:stat.lines }
+
+    $head = Get-GitText @('rev-parse', '--short', 'HEAD')
+    $dirtyRaw = Get-GitText @('status', '--porcelain')
+    $dirty = if ([string]::IsNullOrWhiteSpace($dirtyRaw)) { 0 } else { ($dirtyRaw -split "`n").Count }
+    $logRaw = Get-GitText @('log', '--pretty=format:%h %s', '-5')
+    $log = if ($logRaw) { (($logRaw -split "`n") | ForEach-Object { $_.Trim() }) -join '<br>' } else { '—' }
+    $tagRaw = Get-GitText @('tag', '--sort=-creatordate')
+    $tags = if ($tagRaw) {
+        (($tagRaw -split "`n") | Where-Object { $_ -match '^(android|tauri|pc)-v' } | Select-Object -First 5) -join ' · '
+    } else { '—' }
+
+    $tauri = Get-FirstMatch (Join-Path $Workspace 'pc-tauri\src-tauri\tauri.conf.json') '"version"\s*:\s*"([^"]+)"'
+    $flutter = Get-FirstMatch (Join-Path $Workspace 'flutter_app\android\app\build.gradle') 'versionName\s+"([^"]+)"'
+    $javaAndroid = Get-FirstMatch (Join-Path $Workspace 'AndroidManifest.xml') 'android:versionName="([^"]+)"'
+    $javaPc = Get-FirstMatch (Join-Path $Workspace 'pc\src\com\vanta\pc\VantaPc.java') 'VERSION\s*=\s*"([^"]+)"'
+
+    $memDir = Join-Path $Workspace '.memsearch\memory'
+    $memFiles = 0; $memLines = 0
+    if (Test-Path $memDir) {
+        $fs = Get-ChildItem $memDir -File -Filter '*.md'
+        $memFiles = @($fs).Count
+        foreach ($f in $fs) { $memLines += (Get-Content $f.FullName -Encoding UTF8).Count }
+    }
+
+    $backupDir = Join-Path (Join-Path $Destination $stamp.ToString('yyyy-MM-dd')) $timeDir
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.AppendLine('<!-- AUTO:BEGIN -->')
+    [void]$sb.AppendLine('> 本区块由 `tools\backup-session.ps1` 在每次备份时自动重写，手改会被覆盖。正文在上下面之外手写。')
+    [void]$sb.AppendLine('')
+    [void]$sb.AppendLine('| 项 | 值 |')
+    [void]$sb.AppendLine('|---|---|')
+    [void]$sb.AppendLine(('| 生成时间 | {0} |' -f $stamp.ToString('yyyy-MM-dd HH:mm:ss')))
+    [void]$sb.AppendLine(('| 工作区 | `{0}` |' -f $Workspace))
+    [void]$sb.AppendLine(('| 会话 | `{0}` |' -f $SessionId))
+    [void]$sb.AppendLine(('| 规模 | {0} 轮 / {1:N0} 条事件 |' -f $turns, $lines))
+    [void]$sb.AppendLine(('| 本次备份 | `{0}` |' -f $backupDir))
+    [void]$sb.AppendLine(('| 桌面端 Tauri | **{0}** |' -f $tauri))
+    [void]$sb.AppendLine(('| 安卓端 Flutter | **{0}** |' -f $flutter))
+    [void]$sb.AppendLine(('| 安卓端 Java（停维护） | {0} |' -f $javaAndroid))
+    [void]$sb.AppendLine(('| 桌面端 Java（停维护） | {0} |' -f $javaPc))
+    [void]$sb.AppendLine(('| git HEAD | `{0}` · 未提交 {1} 项 |' -f $head, $dirty))
+    [void]$sb.AppendLine(('| 最近提交 | {0} |' -f $log))
+    [void]$sb.AppendLine(('| 最近发版 | {0} |' -f $tags))
+    [void]$sb.AppendLine(('| 长期记忆 | {0} 天 / {1:N0} 行 |' -f $memFiles, $memLines))
+    [void]$sb.Append('<!-- AUTO:END -->')
+    return $sb.ToString()
+}
+
+$handoffSrc = Join-Path $Workspace 'docs\handoff.md'
+$handoffOut = Join-Path $target 'handoff.md'
+if (Test-Path $handoffSrc) {
+    $auto = New-HandoffStatus
+    $doc = [System.IO.File]::ReadAllText($handoffSrc)
+    if ($doc -match '(?s)<!-- AUTO:BEGIN -->.*?<!-- AUTO:END -->') {
+        $doc = [regex]::Replace($doc, '(?s)<!-- AUTO:BEGIN -->.*?<!-- AUTO:END -->', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $auto }, 1)
+    } else {
+        $doc = $auto + "`r`n`r`n" + $doc
+    }
+    Write-Utf8NoBom $handoffOut $doc
+    [void]$copied.Add([pscustomobject]@{ Name = 'handoff.md'; Length = (Get-Item $handoffOut).Length })
+    Write-Host ('  刷新 handoff.md 状态块（{0} 轮）' -f $stat.turns)
+} else {
+    # 兜底：主文档不存在时沿用上一次备份里的那份
+    $prevHandoff = Get-ChildItem $Destination -Directory -ErrorAction SilentlyContinue |
+        Sort-Object Name -Descending |
+        ForEach-Object {
+            $dayDir = $_.FullName
+            Get-ChildItem $dayDir -Directory -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending |
+                ForEach-Object { Join-Path $_.FullName 'handoff.md' }
+        } |
+        Where-Object { Test-Path $_ } |
+        Select-Object -First 1
+    if ($prevHandoff) { Copy-Into $prevHandoff 'handoff.md' }
+}
 
 # 5) clean.md：优先用 tools/clean-session.js 从会话实时重生成，失败则回退到历史最新那份
 $cleanOut = Join-Path $target 'clean.md'
