@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'vanta_liquid_dock.dart';
+import 'motion/route_motion.dart';
+import 'motion/tab_cross_fade.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -399,9 +401,13 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final p = VantaPalette(widget.themeCtrl.isDark);
 
-    return Scaffold(
+    // 有页面压上来时（例如设置页），整个 Shell 往左退一点、缩小并压暗，
+    // 配合新页面自带的自右滑入，形成有纵深的 push 过场。
+    return RouteParallax(
+      child: Scaffold(
       backgroundColor: p.bg,
       body: Stack(
+        fit: StackFit.expand,
         children: [
           // 环境光：页面底色之外的一层柔光，给底部玻璃一点可折射的"料"。
           // 没有它的话，纯黑背景下的玻璃只会退化成一块灰色板子。
@@ -412,7 +418,7 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
               ),
             ),
           ),
-          IndexedStack(
+          TabCrossFade(
             index: _tabIndex,
             children: [
               _DashboardTab(
@@ -435,8 +441,8 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                 onOpenSettings: () {
                   HapticFeedback.selectionClick();
                   Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => _SettingsScreen(
+                    vantaSlideRoute<void>(
+                      (_) => _SettingsScreen(
                         themeCtrl: widget.themeCtrl,
                         ctrl: widget.ctrl,
                         onToast: _showToast,
@@ -481,6 +487,7 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
             ),
           ),
         ],
+      ),
       ),
     );
   }

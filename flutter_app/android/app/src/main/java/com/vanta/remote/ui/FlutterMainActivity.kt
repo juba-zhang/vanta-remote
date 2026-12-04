@@ -56,22 +56,22 @@ class FlutterMainActivity : FlutterActivity() {
                                     )
                                 }
                             }
-                            startActivity(i)
+                            go(i)
                             result.success(true)
                         }
 
                         "openHost" -> {
-                            startActivity(Intent(this, HostActivity::class.java))
+                            go(Intent(this, HostActivity::class.java))
                             result.success(true)
                         }
 
                         "openAccount" -> {
-                            startActivity(Intent(this, AccountActivity::class.java))
+                            go(Intent(this, AccountActivity::class.java))
                             result.success(true)
                         }
 
                         "openLegacyHome" -> {
-                            startActivity(Intent(this, MainActivity::class.java))
+                            go(Intent(this, MainActivity::class.java))
                             result.success(true)
                         }
 
@@ -93,6 +93,13 @@ class FlutterMainActivity : FlutterActivity() {
             }
     }
 
+
+    /** 进入原生界面时淡入淡出：整屏切换不硬切，也不像滑动那样在 SurfaceView 上闪黑。 */
+    @Suppress("DEPRECATION")
+    private fun go(i: Intent) {
+        startActivity(i)
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
     /* ------------------------------ 状态 ------------------------------ */
 
     private fun statusMap(): Map<String, Any> {

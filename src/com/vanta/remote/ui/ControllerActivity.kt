@@ -56,6 +56,13 @@ import java.util.concurrent.TimeUnit
 /** 控制端：连接目标手机，显示画面并把触摸/按键/文字/文件回传。 */
 class ControllerActivity : Activity() {
 
+    /** 退出时淡出，和 Flutter 外壳的淡入接上，避免全屏画面硬切。 */
+    @Suppress("DEPRECATION")
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
     private lateinit var root: FrameLayout
     private lateinit var surface: SurfaceView
     private var topBar: LinearLayout? = null

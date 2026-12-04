@@ -43,6 +43,13 @@ import java.util.Locale
 /** 被控端界面：PIN / 设备码 / 传输方式 / 运行日志。 */
 class HostActivity : Activity() {
 
+    /** 退出时淡出，和 Flutter 外壳的淡入接上，避免整屏硬切。 */
+    @Suppress("DEPRECATION")
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
     private lateinit var stateText: TextView
     private lateinit var pinText: TextView
     private lateinit var addrText: TextView

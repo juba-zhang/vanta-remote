@@ -33,6 +33,13 @@ import com.vanta.remote.util.AccountStore
  */
 class AccountActivity : Activity() {
 
+    /** 退出时淡出，和 Flutter 外壳的淡入接上，避免整屏硬切。 */
+    @Suppress("DEPRECATION")
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
     /** 允许抛受检异常的任务，给 runAsync 用 */
     private fun interface AcctTask {
         fun run()

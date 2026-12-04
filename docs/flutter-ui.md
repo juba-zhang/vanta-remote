@@ -399,3 +399,57 @@ Dock 从四格收敛回三格（控制 / 设备 / 我的），设置改成「我
 
 账号在「我的」页已经有完整卡片（头像 / 用户名 / UID / 管理入口），设置页顶部那张「账号与云同步」是重复的，
 直接删掉。删掉后设置页第一张卡是中继服务器与端口，整页少一张卡、短了约 200px。
+
+## 2.4.2 过场动画：切 Tab / 进设置 / 开原生界面
+
+三个层级都补上了过渡，全部可被打断、可反向，不改变任何业务逻辑。
+
+### 切 Tab：`lib/motion/tab_cross_fade.dart`
+
+`IndexedStack` 换成 `TabCrossFade`，380ms：
+
+| 阶段 | 新页面 | 旧页面 |
+| --- | --- | --- |
+| 位移 | `slide=30dp × (1-easeInOutCubic)`，按切换方向从侧向滑入 | `-0.4×slide × easeInOutCubic`，反向退开 |
+| 缩放 | `0.988 → 1` | `1 → 0.992` |
+| 透明度 | `easeInOut over t∈[0.04,0.86]` | `1-easeInOut over t∈[0,0.68]` |
+
+两个细节是调出来的，不是拍脑袋：
+
+1. **透明度要铺满整段**。第一版用 `_ramp(t,0,0.62)` + `easeOut`，实测每帧差异在前 60ms 就冲到 11 上下然后骤降到 2
+   —— 肉眼是「啪一下换掉再慢慢归位」。改成上面这组参数后最大帧差降到 2.1，曲线单调衰减（6.4→5.4→4.5→2.0→1.4→0.7→0.3），
+   才是真的在「过渡」。
+2. **页面必须挂住不重建**。每个子页始终在树上，不可见的用 `Offstage(offstage:true)` + `TickerMode(enabled:false)` 挂起，
+   所以滚动位置、输入框里的字、设备列表状态都不会因为切 Tab 丢 —— 行为等价于原来的 `IndexedStack`。
+   因为绘制顺序要「旧在下、新在上」，子页在 `Stack.children` 里的顺序会变，所以每层套了 `KeyedSubtree(key: ValueKey(index))`，
+   重排时 Flutter 按 key 复用 Element，State 不会被重建。
+
+### 进设置页：`lib/motion/route_motion.dart`
+
+- `vantaSlideRoute`：`PageRouteBuilder`，进入 380ms / 退出 300ms（退出更干脆），`Offset(1,0) → 0` 配 `easeOutCubic`。
+- `RouteParallax`：包住整个 Shell，读 `ModalRoute.of(context)!.secondaryAnimation`，被新页面压住时
+  整体左移 26dp、缩小 1.4%、压暗 12% —— 前后页面有了纵深，才不会像两张贴纸叠一起。
+- 用了自绘路由而不是 `CupertinoPageRoute`：后者的 `CupertinoPageTransition` 背景色取 `CupertinoColors.systemBackground`
+  （跟随系统亮度），本 App 是自管深色主题，系统亮色时会闪白边。
+
+### 开原生界面（控制 / 被控 / 账号）
+
+Flutter 的通道跳原生 Activity 时默认是系统转场，各 ROM 表现不一。改成统一淡入淡出：
+
+- `flutter_app/android/app/src/main/java/com/vanta/remote/ui/FlutterMainActivity.kt` 新增 `go(Intent)`，
+  四个 `startActivity` 全走它，`overridePendingTransition(android.R.anim.fade_in, fade_out)`。
+- `src/com/vanta/remote/ui/{AccountActivity,HostActivity,ControllerActivity}.kt` 各自 `override fun finish()` 里加同样的淡出，
+  返回 Flutter 时也接得上。
+- 没有为新界面新建 `res/anim/*.xml`，直接用系统自带的 `fade_in/fade_out`（300ms）—— 这几个界面里有两个是
+  `SurfaceView` 全屏画面，滑动转场会闪黑，淡入淡出最稳。
+
+### 实测（红米 `76d20fd8`，1080x2340 @440dpi，`screenrecord` + 逐帧差）
+
+| 过场 | 连续运动帧 | 单帧最大差异 |
+| --- | --- | --- |
+| 切 Tab（2.4.2 调参后） | 110→122 ≈ 200ms 可见，尾部继续单调收敛 | 2.1 |
+| 切 Tab（调参前） | 107→110 三帧冲完 | 11.3 |
+| 进设置页 | `screenrecord` 测得 367ms 连续变化（配置 380ms） | 5.8 |
+| 退出设置页 | 断开成 50+167ms 两段（配置 300ms） | 6.9 |
+
+`flutter analyze` → No issues found。
