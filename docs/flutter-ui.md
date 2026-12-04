@@ -7,7 +7,7 @@
 
 ```
 flutter_app/
-  lib/main.dart                         全部 UI（首页/设备/传输/设置/我的 + 连接弹层 + 柔光层）
+  lib/main.dart                         全部 UI（首页/设备/传输/设置/我的 + 连接弹层；2.4.5 起背景是纯色，无柔光层）
   lib/account_screen.dart               账号页（2.4.3：登录注册 / 设备列表 / 改名删除 / 被控开关）
   lib/host_screen.dart                  被控端页（2.4.4：root 检测 / PIN 与有效期 / 传输方式 / 中继与 TLS / 日志 / 接收文件）
   lib/vanta_liquid_dock.dart            兼容入口，只做 export
@@ -159,6 +159,18 @@ PIN 大卡（38 号等宽、字距 9，点按复制；过期时点按重新生�
 - 点底部按钮 → `dumpsys activity services` 出现 `com.vanta.remote/.host.HostService`、`isForeground=true`；再点一次服务消失。
 - 全程 `logcat` 无 `FATAL` / `RenderFlex overflowed`。
 - 卡片左右各 18dp（x 52–1028），PIN 文字 y 400–478、x 280–771，底部按钮 y 2120–2256。
+## 2.4.5 背景改纯色（对齐 iOS）
+
+去掉 Shell 上那层 `_AmbientGlowPainter`（深色模式底部两团蓝紫光、顶部一团淡光），背景改成 iOS 的两档纯色：
+
+| 主题 | 之前 | 现在 |
+|---|---|---|
+| 深色 | `#000000` + 蓝紫柔光 | `#000000` 纯黑 |
+| 浅色 | `#F4F5F8` | `#F2F2F7`（iOS `systemGroupedBackground`） |
+
+柔光本来是给液态玻璃 Dock 折射用的，去掉后 Dock 靠自身的高光边、内阴影和选中块维持层次，黑色底上实测就一块中性灰玻璃（均值 RGB 42,42,42），不再泛蓝。
+
+实测：左侧 x=10 整列纯黑（0,0,0），页面四边留白全部 `#000000`。
 ## 实测（Redmi K20 Pro / Android 11）
 
 - 启动即深色 iOS 风格首页：VANTA Remote 品牌头、渐变 Hero「跨越距离，触手可及」、两张动作卡（开始远程控制 / 被控模式）、设备状态指标、最近连接空态

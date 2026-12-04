@@ -278,7 +278,7 @@ class VantaPalette {
   final bool isDark;
   const VantaPalette(this.isDark);
 
-  Color get bg => isDark ? const Color(0xFF000000) : const Color(0xFFF4F5F8);
+  Color get bg => isDark ? const Color(0xFF000000) : const Color(0xFFF2F2F7);
   Color get card => isDark ? const Color(0xFF1C1D22) : const Color(0xFFFFFFFF);
   Color get cardElevated => isDark ? const Color(0xFF25272E) : const Color(0xFFEEF1F7);
   Color get border => isDark ? const Color(0x18FFFFFF) : const Color(0x140F172A);
@@ -443,15 +443,8 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 环境光：页面底色之外的一层柔光，给底部玻璃一点可折射的"料"。
-          // 没有它的话，纯黑背景下的玻璃只会退化成一块灰色板子。
-          Positioned.fill(
-            child: IgnorePointer(
-              child: CustomPaint(
-                painter: _AmbientGlowPainter(isDark: widget.themeCtrl.isDark),
-              ),
-            ),
-          ),
+          // 背景就是 iOS 那层纯色，不再铺渐变柔光——纯色背景才是苹果的样子，
+          // 底部玻璃的层次改由它自己的高光边和内阴影给。
           TabCrossFade(
             index: _tabIndex,
             children: [
@@ -1982,44 +1975,4 @@ class _LinkRow extends StatelessWidget {
       ),
     );
   }
-}
-/// 页面柔光层：深色模式在底部铺两团冷色光、顶部一团淡光。
-/// 底部玻璃靠它才"有东西可折射"，否则在纯黑底上只是一块灰板。
-class _AmbientGlowPainter extends CustomPainter {
-  final bool isDark;
-  const _AmbientGlowPainter({required this.isDark});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double w = size.width;
-    final double h = size.height;
-
-    void glow(Offset center, double radius, Color color) {
-      final Rect rect = Rect.fromCircle(center: center, radius: radius);
-      final Paint paint = Paint()
-        ..shader = RadialGradient(
-          colors: <Color>[color, color.withOpacity(0)],
-          stops: const <double>[0.0, 1.0],
-        ).createShader(rect);
-      canvas.drawCircle(center, radius, paint);
-    }
-
-    if (isDark) {
-      glow(Offset(w * 0.06, h * 1.08), w * 0.74,
-          const Color(0xFF2E6BFF).withOpacity(0.26));
-      glow(Offset(w * 1.02, h * 0.90), w * 0.64,
-          const Color(0xFF7B67D8).withOpacity(0.20));
-      glow(Offset(w * 0.46, -h * 0.05), w * 0.82,
-          const Color(0xFF2A5BD8).withOpacity(0.11));
-    } else {
-      glow(Offset(w * 0.06, h * 1.08), w * 0.74,
-          const Color(0xFF3E8BFF).withOpacity(0.17));
-      glow(Offset(w * 1.02, h * 0.90), w * 0.64,
-          const Color(0xFF8B7BE8).withOpacity(0.13));
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _AmbientGlowPainter oldDelegate) =>
-      oldDelegate.isDark != isDark;
 }
