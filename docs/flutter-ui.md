@@ -81,6 +81,7 @@ flutter build apk --release
 5. **图标名**：`CupertinoIcons.gearshape_fill` / `paintpalette` 在 Flutter 3.24 不存在，换成 `settings` / `paintbrush_fill`。
 6. **中文用户目录**：pub 缓存放在 `C:\Users\张天淼\...` 时 Kotlin 编译器报 `source file not found: C:\Users\u5F20u5929u6DFC\...`，改用 ASCII 的 `D:\1ruanjian\vanta-dev\pub-cache` 解决；同时在 gradle.properties 里指定 `-Dfile.encoding=UTF-8`。
 7. **Gradle/Maven 自建镜像**：`D:\1ruanjian\vanta-dev\gradle-home\init.d\mirrors.gradle` 把插件与依赖仓库指向阿里云；wrapper 指向腾讯镜像。
+8. **`storage.googleapis.com` 被墙时的假失败**：不设 `FLUTTER_STORAGE_BASE_URL` 就构建，Gradle 会去 `https://storage.googleapis.com/download.flutter.io/io/flutter/*_release/...pom` 取引擎 AAR，国内直连报 `Connection reset`，整条构建挂在 `:app:checkReleaseAarMetadata`（2026-12-04 实测两次，设成 `https://storage.flutter-io.cn` 后 66.8s 通过）。同理漏了 `GRADLE_USER_HOME` 会去 `C:\Users\<中文名>\.gradle` 里重新拉依赖。
 
 ## 2.4.3 账号页搬进 Flutter
 
@@ -486,7 +487,7 @@ Kyant 把隐藏的 accent 着色层录制成 backdrop 塞进胶囊；Flutter 里
 | 功能 | 之前 | 现在 |
 | --- | --- | --- |
 | 深浅色切换 | 首页头部图标、设置页开关、我的页"外观"行（3 处） | 只留 设置 → 外观主题模式 |
-| 原生经典诊断界面 | 设置页底部按钮、我的页"原生诊断界面"行（2 处） | 只留 设置页底部按钮 |
+| 原生经典诊断界面 | 设置页底部按钮、我的页"原生诊断界面"行（2 处） | 只留 设置页底部按钮（2.4.8 起整个界面已删除） |
 | 输入设备识别码登录 | 首页头部胶囊、设备页空态、我的页账号卡（3 处） | 只留 我的 → 账号卡（设备页空态保留，是未登录时的引导） |
 | 被控服务开关 / 设备识别码 / 连接验证码 / 刷新 / 分享邀请 | 首页"允许控制本机"卡、我的页本机卡（2 份） | 只留 首页"允许控制本机"卡（功能最全，含分享邀请） |
 
@@ -572,3 +573,32 @@ Flutter 的通道跳原生 Activity 时默认是系统转场，各 ROM 表现不
 | 退出设置页 | 断开成 50+167ms 两段（配置 300ms） | 6.9 |
 
 `flutter analyze` → No issues found。
+
+## 2.4.8 删除原生经典诊断界面
+
+2.3.9 去重之后，设置页底部还剩最后一个「切换至原生经典诊断界面 (v1.11)」按钮，点了会跳到 Java 时代的原生首页
+`MainActivity`（主控/被控两张大卡片 + 最近连接 + root 状态）。这个界面早已被 Flutter 首页取代，只剩这个入口还能
+看到它，这一版整条链路一起删掉：
+
+| 位置 | 改动 |
+| --- | --- |
+| `flutter_app/lib/main.dart` | 删 `VantaController.openLegacyHome()`（`invokeMethod('openLegacyHome')`），删设置页最后的 `SizedBox(14)` + `Center(TextButton('切换至原生经典诊断界面 (v1.11)'))` 与「诊断与旧版入口」注释 |
+| `flutter_app/android/app/src/main/java/com/vanta/remote/ui/FlutterMainActivity.kt` | 删 `"openLegacyHome" ->` 分支，通道注释里的方法列表收成 `openController / openHost / openAccount` |
+| `flutter_app/android/app/src/main/AndroidManifest.xml` | 删 `<activity android:name=".ui.MainActivity" android:exported="false" />` |
+| `src/com/vanta/remote/ui/MainActivity.kt` | 整个文件删除（15.8 KB，`class MainActivity : Activity()`） |
+
+保留不动：`HostActivity` / `ControllerActivity` / `AccountActivity` 与它们共用的 `Ui.kt` —— 这三个界面仍是 Flutter
+通过通道打开的原生页，只是不再有 Flutter 入口指向 `MainActivity`。仓库顶层的 `AndroidManifest.xml`（v1.11 Java 存档
+清单）仍写着 `.ui.MainActivity`，那是历史存档，对应源码在 tag `android-v1.11`，不在本次范围内。
+
+### 验证（红米 `76d20fd8`，1080x2340，2.4.8 / versionCode 45）
+
+| 项目 | 结果 |
+| --- | --- |
+| `flutter analyze --no-pub` | No issues found |
+| APK 清单 `aapt2 dump xmltree` | activity 只剩 `FlutterMainActivity` / `HostActivity` / `AccountActivity` / `ControllerActivity` |
+| `classes.dex` + 4 个 `libapp.so` 全文扫描 | 无 `MainActivity`、无 `openLegacyHome`、无 `切换至原生经典诊断界面`、无 `诊断与旧版入口`（AOT 快照里字符串都没了，说明没有任何代码路径还会渲染它） |
+| `am start -n com.vanta.remote/.ui.MainActivity` | `Error: Activity class {com.vanta.remote/com.vanta.remote.ui.MainActivity} does not exist.` |
+| 设置页截图逐行扫描 | 只剩两张卡：y 250–802（中继服务器/端口）与 y 841–1465（画面编码 / 外观主题 / 自动锁屏），1465 以下到手势条之间整片纯背景，原按钮位置无任何文字 |
+| 冷启动 + logcat | 无 `FATAL` / `E/flutter`；Dock 三格切换、我的页、进设置页、返回都正常 |
+| 首页对比 2.4.7 | 同一张 `控制` 页截图逐块亮度一致，改动没有波及首页 |

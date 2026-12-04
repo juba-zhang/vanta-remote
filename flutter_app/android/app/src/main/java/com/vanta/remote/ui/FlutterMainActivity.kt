@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
  * Flutter UI 外壳：界面在 Flutter（iOS 风格），真正的远控/被控/账号仍走现有原生 Activity。
  *
  * 通道 vanta/native 支持的方法：
- *   openController / openHost / openAccount / openLegacyHome
+ *   openController / openHost / openAccount
  *   getStatus  -> {loggedIn, username, uid, deviceId, hostRunning, verifyCode, devices[]}
  *   toggleHost {enable} -> {running, verifyCode}
  *   refreshVerifyCode   -> "123456"
@@ -92,11 +92,6 @@ class FlutterMainActivity : FlutterActivity() {
 
                         "openAccount" -> {
                             go(Intent(this, AccountActivity::class.java))
-                            result.success(true)
-                        }
-
-                        "openLegacyHome" -> {
-                            go(Intent(this, MainActivity::class.java))
                             result.success(true)
                         }
 

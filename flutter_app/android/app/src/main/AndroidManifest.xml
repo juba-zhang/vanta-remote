@@ -31,7 +31,6 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ui.MainActivity" android:exported="false" />
         <activity android:name=".ui.HostActivity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".ui.AccountActivity" android:exported="false" />
         <activity

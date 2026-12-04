@@ -122,6 +122,10 @@ function Invoke-FlutterBuild {
     $env:JAVA_HOME = Join-Path $DevRoot 'jdk17\jdk-17.0.2'
     $env:GRADLE_USER_HOME = Join-Path $DevRoot 'gradle-home'
     $env:PUB_CACHE = Join-Path $DevRoot 'pub-cache'
+    # 国内直连 storage.googleapis.com 取 Flutter 引擎 AAR 会被 reset，构建挂在
+    # :app:checkReleaseAarMetadata；固定走 flutter-io.cn 镜像（docs/flutter-ui.md 坑 8）。
+    if (-not $env:FLUTTER_STORAGE_BASE_URL) { $env:FLUTTER_STORAGE_BASE_URL = 'https://storage.flutter-io.cn' }
+    if (-not $env:PUB_HOSTED_URL) { $env:PUB_HOSTED_URL = 'https://pub.flutter-io.cn' }
     $env:PATH = (Join-Path $DevRoot 'jdk17\jdk-17.0.2\bin') + ';' + (Split-Path $flutter) + ';' + $env:PATH
 
     # Flutter 只认 ANDROID_HOME / ANDROID_SDK_ROOT，不读 android/local.properties 里的 sdk.dir

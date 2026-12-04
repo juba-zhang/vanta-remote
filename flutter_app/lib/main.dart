@@ -242,12 +242,6 @@ class VantaController extends ChangeNotifier {
     } catch (_) {}
   }
 
-  Future<void> openLegacyHome() async {
-    try {
-      await _channel.invokeMethod('openLegacyHome');
-    } catch (_) {}
-  }
-
   Future<void> saveNetworkSettings(String host, int port) async {
     relayHost = host.trim();
     relayPort = port;
@@ -1705,19 +1699,6 @@ class _SettingsTabState extends State<_SettingsTab> {
                 ],
               ),
             ],
-          ),
-        ),
-
-        const SizedBox(height: 14),
-
-        // 诊断与旧版入口
-        Center(
-          child: TextButton(
-            onPressed: ctrl.openLegacyHome,
-            child: Text(
-              '切换至原生经典诊断界面 (v1.11)',
-              style: TextStyle(fontSize: 12, color: p.textMuted),
-            ),
           ),
         ),
       ],
