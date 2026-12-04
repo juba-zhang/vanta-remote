@@ -115,6 +115,21 @@ java.lang.RuntimeException: Unable to start activity ComponentInfo{com.vanta.rem
 
 排查手法：`adb shell dumpsys activity exit-info com.vanta.remote` 能直接看到 `reason=4 (APP CRASH(EXCEPTION))` 和退出时间，`logcat -b crash` 里才有完整栈（`logcat -b main` 常被冲掉）。
 
+## 2.3.5 砍成一层玻璃
+
+2.3.4 的 Dock 看起来是「两层」，因为它真的画了两层：
+
+1. **选中块自己又做了一次 `BackdropFilter`**（`blurPill 26`，还带 1.05 的放大）—— 一条栏里出现两个模糊面，视觉上就是「胶囊里套了个胶囊」。
+2. **边缘折射带**（`RingClipper` + 第二遍 `BackdropFilter`，放大 1.16）—— 贴着内壁的一圈二次采样，加上 `GlassBarPainter` 里那条 13dp 的内壁亮带，读起来是第二道轮廓。
+
+2.3.5 全部删掉：
+
+- 整条栏只有**一次** `BackdropFilter`（`blurBar 22`）+ 一层薄色
+- 选中块退化成同一层里的半透明高亮（`GlassPillPainter`：上亮下暗 + 镜面 + 1px 描边），**不再模糊**
+- 删掉 `RingClipper` 折射带、删掉 `GlassBarPainter` 的内壁亮带，只留一圈 0.9px 描边（顶部亮、底部暗）
+- 结构变成：`ClipPath(CapsuleClipper)` → Stack[ 模糊+填充 → 选中块高亮 → 描边 → 灰行图标 → accent 行裁到选中块 ]
+
+代码上 `_container()`、`_pill()`、`_lensFilter()` 三个方法整体删除（`liquid_dock.dart` 573 → 513 行），`refraction` 参数保留但不再使用。
 ## 2.3.4 第四次：四格 Dock + 重做玻璃材质
 
 前一版（2.3.3）的 Dock 在纯黑页面上「不像玻璃」，根因有三个，这一版逐个处理。

@@ -28,14 +28,14 @@ class VantaDockItem {
 
 /// 液态玻璃底部导航。
 ///
-/// 渲染分四层，从下往上：
+/// **只有一层玻璃**：整条栏 = 一次 `BackdropFilter` 模糊 + 一层薄色，
+/// 选中块只是这一层里的半透明高亮，没有第二个模糊、也没有边缘折射环。
 ///
 /// ```text
-/// L0  真实页面内容        —— 列表滑到栏下时被 L1 的 BackdropFilter 采到
-/// L1  栏体玻璃            —— blur(22) + 5.5% 白 + 竖向明暗 + 镜面 + 收边
-/// L1b 边缘折射带          —— 环状 clip，放大 1.16 的二次采样
-/// L2  选中块玻璃          —— blur(26) + 上亮下暗 + 镜面 + 细描边 + 投影
-/// L3  着色行              —— 整行 accent，裁到选中块矩形，压在 L2 之上
+/// L0  真实页面内容   —— 列表滑到栏下时被 L1 采到
+/// L1  栏体玻璃       —— blur(22) + 薄白 + 竖向明暗 + 镜面 + 细描边
+///        ├ 选中块高亮  —— 同一层内，上亮下暗 + 细描边
+///        └ 图标行      —— 底层灰、选中黄行裁到选中块内变 accent
 /// ```
 ///
 /// 交互：点按切 tab；在栏上横向拖动可以把选中块拖到相邻 tab
@@ -274,45 +274,96 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        // L1 栏体玻璃 + L1b 边缘折射 + 基础图标行
+        // 唯一的一层玻璃：一次模糊 + 一层薄色 + 选中块高亮 + 描边，全部在同一个裁剪里
         Positioned.fill(
           child: Transform.scale(
             scale: barScale,
-            child: _container(p, barH, tabScale, rowShift),
-          ),
-        ),
+            child: ClipPath(
+              clipper: const CapsuleClipper(),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  // 1. 模糊背景 + 极薄的一层白：玻璃本体
+                  Positioned.fill(
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(
+                        sigmaX: GlassMetrics.blurBar,
+                        sigmaY: GlassMetrics.blurBar,
+                        tileMode: TileMode.clamp,
+                      ),
+                      child: ColoredBox(color: p.barFill),
+                    ),
+                  ),
 
-        // L2 选中块玻璃
-        Positioned(
-          left: pillLeft,
-          top: pillTop,
-          width: _tabWidth,
-          height: GlassMetrics.pillHeight,
-          child: IgnorePointer(
-            child: Transform(
-              transform: _pivotMatrix(
-                Offset(_tabWidth / 2, GlassMetrics.pillHeight / 2),
-                sx,
-                sy,
-              ),
-              child: _pill(p, press),
-            ),
-          ),
-        ),
+                  // 2. 选中块：同一层里的半透明高亮，不再单独模糊
+                  Positioned(
+                    left: pillLeft,
+                    top: pillTop,
+                    width: _tabWidth,
+                    height: GlassMetrics.pillHeight,
+                    child: IgnorePointer(
+                      child: Transform(
+                        transform: _pivotMatrix(
+                          Offset(_tabWidth / 2, GlassMetrics.pillHeight / 2),
+                          sx,
+                          sy,
+                        ),
+                        child: CustomPaint(
+                          painter: GlassPillPainter(palette: p, press: press),
+                        ),
+                      ),
+                    ),
+                  ),
 
-        // L3 着色行：整行 accent，裁到选中块矩形，盖在玻璃之上
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Transform(
-              transform: _pivotMatrix(pillRect.center, sx, sy),
-              child: ClipPath(
-                clipper: RRectClipper(pillRect),
-                child: _row(
-                  p,
-                  color: p.accent,
-                  tabScale: tabScale,
-                  shift: rowShift,
-                ),
+                  // 3. 表面：竖向明暗、顶部镜面、一圈细描边
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: GlassBarPainter(palette: p, press: press),
+                      ),
+                    ),
+                  ),
+
+                  // 4. 基础图标行
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: GlassMetrics.barPadding,
+                        ),
+                        child: _row(
+                          p,
+                          color: p.label,
+                          tabScale: tabScale,
+                          shift: rowShift,
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // 5. 选中行：整行 accent，裁到选中块矩形
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Transform(
+                        transform: _pivotMatrix(pillRect.center, sx, sy),
+                        child: ClipPath(
+                          clipper: RRectClipper(pillRect),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: GlassMetrics.barPadding,
+                            ),
+                            child: _row(
+                              p,
+                              color: p.accent,
+                              tabScale: tabScale,
+                              shift: rowShift,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -348,129 +399,12 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
     );
   }
 
-  /// 绕 [pivot] 缩放的矩阵（Transform.scale 只能绕中心）。
+  /// 绕 [pivot] 缩放的矩阵（`Transform.scale` 只能绕中心）。
   Matrix4 _pivotMatrix(Offset pivot, double sx, double sy) {
     return Matrix4.identity()
       ..translate(pivot.dx, pivot.dy)
       ..scale(sx, sy)
       ..translate(-pivot.dx, -pivot.dy);
-  }
-
-  Widget _container(
-    GlassPalette p,
-    double barH,
-    double tabScale,
-    double rowShift,
-  ) {
-    final Size size = Size(_barWidth, barH);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // 玻璃本体：模糊 + 极淡的白
-        Positioned.fill(
-          child: ClipPath(
-            clipper: const CapsuleClipper(),
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(
-                sigmaX: GlassMetrics.blurBar,
-                sigmaY: GlassMetrics.blurBar,
-                tileMode: TileMode.clamp,
-              ),
-              child: SizedBox.expand(
-                child: ColoredBox(color: p.barFill),
-              ),
-            ),
-          ),
-        ),
-
-        // 边缘折射带：环状区域里再采一次、放大 1.16，边缘就「厚」了
-        if (widget.refraction)
-          Positioned.fill(
-            child: ClipPath(
-              clipper: const RingClipper(band: GlassMetrics.refractionBand),
-              child: BackdropFilter(
-                filter: _lensFilter(
-                  GlassMetrics.refractionMagnify,
-                  size,
-                  GlassMetrics.blurBar * 0.7,
-                ),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-
-        // 表面：明暗、镜面、收边
-        Positioned.fill(
-          child: CustomPaint(
-            painter: GlassBarPainter(
-              palette: p,
-              press: _drag.pressProgress,
-            ),
-          ),
-        ),
-
-        // 基础图标行
-        Positioned.fill(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: GlassMetrics.barPadding,
-            ),
-            child: _row(
-              p,
-              color: p.label,
-              tabScale: tabScale,
-              shift: rowShift,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _pill(GlassPalette p, double press) {
-    final Size size = Size(_tabWidth, GlassMetrics.pillHeight);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(
-          child: ClipPath(
-            clipper: const CapsuleClipper(),
-            child: BackdropFilter(
-              filter: _lensFilter(
-                widget.refraction ? 1 + 0.05 * press.clamp(0.0, 1.0) : 1.0,
-                size,
-                GlassMetrics.blurPill,
-              ),
-              child: const SizedBox.expand(),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: CustomPaint(
-            painter: GlassPillPainter(palette: p, press: press),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// 放大 [magnify] 倍的采样（折射的 Flutter 近似），可叠加模糊。
-  ui.ImageFilter _lensFilter(double magnify, Size size, double sigma) {
-    final ui.ImageFilter blur = ui.ImageFilter.blur(
-      sigmaX: sigma,
-      sigmaY: sigma,
-      tileMode: TileMode.clamp,
-    );
-    if (magnify == 1.0) return blur;
-    final Offset c = Offset(size.width / 2, size.height / 2);
-    final Matrix4 m = Matrix4.identity()
-      ..translate(c.dx, c.dy)
-      ..scale(magnify, magnify)
-      ..translate(-c.dx, -c.dy);
-    return ui.ImageFilter.compose(
-      outer: ui.ImageFilter.matrix(m.storage),
-      inner: blur,
-    );
   }
 
   Widget _row(

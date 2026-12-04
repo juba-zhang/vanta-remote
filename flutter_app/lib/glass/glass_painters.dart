@@ -123,15 +123,7 @@ class GlassBarPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // 3. 边缘亮带：贴着内壁的一圈柔光，读起来就是「玻璃倒角」。
-    final Paint edge = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = GlassMetrics.refractionBand
-      ..color = palette.barEdgeGlow
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
-    canvas.drawRRect(rrect.deflate(GlassMetrics.refractionBand / 2), edge);
-
-    // 4. 顶部镜面高光：上半部分一条横向的亮弧。
+    // 3. 顶部镜面高光：上半部分一条横向的亮弧。
     final Rect spec = Rect.fromLTWH(
       rect.width * 0.10,
       -rect.height * 0.55,
@@ -142,14 +134,14 @@ class GlassBarPainter extends CustomPainter {
       spec,
       Paint()
         ..color = palette.barSpecular.withOpacity(
-          palette.barSpecular.opacity * (0.34 + 0.30 * press),
+          palette.barSpecular.opacity * (0.30 + 0.26 * press),
         )
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
     );
 
     canvas.restore();
 
-    // 5. 上下收边：顶部一条细亮线，底部一条细暗线。
+    // 4. 一圈 1px 描边：顶部亮、底部暗。整条栏只有这一道边，不再有内壁亮带。
     canvas.drawRRect(
       rrect.deflate(0.6),
       Paint()

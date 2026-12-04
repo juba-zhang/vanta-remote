@@ -1978,8 +1978,8 @@ class _ProfileTab extends StatelessWidget {
                 palette: p,
                 icon: CupertinoIcons.info_circle,
                 title: '版本',
-                value: '2.3.4',
-                onTap: () => onToast('VANTA 安卓端 2.3.4'),
+                value: '2.3.5',
+                onTap: () => onToast('VANTA 安卓端 2.3.5'),
               ),
               Divider(height: 1, color: p.border),
               _LinkRow(
