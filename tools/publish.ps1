@@ -142,8 +142,15 @@ function Invoke-FlutterBuild {
         $prevErr = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            & $flutter build apk --release 2>&1 | Tee-Object -FilePath $log | Out-Host
+            # 先走 --no-pub：依赖已解析时最快，也不会因为断网卡在 pub get。
+            # 失败时再放开 pub 解析重试一次（首次构建或 pubspec 变更时才需要）。
+            & $flutter build apk --release --no-pub 2>&1 | Tee-Object -FilePath $log | Out-Host
             $buildCode = $LASTEXITCODE
+            if ($buildCode -ne 0) {
+                Write-Host '   --no-pub 构建失败，重试一次并允许 pub 解析依赖' -ForegroundColor DarkYellow
+                & $flutter build apk --release 2>&1 | Tee-Object -FilePath $log -Append | Out-Host
+                $buildCode = $LASTEXITCODE
+            }
         }
         finally { $ErrorActionPreference = $prevErr }
         if ($buildCode -ne 0) { throw "Flutter 构建失败（exit $buildCode），见 out\flutter-build-publish.log" }
