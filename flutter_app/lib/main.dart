@@ -100,6 +100,7 @@ class VantaController extends ChangeNotifier {
   int relayPort = 9000;
   int codecIndex = 1; // 1 = H.265, 0 = H.264
   bool autoLockOnExit = false;
+  String hostMode = 'auto'; // 被控传输方式：auto / lan / relay（2.4.11 起首页可选）
 
   List<RemoteDevice> devices = [];
   List<RecentRecord> recents = [];
@@ -126,6 +127,8 @@ class VantaController extends ChangeNotifier {
         localDeviceId = (status['deviceId'] ?? '—').toString();
         hostRunning = status['hostRunning'] == true;
         verifyCode = (status['verifyCode'] ?? '------').toString();
+        final hm = (status['hostMode'] ?? hostMode).toString();
+        hostMode = (hm == 'lan' || hm == 'relay') ? hm : 'auto';
 
         final rawDevices = status['devices'];
         if (rawDevices is List) {
@@ -167,6 +170,19 @@ class VantaController extends ChangeNotifier {
       await openHostPage();
       return false;
     }
+  }
+
+  /// 切换被控传输方式（auto / lan / relay）；只写 host_mode 这一个键，
+  /// 端口、中继地址等仍归「高级被控」页管。
+  Future<void> setHostMode(String mode) async {
+    final m = (mode == 'lan' || mode == 'relay') ? mode : 'auto';
+    try {
+      await _channel.invokeMethod('hostSave', {'mode': m});
+    } catch (_) {
+      // 原生端不可用（理论上不会）：本地仍然切换，下次 getStatus 会纠正
+    }
+    hostMode = m;
+    notifyListeners();
   }
 
   /// 刷新本机 6 位动态验证码
@@ -561,6 +577,19 @@ class _DashboardTabState extends State<_DashboardTab> {
     widget.onToast(tip);
   }
 
+  /// 传输方式分段控件的段标签
+  Widget _segLabel(String text, bool selected, VantaPalette p) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: selected ? p.textPrimary : p.textSecondary,
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
@@ -895,6 +924,47 @@ class _DashboardTabState extends State<_DashboardTab> {
                         label: Text('分享邀请', style: TextStyle(fontSize: 12, color: p.accent)),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                // 传输方式（2.4.11 起从「高级被控」页挪到这里，首页直接可选）
+                Row(
+                  children: [
+                    Text(
+                      '传输方式',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      ctrl.hostMode == 'lan'
+                          ? '仅局域网直连'
+                          : (ctrl.hostMode == 'relay' ? '公网中继' : '局域网优先，失败走中继'),
+                      style: TextStyle(fontSize: 11.5, color: p.accent),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<int>(
+                    groupValue: ctrl.hostMode == 'lan' ? 1 : (ctrl.hostMode == 'relay' ? 2 : 0),
+                    backgroundColor: p.cardElevated,
+                    thumbColor: p.card,
+                    padding: const EdgeInsets.all(2),
+                    children: {
+                      0: _segLabel('自动', ctrl.hostMode == 'auto', p),
+                      1: _segLabel('局域网', ctrl.hostMode == 'lan', p),
+                      2: _segLabel('中继', ctrl.hostMode == 'relay', p),
+                    },
+                    onValueChanged: (v) {
+                      if (v == null) return;
+                      HapticFeedback.selectionClick();
+                      ctrl.setHostMode(v == 1 ? 'lan' : (v == 2 ? 'relay' : 'auto'));
+                    },
                   ),
                 ),
               ],
@@ -1575,7 +1645,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                       Text(
                         ctrl.hostRunning
                             ? '被控服务运行中 · 验证码 ${ctrl.verifyCode}'
-                            : 'Root 注入、权限与传输方式等被控端设置',
+                            : 'Root 注入、权限与网络端口等被控端设置',
                         style: TextStyle(fontSize: 11.5, color: p.textSecondary),
                       ),
                     ],

@@ -493,7 +493,7 @@ class _HostScreenState extends State<HostScreen> {
     );
   }
 
-  /* ---------------- 传输方式 ---------------- */
+  /* ---------------- 网络与端口（传输方式的选择 2.4.11 起搬到了首页） ---------------- */
 
   Widget _modeCard(VantaPalette p, Map<String, dynamic> st) {
     final showLan = _mode != 'relay';
@@ -502,30 +502,10 @@ class _HostScreenState extends State<HostScreen> {
     return _card(
       p,
       children: [
-        _cardTitle('传输方式', p),
-        const SizedBox(height: 12),
-        CupertinoSlidingSegmentedControl<int>(
-          groupValue: _mode == 'auto' ? 0 : (_mode == 'lan' ? 1 : 2),
-          backgroundColor: p.cardElevated,
-          thumbColor: p.card,
-          padding: const EdgeInsets.all(2),
-          children: {
-            0: _segLabel('自动', _mode == 'auto', p),
-            1: _segLabel('局域网', _mode == 'lan', p),
-            2: _segLabel('中继', _mode == 'relay', p),
-          },
-          onValueChanged: (v) {
-            if (v == null) return;
-            HapticFeedback.selectionClick();
-            setState(() {
-              _mode = v == 1 ? 'lan' : (v == 2 ? 'relay' : 'auto');
-            });
-            _save();
-          },
-        ),
-        const SizedBox(height: 10),
+        _cardTitle('网络与端口', p),
+        const SizedBox(height: 6),
         Text(
-          '自动：控制端先探测局域网，连得上就直连，连不上自动走中继（推荐）',
+          '传输方式改在首页「允许控制本机」卡片里选择，当前：${(st['modeText'] ?? '—').toString()}',
           style: TextStyle(fontSize: 10.5, color: p.textMuted, height: 1.5),
         ),
         if (showLan) ...[
@@ -1076,21 +1056,6 @@ class _HostScreenState extends State<HostScreen> {
             onChanged: onChanged,
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _segLabel(String t, bool selected, VantaPalette p) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
-      child: Text(
-        t,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? p.textPrimary : p.textSecondary,
-        ),
       ),
     );
   }

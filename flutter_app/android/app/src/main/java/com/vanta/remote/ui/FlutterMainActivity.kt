@@ -560,6 +560,9 @@ class FlutterMainActivity : FlutterActivity() {
         m["deviceId"] = if (s.deviceId.isEmpty()) "—" else s.deviceId
         m["hostRunning"] = HostService.isRunning()
         m["verifyCode"] = if (s.verifyCode.isEmpty()) "------" else s.verifyCode
+        // 被控传输方式：首页「允许控制本机」卡片里的分段控件要显示当前值（2.4.11）
+        val hm = (hostPrefs().getString("host_mode", "auto") ?: "auto").trim()
+        m["hostMode"] = if (hm == "lan" || hm == "relay") hm else "auto"
         m["devices"] = fetchDevices(s.token)
         return m
     }

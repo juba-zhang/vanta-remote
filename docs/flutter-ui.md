@@ -661,3 +661,30 @@ Dock 物理位置 y 2103–2273，取栏体空白处 x 300–780 的行平均亮
 | 浅色主题 | 页面 `#F2F2F7`、Dock 顶边为深色发丝线（229），栏内 245–247，不再有白色亮弧；`out\v250-dock-cmp-light.png` 为 2.4.7 与 2.4.10 的浅色 Dock 上下对比 |
 | 冷启动 + logcat | 无 `FATAL` / `E/flutter` / `PlatformException` |
 | 主题 | 验证后已切回深色（用户原设置） |
+
+## 2.4.11 传输方式挪到首页
+
+需求：传输方式挪到主界面。「自动 / 局域网 / 中继」三段选择器原来藏在「高级被控」页的「传输方式」卡里，改远端前要先开高级被控再改完回来，来回一次；被控要开服务时它就在首页 —— 于是把它挪进首页「允许控制本机」卡片，验证码栏下方。
+
+改动：
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/main.dart` | 卡片 2 追加一行「传输方式」标签 + 右侧当前模式短句（自动「局域网优先，失败走中继」/ 局域网「仅局域网直连」/ 中继「公网中继」），下面一个 `CupertinoSlidingSegmentedControl`（自动/局域网/中继）；`VantaController` 加 `hostMode` 字段与 `setHostMode()`（写通道 `hostSave` 只带 `{'mode': m}`），`syncNativeState()` 从 `getStatus` 里读 `hostMode` |
+| `flutter_app/android/app/src/main/java/com/vanta/remote/ui/FlutterMainActivity.kt` | `statusMap()` 追加 `hostMode` 键（`hostPrefs` 的 `host_mode`，白名单收成 auto/lan/relay）——`getStatus` 是首页数据源 |
+| `flutter_app/lib/host_screen.dart` | 分段控件从「传输方式」卡删除；卡片改题「网络与端口」，副文案「传输方式改在首页『允许控制本机』卡片里选择，当前：xxx」（`modeText` 来自 `hostState`/`hostStateMap()`）；端口、中继地址、TLS、设备码留在原处；文件末尾的 `_segLabel` 辅助函数删除 |
+| `flutter_app/lib/main.dart`（设置页） | 高级被控入口副文案「Root 注入、权限与传输方式」→「Root 注入、权限与网络端口」 |
+
+数据流：选择器 → `ctrl.setHostMode('lan')` → 通道 `hostSave`（只带 mode 键）→ Kotlin `saveHostForm` 里 `if (args.containsKey("mode"))` 才写 `host_mode`（`fy.xml`），其余表单项不受影响。下次任何 `getStatus`（包括冷启动首页）都会带回当前值。
+
+### 验证（红米 `76d20fd8`，1080x2340，2.4.10 → 2.4.11 / versionCode 48）
+
+| 项目 | 结果 |
+| --- | --- |
+| `flutter analyze --no-pub` | No issues found |
+| 构建与安装 | 75.8s，47.2 MB；`adb install -r` Success，versionCode=48 |
+| 首页控件位置 | 「允许控制本机」卡内验证码栏下方 y≈1552–1700：传输方式标签行 + 三段控件（x107–980，拇指块在「自动」段），`out/v251-home.png` |
+| 三段点击 | 点「中继」→ `fy.xml` `host_mode=relay`、拇指第 3 段；点「局域网」→ `lan`、第 2 段；点「自动」→ 回 `auto`、第 1 段（`out/v251-tap1/2/3.png`） |
+| 冷启动持久化 | 设 `lan` → `am force-stop` 冷启动 → 首页拇指仍在第 2 段、右侧短句「仅局域网直连」、`fy.xml` 保持 `lan`（`out/v251-persist.png`），随后已恢复 `auto` |
+| 高级被控页 | 「网络与端口」卡无分段控件（全页扫描无拇指块），显示「传输方式改在首页…当前：自动 · 局域网优先，失败走中继」；端口等表单原样，`out/v251-host.png` |
+| logcat | 无 `FATAL` / `E/flutter` / `PlatformException` |
