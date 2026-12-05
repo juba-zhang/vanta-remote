@@ -22,11 +22,12 @@ VANTA 是一套**完全自建、不依赖任何第三方远控服务**的跨端�
 
 ## 2. 当前状态
 
-- **主线两端**：桌面端 Tauri `0.10.1`、安卓端 Flutter `2.4.7`
+- **主线两端**：桌面端 Tauri `0.10.1`、安卓端 Flutter `2.4.11`
 - **停止维护**：安卓端 Java `1.11`、桌面端 Java `2.5`（仅存档；Win7 只能用 Java 版，因为 Rust 1.78+ 与 WebView2 都不支持 Win7）
 - **发布渠道**：GitHub Releases `juba-zhang/vanta-remote`
   - `tauri-v*` 桌面端安装包（NSIS，30 MB 左右）
   - `android-v*` 安卓 APK（47 MB 左右）
+- **近期安卓端走向**（详见 `docs/flutter-ui.md` 各版本小节）：2.4.8 删原生经典诊断入口与 `src/.../ui/MainActivity.kt`；2.4.9「高级被控」入口从首页挪进设置页顶部；2.4.10 删 Dock 玻璃镜面反光；2.4.11 传输方式（自动/局域网/中继）选择器挪到首页「允许控制本机」卡内，高级被控页该卡改名「网络与端口」。
 
 ## 3. 仓库结构
 
@@ -54,6 +55,8 @@ $env:JAVA_HOME='D:\1ruanjian\vanta-dev\jdk17\jdk-17.0.2'
 $env:ANDROID_HOME='D:\deepseek\Feiyu\tools\sdk'
 $env:GRADLE_USER_HOME='D:\1ruanjian\vanta-dev\gradle-home'
 $env:PUB_CACHE='D:\1ruanjian\vanta-dev\pub-cache'
+$env:FLUTTER_STORAGE_BASE_URL='https://storage.flutter-io.cn'
+$env:PUB_HOSTED_URL='https://pub.flutter-io.cn'
 cd flutter_app
 & 'D:\1ruanjian\vanta-dev\flutter324\flutter\bin\flutter.bat' build apk --release --no-pub
 ```
@@ -103,6 +106,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup-session.ps1
 - **写 JSON / Cargo.toml 用无 BOM**：`Set-Content -Encoding UTF8` 会加 BOM，导致 GitHub API 400 "Problems parsing JSON"。用 `[System.IO.File]::WriteAllText($p,$t,(New-Object System.Text.UTF8Encoding($false)))`。
 - **`Compress-Archive` 会丢 `.git`**（dot 目录不匹配通配符）→ 备份仓库要用 `[System.IO.Compression.ZipFile]::CreateFromDirectory`。
 - **`git push` over HTTPS 在这台机器上不通**（schannel `SEC_E_MESSAGE_ALTERED`）；REST 走 `curl.exe`，git 走 SSH over 443 + 临时 deploy key（`tools/lib/github.ps1` 已封装）。
+- **Flutter Gradle 拉引擎 AAR 必须走镜像**：不设 `FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn` 时 Gradle 去 storage.googleapis.com 拉 `io.flutter:*_release:1.0.0-<hash>`，报 `Connection reset` 且卡在 `:app:checkReleaseAarMetadata`。`tools/publish.ps1` 已内置，手动构建要自己设。
+- **`adb exec-out` 过 pwsh 重定向必坏**：`adb exec-out screencap -p > x.png` 得到 UTF-16 破损文件（开头 `FF FE 50 00 4E 00`）。一律 `adb shell screencap -p /sdcard/v.png` 再 `adb pull`。
 - **`Invoke-WebRequest` 走 schannel 会失败**，`curl.exe` 正常。
 - **pwsh 控制台显示 UTF-8 中文是乱码**（GBK 误解），文件本身没问题，读文件用 `read` 工具。
 - **Flutter 3.24 的 Cupertino 差异**：没有 `CupertinoButton.minimumSize`；`CupertinoSwitch` 用 `activeColor` 不是 `activeTrackColor`；`FontFeature` 由 cupertino 导出，别 `import 'dart:ui'`。
@@ -125,7 +130,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup-session.ps1
 adb -s 76d20fd8 install -r flutter_app\build\app\outputs\flutter-apk\app-release.apk
 adb -s 76d20fd8 shell am force-stop com.vanta.remote
 adb -s 76d20fd8 shell monkey -p com.vanta.remote -c android.intent.category.LAUNCHER 1
-adb -s 76d20fd8 exec-out screencap -p > out\shot.png
+adb -s 76d20fd8 shell screencap -p /sdcard/v.png
+adb -s 76d20fd8 pull /sdcard/v.png out\shot.png
 
 # 读图（系统 python 无 PIL，必须用这个）
 & 'C:\Users\张天淼\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe' out\xx.py
