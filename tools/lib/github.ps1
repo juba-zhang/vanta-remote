@@ -78,6 +78,7 @@ function Invoke-Gh {
 
     $tmpOut = Join-Path $env:TEMP ('vanta-gh-' + [guid]::NewGuid().ToString('N') + '.json')
     $cargs = @('-s', '-o', $tmpOut, '-w', '%{http_code}', '--max-time', "$TimeoutSec",
+        '--ssl-no-revoke',
         '-X', $Method,
         '-H', "Authorization: token $Token",
         '-H', 'Accept: application/vnd.github+json')
