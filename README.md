@@ -269,7 +269,7 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 - 工作区有未提交改动时**默认拒绝发版**（发出去的包必须和仓库对得上）；加 `-Commit` 让脚本自动提交，或 `-AllowDirty` 强行继续。
 - 发版说明默认自动生成：上一个同前缀 tag 到 HEAD 的提交列表；要手写就 `-NotesFile notes.md`。
 - 只补传资产、不建 tag 用 `tools/release.ps1 -Tag <tag> -Assets <文件>`。
-- **每次发版都会自动备份源码**到 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`（已存在则跳过）；不想备份加 `-NoBackup`。
+- **每次发版都会自动备份源码**到 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`、**界面代码**到 `D:\deepseek\VANTA-UI\<客户端>\<版本>\`（已存在则跳过）；不想备份加 `-NoBackup` / `-NoUiBackup`。
 - 令牌来源：`$env:VANTA_GH_TOKEN`，否则读 git 凭据管理器里存过的 GitHub token。
 - 本机 `git push` 走 https 与 `Invoke-RestMethod`（schannel）都不通，脚本统一用 `curl.exe` 调 REST + SSH over 443 临时 deploy key 推送，用完立刻删除远端 key 与本地私钥。细节见 [docs/publish.md](docs/publish.md)。
 
@@ -298,6 +298,27 @@ D:\deepseek\VANTA-源码\
 - 不含：`target/ node_modules/ gen/ build/ .dart_tool/ .gradle/`、`ffmpeg.exe *.apk *.zip *.exe`、`.git`。
 - 全部历史合计约 30 MB；D 盘不足 2 GB 时脚本直接拒绝。
 
+## UI 代码备份
+
+只备「界面」本身（不含网络 / 被控 / root / Rust 后端），每版一个文件夹，方便对比或回滚某一版的 UI：
+
+```
+D:\deepseek\VANTA-UI\
+  桌面端-Tauri\     0.1.0 … 0.12.0     （0.12.0 起含 ui/ 构建产物 + ui-src/ React 源码）
+  安卓端-Flutter\   2.0.0 … 2.4.11     （lib/ + FlutterMainActivity.kt + 原生 ui/ + res/）
+  安卓端-Java\      1.4 … 2.4
+  桌面端-Java\      1.0 … 2.5
+```
+
+```powershell
+.\tools\backup-ui.ps1 -History              # 按 tag 补齐所有缺失版本
+.\tools\backup-ui.ps1 -Client tauri -Force  # 只重写当前版本
+```
+
+- 位置：`D:\deepseek\VANTA-UI\<客户端>\<版本>\`（`VANTA_UI_BACKUP` 可改根目录），每版有 `README.txt` 说明来源与文件清单，根目录 `清单.md` 自动汇总文件数与体积。
+- 自动：`tools/publish.ps1` 发版后自动写入本次发布的版本（`-NoUiBackup` 跳过）。
+- 0.12.0 前的 Tauri 版本只有 `pc-tauri/ui/`（原生 HTML/JS）；0.12.0 起重写为 React，同时保留 `ui-src/` 源码。
+
 ## 已知限制
 
 - **被控端必须 root**：注入、虚拟屏采集、音频、读文件全部依赖 root，未授权时首页会直接拦下。
@@ -320,7 +341,7 @@ src/com/vanta/remote/
   util/   工具、连接历史、账号存储（Kotlin）
 pc-tauri/        桌面端 Tauri（当前版本：src-tauri/ 后端 + ui/ 构建产物 + ui-src/ React 源码）
 pc/              桌面端 Java 版（已停止维护，存档）
-tools/           发版 publish.ps1、源码备份 backup-source.ps1、安装包归档、中继与账号联调脚本
+tools/           发版 publish.ps1、源码备份 backup-source.ps1、UI 备份 backup-ui.ps1、安装包归档、中继与账号联调脚本
 probe/           root 侧探针（含假被控端）
 res/ docs/ dist/
 ```

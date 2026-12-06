@@ -32,8 +32,9 @@
 # 手写发版说明
 .\tools\publish.ps1 -NotesFile .\notes\0.9.0.md
 
-# 不备份源码（默认每次发版都会备份一份到 D:\deepseek\VANTA-源码）
+# 不备份源码 / UI 代码（默认每次发版都会分别备份到 VANTA-源码、VANTA-UI）
 .\tools\publish.ps1 -NoBackup
+.\tools\publish.ps1 -NoUiBackup
 ```
 
 在 `pc-tauri` 目录里也可以直接 `npm run publish`（等价于 `-Target tauri`）。
@@ -53,14 +54,14 @@
 ## 每一步做了什么
 
 1. **构建**（`-NoBuild` 可跳过）
-   - tauri：先杀掉 `vanta-desktop*` 进程（否则 exe 被占用无法覆盖），设好 `RUSTUP_HOME`/`CARGO_HOME`/`LIBCLANG_PATH`，跑 `npx @tauri-apps/cli@^2 build`，日志 `out/tauri-build-publish.log`。
+   - tauri：先杀掉 `vanta-desktop*` 进程（否则 exe 被占用无法覆盖），设好 `RUSTUP_HOME`/`CARGO_HOME`/`LIBCLANG_PATH`，0.12.0 起先 `npm --prefix ui-src run build` 把 React 前端构建到 `ui/`，再跑 `npx @tauri-apps/cli@^2 build`，日志 `out/tauri-build-publish.log`。
    - flutter：`FLUTTER_ROOT=D:\1ruanjian\vanta-dev\flutter324`、`JAVA_HOME=...\jdk17\jdk-17.0.2`、`GRADLE_USER_HOME=...\gradle-home`、`PUB_CACHE=...\pub-cache`，跑 `flutter build apk --release`，日志 `out/flutter-build-publish.log`。
    - android：`build.ps1`（`JAVA_HOME=D:\1ruanjian\jdk-25`），日志 `out/android-build-publish.log`。
    - pc：`tools/pc-installer/build-installer.ps1`，日志 `out/pc-build-publish.log`。
 2. **归档**：复制到安装包目录并做 SHA-256 对比；同名不同内容时自动加 `-<hash前12位>` 后缀，不覆盖历史构建。
 3. **提交**（可选）：`-Commit` 时 `git add -A` 并提交 `release: <tag1>, <tag2>`；不加则要求工作区干净，否则直接报错退出。
 4. **打 tag**：`git tag -a <tag>`，已存在就复用。
-5. **备份源码**（`-NoBackup` 可跳过）：`backup-source.ps1` 按被发的那几端写入 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`（桌面端-Tauri / 安卓端-Flutter / 安卓端-Java / 桌面端-Java），已存在则跳过，目录内附 `版本信息.txt`。
+5. **备份源码与 UI**：`backup-source.ps1` 按被发的那几端写入 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`（目录内附 `版本信息.txt`）；紧接着 `backup-ui.ps1` 把同一版本只含界面的代码写入 `D:\deepseek\VANTA-UI\<客户端>\<版本>\`（目录内附 `README.txt`，根目录 `清单.md` 自动重算）。两者都已存在则跳过，分别可用 `-NoBackup` / `-NoUiBackup` 关掉。
 6. **推送**：`main` + 每个 tag，走 `ssh://git@ssh.github.com:443/...`，用一次性 deploy key（见下）。
 7. **Release**：按 tag 查，存在就复用，否则创建；说明默认由「上一个同前缀 tag → HEAD」的提交标题生成。
 8. **上传资产**：`uploads.github.com`，同名同大小跳过，同名不同大小先删后传。
@@ -90,6 +91,7 @@
 
 - `tools/publish.ps1` — 一键发版主流程
 - `tools/backup-source.ps1` — 源码备份（发版第 5 步调用，也可单独跑）
+- `tools/backup-ui.ps1` — UI 代码备份（发版第 5 步调用；`-History` 按 tag 补齐历史版本）
 - `tools/lib/github.ps1` — 令牌、REST（curl）、release/资产、推送（deploy key）
 - `tools/release.ps1` — 只建 release / 补传资产
 - `tools/archive-*.ps1` — 各端单独归档（构建脚本里也会调用）

@@ -19,7 +19,10 @@
     [switch]$DryRun,
 
     # 跳过源码备份（默认每次发版都会把源码备份到 D:\deepseek\VANTA-源码）
-    [switch]$NoBackup
+    [switch]$NoBackup,
+
+    # 跳过 UI 代码备份（默认每次发版都会把界面代码备份到 D:\deepseek\VANTA-UI）
+    [switch]$NoUiBackup
 )
 
 # VANTA 一条命令发版：构建 -> 归档 -> 提交 -> 打 tag -> 推送 -> 建 Release -> 上传资产
@@ -40,6 +43,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 
 $InstallersRoot = if ($env:VANTA_INSTALLERS_DIR) { $env:VANTA_INSTALLERS_DIR } else { 'D:\deepseek\VANTA-安装包' }
 $SourceBackupRoot = if ($env:VANTA_SOURCE_BACKUP) { $env:VANTA_SOURCE_BACKUP } else { 'D:\deepseek\VANTA-源码' }
+$UiBackupRoot = if ($env:VANTA_UI_BACKUP) { $env:VANTA_UI_BACKUP } else { 'D:\deepseek\VANTA-UI' }
 $DevRoot = if ($env:VANTA_DEV_ROOT) { $env:VANTA_DEV_ROOT } else { 'D:\1ruanjian\vanta-dev' }
 
 function Get-RepoFile {
@@ -384,6 +388,16 @@ if (-not $NoBackup) {
     $backupClients = @($specs | ForEach-Object { $_.Key })
     & (Join-Path $PSScriptRoot 'backup-source.ps1') -Client $backupClients -RepoRoot $RepoRoot
     Write-Host "   位置: $SourceBackupRoot"
+}
+
+# ------------------------------------------------------------------ UI 代码备份
+# 每版单独留一份「界面」代码（不含网络/被控/Rust 后端），方便对比与回滚某一版的 UI。
+if (-not $NoUiBackup) {
+    Write-Host ''
+    Write-Host '== 备份 UI 代码'
+    $uiClients = @($specs | ForEach-Object { $_.Key })
+    & (Join-Path $PSScriptRoot 'backup-ui.ps1') -Client $uiClients -RepoRoot $RepoRoot
+    Write-Host "   位置: $UiBackupRoot"
 }
 
 # ------------------------------------------------------------------ 推送
