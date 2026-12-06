@@ -1,21 +1,27 @@
-# 桌面端新版界面（macOS 应用式 · 0.11.0）
+# 桌面端新版界面（macOS 应用式 · 0.12.0 React 重写）
 
 0.8.0 起界面换成 macOS Sonoma 视觉：毛玻璃侧栏、14px 圆角无边框窗口、三色窗口圆点、
 胶囊标签与底部弹出层，并内置石墨黑 / 冷白两套主题。**0.9.0 换成第二版设计稿**
-（新的 `index.html` / `app.js` 整体替换，`app.css` 追加多会话标签样式）；**0.11.0 起去掉
-「毛玻璃透壁纸」这种 Windows 混搭，窗口像真正的 mac 应用**（实色底、圆点移左上角、红黄绿
-顺序、去渐变装饰，见文末第 5 节）。文件在 `pc-tauri/ui/`：
+（新的 `index.html` / `app.js` 整体替换）；**0.11.0 起去掉「毛玻璃透壁纸」这种 Windows
+混搭，窗口像真正的 mac 应用**（实色底、圆点移左上角、红黄绿顺序、去渐变装饰，见第 5 节）；
+**0.12.0 前端整体重写为 React + TypeScript + Tailwind**（见第 6 节），Rust 后端与 42 个命令
+一个没动。源码在 `pc-tauri/ui-src/`，构建产物仍是 `pc-tauri/ui/`：
 
 ```
-ui/index.html        页面结构（六个 page-view + 账号弹层 + 连接弹层）
-ui/tailwind.css      Tailwind CLI 预编译产物，离线可用
-ui/tailwind.src.css  Tailwind 源（改完样式用 npm run css 重新编译）
-ui/tailwind.config.js
-ui/app.css           设计系统：CSS 变量、卡片、按钮、主题（0.11.0 起窗口实色，无毛玻璃）
-ui/app.js            全部接线逻辑
+ui-src/index.html              Vite 入口（#root + /src/main.tsx）
+ui-src/src/main.tsx            React 挂载
+ui-src/src/App.tsx             窗口骨架：Sidebar + WindowChrome + 路由 + 弹层 + Toasts
+ui-src/src/index.css           设计令牌（深/浅两套 CSS 变量）+ 基础样式
+ui-src/src/lib/tauri.ts        window.__TAURI__ 封装（invoke / listen / 当前窗口）
+ui-src/src/lib/store.ts        zustand 全局 store：账号/设备/会话/文件/设置/被控全部业务
+ui-src/src/lib/types.ts        Rust 命令的结构类型
+ui-src/src/pages/*.tsx         六个页面：总览 / 设备 / 远程协助 / 远程桌面 / 文件 / 设置
+ui-src/src/components/*.tsx    窗口条 / 侧栏 / 命令面板 / 账号弹窗 / 连接弹窗 / 基础控件
+ui-src/vite.config.ts          产物输出到 ../ui（fixed 文件名，file:// 直接可用）
 ```
 
-历史备份：0.7.0 的旧界面在 `out/ui-v0.7.0-backup/`（不入库）。
+历史备份：0.7.0 的旧界面在 `out/ui-v0.7.0-backup/`（不入库）；0.11.0 的 `ui/index.html` /
+`ui/app.js` / `ui/app.css` 已被 0.12.0 构建产物覆盖，需要时从 tag `tauri-v0.11.0` 取。
 
 ## 0. 接线修正记录
 
@@ -142,3 +148,101 @@ panic：`Failed to setup app: ... os error 5 / 0x800700AA「请求的资源在�
 就完全正常（+0s 出标题、6 个 webview、零报错）；**NSIS 安装器同理**：从构建目录跑会被
 无声杀掉（进程消失、无报错无落盘），复制到受信目录再 `/S /D=...` 就正常装完（EXIT=0，
 注册表 0.9.0→0.11.0）。结论：本机验证一律先复制/安装进受信目录再跑。
+
+## 6. 0.12.0 前端整体重写（React + TypeScript + Tailwind）
+
+来源：用户要求「重构桌面端应用，可以使用任何语言，需要做的非常好看，功能需要齐全」。
+后端（Rust 42 个命令、账号/连接/采集/传输全部逻辑）一行没动，只重写 `pc-tauri/ui`。
+
+### 技术选型
+
+| 项 | 选择 | 理由 |
+|---|---|---|
+| 框架 | React 18 + TypeScript（strict） | 组件化 + 类型约束，页面间状态复用方便 |
+| 样式 | Tailwind 3 + CSS 变量令牌 | 设计系统集中在一处，深/浅两套主题只切 `html.light-theme` 一档 |
+| 状态 | zustand 4 | 全局单 store，业务逻辑与 v0.11.0 的 `app.js` 一一对应迁移 |
+| 图标 | lucide-react | 线性图标，1.6px 笔画，和 macOS 观感一致 |
+| 构建 | Vite 5 | 产物仍输出到 `pc-tauri/ui/`，Tauri 的 `frontendDist` 不动 |
+
+源码在 `pc-tauri/ui-src/`，产物在 `pc-tauri/ui/`（被 Tauri 打包）。`vite.config.ts` 把
+入口固定成 `assets/app.js`、`base: './'`，Tauri 的 file 协议直接可用；`emptyOutDir` 保证
+旧的 `app.js`/`app.css`/`index.html` 被清掉。
+
+### 目录
+
+```
+pc-tauri/ui-src/src/
+  main.tsx / App.tsx          启动、路由、全局快捷键、窗口样式同步
+  index.css                   设计令牌（深/浅）、滚动条、圆角窗口、拖动区
+  lib/tauri.ts                window.__TAURI__ 封装：invoke / listen / 窗口控制
+  lib/types.ts                后端返回结构的 TS 类型
+  lib/store.ts                zustand：全部业务动作（连接、文件、传输、设置、事件、轮询）
+  components/WindowChrome.tsx 三色圆点、页面标题、⌘K、发起连接、主题、账号弹层
+  components/Sidebar.tsx      导航、设备在线数、本机被控状态、设置入口
+  components/CommandPalette.tsx  ⌘K 命令面板
+  components/AcctModal.tsx    登录 / 注册
+  components/ConnectModal.tsx 连接弹窗（我的设备 / 验证码直连）
+  components/Toasts.tsx       右下角提示队列 + 隐私黑屏覆盖层
+  components/ui.tsx           按钮、卡片、开关、分段控件、弹窗等基础件
+  pages/                      Dashboard / Devices / Assist / Workspace / Files / Settings
+```
+
+### 功能对照（旧 → 新）
+
+- **首页**：本机识别码与邀请码、被控服务开关与验证码、实时 fps、账号与配额、在线设备一键连接、
+  快捷操作、最近活动日志（`vanta:log` 事件）
+- **我的设备**：搜索 + 全部/在线/macOS/Linux 筛选；连接 / 改名 / 删除；LAN 地址与 ping 延时显示
+- **远程协助**：对方控制本机（识别码 + 验证码 + 复制邀请）与控制对方（识别码 + 6 位验证码直连）
+- **工作区**：多会话标签、canvas letterbox 帧循环、鼠标 33ms 节流、键位表（Enter/Backspace/Esc/
+  Tab/Del/方向/Home/End/PgUp/PgDn/Ins/F1-F12）、Ctrl+Alt+Del、画质切换、截图、隐私黑屏、
+  声音、全屏、fps/kbps/时长 HUD
+- **文件**：本地面板 `local_list` 与远程面板 `file_list` 双栏，发文件 `file_push`、收文件
+  `file_pull`，2 秒轮询 `transfer_status` 算速度与进度
+- **设置**：被控服务（开关/固定验证码/自定义 PIN/剪贴板/键鼠注入/整段文本/端口）、网络与中继
+  （relayHost/relayPort/relayTls）、体验（画质/快捷键/防休眠）、启动与登录（autoStart/autoHost）、
+  关于（版本/配置路径/项目主页）
+
+### 新增能力
+
+1. **⌘K / Ctrl+K 命令面板**：跳页、连在线设备、切主题、开关被控、复制 UID、退出登录
+2. **活动日志**：`vanta:log` 实时入列（最多 60 条），首页可回看
+3. **设置页补全**：v0.11.0 只暴露了 5 项，现在把 `Settings` 的 13 个字段全部可改
+4. **会话内快捷键**：Ctrl+Alt+1/2 切画质、Ctrl+Alt+D 断开（受 `settings.hotkeys` 控制）
+5. **修掉旧版快速连接 bug**：`index.html` 的「立即连接」引用了不存在的 `handleQuickConnect()`，
+   现在走 `ConnectModal` 统一入口
+
+### 接口兼容性
+
+- 命令名与参数键不变（camelCase 映射 `deviceId`/`relayCode`/`settings` 等），事件同 9 路；
+  `window.__TAURI__`（`withGlobalTauri`）继续使用，不引入 `@tauri-apps/api` 依赖
+- 后端 `api_lookup` 失败时旧版用 `window.prompt` 重试验证码——WebView2 不支持 `prompt`，
+  新版改为回到连接弹窗提示「校验未通过，请向对方确认最新的 6 位验证码」
+
+### 构建
+
+```powershell
+cd pc-tauri/ui-src; npm install          # 首次
+npm run build                            # tsc --noEmit + vite build → ../ui
+cd ..; $env:PATH='D:\1ruanjian\vanta-dev\cargo\bin;'+$env:PATH
+$env:RUSTUP_HOME='D:\1ruanjian\vanta-dev\rustup'; $env:CARGO_HOME='D:\1ruanjian\vanta-dev\cargo'
+npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
+```
+
+### 验证（2026-12-06）
+
+- `tsc --noEmit` 零错误；`vite build` 1594 modules，`assets/app.js` 251.57 KB（gzip 76.35 KB）、
+  `assets/index.css` 26.99 KB
+- CDP 冒烟（`tools/account/ui-smoke.js`，端口 9251）：逐页截图 dashboard / devices / assist /
+  workspace / files / settings / palette / connect-modal / acct-modal / light，读取
+  `window.__VANTA_STORE__` 状态断言页面、登录态、设备数、设置回显，并收集控制台异常
+- 深/浅主题、窗口最大化去圆角、拖动区、toast 在真窗口里逐项过
+
+### 坑
+
+1. **PowerShell 写 JSON 会带 BOM**：`Set-Content -Encoding UTF8`（PS 5.1）写入 BOM，Rust 的
+   serde 解析 `tauri.conf.json` 直接报 `expected value at line 1 column 1`。改配置一律用
+   `[System.IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding($false)))`。
+2. **cargo 必须在 PATH**：`npx @tauri-apps/cli build` 找不到 `cargo metadata` 时先
+   `$env:PATH='D:\1ruanjian\vanta-dev\cargo\bin;'+$env:PATH`，并设 `RUSTUP_HOME`/`CARGO_HOME`。
+3. **本机火绒仍按目录拦 unsigned exe**（同 0.11.0 第 5 节）：验证必须安装/复制进
+   `D:\1ruanjian\VANTA` 再跑。

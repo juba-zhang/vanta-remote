@@ -1,11 +1,13 @@
 {
   "name": "vanta-desktop",
   "private": true,
-  "version": "0.10.1",
+  "version": "0.12.0",
   "scripts": {
     "tauri": "tauri",
-    "build": "tauri build",
-    "build:archive": "tauri build && powershell -NoProfile -ExecutionPolicy Bypass -File ../tools/archive-tauri.ps1 -Root ..",
+    "ui:build": "npm --prefix ui-src run build",
+    "ui:dev": "npm --prefix ui-src run dev",
+    "build": "npm run ui:build && tauri build",
+    "build:archive": "npm run ui:build && tauri build && powershell -NoProfile -ExecutionPolicy Bypass -File ../tools/archive-tauri.ps1 -Root ..",
     "publish": "powershell -NoProfile -ExecutionPolicy Bypass -File ../tools/publish.ps1 -Target tauri"
   },
   "devDependencies": {

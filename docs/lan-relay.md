@@ -23,7 +23,7 @@ PC（控制）GET /api/devices ────────────────�
 |---|---|
 | 上报地址 | 安卓 `src/com/vanta/remote/util/Util.kt` 的 `privateIpsCsv()`：只留 up、非回环、非链路本地、IPv4 私网（`10.` / `172.16–31.` / `192.168.`），跳过 `dummy`/`rmnet`/`p2p`；多网卡时逗号分隔 |
 | 上报时机 | 被控服务启动时一次 + 之后每 25 秒心跳一次（`Ticket` 里的 `lan_ips`/`lan_port` 只在有值时才带，老客户端不带则服务端保留旧值） |
-| 选路 | 桌面端 `pc-tauri/ui/app.js` 的 `connectToDevice()`：先 `api_lookup` 拿服务端**实时**上报的 `lan_ips`/`lan_port`（列表可能是 20 秒前的快照，只作兜底）→ `invoke('probe_lan', {candidates, port})` 逐个 TCP 探测（800ms 超时）→ 命中就 `connect({host: lanIp, port: lanPort, relay:false, tls:false})`；否则 `connect({host: relayHost, relay:true})` |
+| 选路 | 桌面端 `pc-tauri/ui-src/src/lib/store.ts` 的 `connectToDevice()`（0.12.0 前是 `pc-tauri/ui/app.js`）：先 `api_lookup` 拿服务端**实时**上报的 `lan_ips`/`lan_port`（列表可能是 20 秒前的快照，只作兜底）→ `invoke('probe_lan', {candidates, port})` 逐个 TCP 探测（800ms 超时）→ 命中就 `connect({host: lanIp, port: lanPort, relay:false, tls:false})`；否则 `connect({host: relayHost, relay:true})` |
 | 通道标签 | 工作区顶栏 `#wsLinkBadge`：蓝色「直连 192.168.x.x」/ 橙色「中继 192.168.1.1」/ 灰色「未连接」，断开或切页回空态时自动复位 |
 | 重试 | 一次连接只选一次路，会话期间不再重探；断开后下次连接重新判断 |
 | 老版本迁移 | `host_mode` 默认值 `lan` → `auto`，用 `host_mode_ver` 做一次性迁移（只改默认值，不覆盖手改）；`relay_host` 为空时由账号服务地址推导（`AccountClient.relayHostOf(API_BASE)`）；中继端口缺省 9000 |

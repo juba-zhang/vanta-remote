@@ -1,0 +1,144 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================
+   VANTA 桌面端 · 设计令牌（0.12.0 React 重写）
+   实色 macOS 应用式：无壁纸、无毛玻璃，靠层次与描边出质感
+   ============================================================ */
+
+:root {
+  --window-bg: #141519;
+  --sidebar-bg: #1a1b20;
+  --surface-1: #1e2027;
+  --surface-2: #26282f;
+  --surface-hover: #2f3139;
+  --border-color: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --text-primary: #f4f5f7;
+  --text-secondary: #a2a8b4;
+  --text-muted: #6b7280;
+  --accent-blue: #0a84ff;
+  --accent-blue-hover: #2b95ff;
+  --accent-blue-soft: rgba(10, 132, 255, 0.15);
+  --ok: #30d158;
+  --warn: #ff9f0a;
+  --danger: #ff453a;
+  --switch-off: #3a3d46;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
+}
+
+html.light-theme {
+  --window-bg: #f5f6f8;
+  --sidebar-bg: #eceef2;
+  --surface-1: #ffffff;
+  --surface-2: #f1f2f5;
+  --surface-hover: #e8eaef;
+  --border-color: rgba(0, 0, 0, 0.075);
+  --border-strong: rgba(0, 0, 0, 0.13);
+  --text-primary: #15171c;
+  --text-secondary: #5d636e;
+  --text-muted: #8a909b;
+  --accent-blue: #007aff;
+  --accent-blue-hover: #0066d6;
+  --accent-blue-soft: rgba(0, 122, 255, 0.11);
+  --ok: #248a3d;
+  --warn: #b25000;
+  --danger: #d70015;
+  --switch-off: #d5d8de;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px -18px rgba(0, 0, 0, 0.3);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: transparent;
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI',
+    'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea {
+  user-select: text;
+}
+
+::selection {
+  background: var(--accent-blue-soft);
+  color: var(--text-primary);
+}
+
+/* 细滚动条，悬停才明显 */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  background-clip: padding-box;
+}
+
+/* 窗口圆角与描边：macOS 无边框窗口 */
+.app-frame {
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--window-bg);
+  border: 0.5px solid var(--border-strong);
+}
+html.window-max .app-frame {
+  border-radius: 0;
+  border-color: transparent;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* 键盘焦点环 */
+:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 1px;
+  border-radius: 6px;
+}
+
+input:focus,
+select:focus {
+  outline: none;
+}
+
+/* 数字等宽，仪表盘跳动不抖动 */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* CDP / e2e 断言用的稳定属性 */
+[data-testid] {
+  scroll-margin-top: 8px;
+}

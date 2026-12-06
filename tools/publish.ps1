@@ -98,6 +98,17 @@ function Invoke-TauriBuild {
 
     Push-Location (Join-Path $RepoRoot 'pc-tauri')
     try {
+        # 0.12.0 起前端是 React（ui-src/），Tauri 打包的是 ui/ 里构建好的静态产物：先构建前端
+        $uiLog = Join-Path $RepoRoot 'out\ui-build-publish.log'
+        $prevErr2 = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & npm --prefix ui-src run build 2>&1 | Tee-Object -FilePath $uiLog | Out-Host
+            $uiCode = $LASTEXITCODE
+        }
+        finally { $ErrorActionPreference = $prevErr2 }
+        if ($uiCode -ne 0) { throw "前端构建失败（exit $uiCode），见 out\ui-build-publish.log" }
+
         $log = Join-Path $RepoRoot 'out\tauri-build-publish.log'
         $prevErr = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
