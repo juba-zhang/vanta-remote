@@ -22,7 +22,7 @@ VANTA 是一套**完全自建、不依赖任何第三方远控服务**的跨端�
 
 ## 2. 当前状态
 
-- **主线两端**：桌面端 Tauri `0.10.1`、安卓端 Flutter `2.4.11`
+- **主线两端**：桌面端 Tauri `0.11.0`、安卓端 Flutter `2.4.11`。0.11.0 桌面端 mac 化：实色窗口底（深 `#1e1e1e` / 浅 `#f2f2f7`，不再毛玻璃透壁纸）、三色圆点移到标题栏左侧并改成 mac 顺序（红黄绿）、去渐变装饰（详见 `docs/desktop-ui.md` 第 5 节）。
 - **停止维护**：安卓端 Java `1.11`、桌面端 Java `2.5`（仅存档；Win7 只能用 Java 版，因为 Rust 1.78+ 与 WebView2 都不支持 Win7）
 - **发布渠道**：GitHub Releases `juba-zhang/vanta-remote`
   - `tauri-v*` 桌面端安装包（NSIS，30 MB 左右）
@@ -97,7 +97,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup-session.ps1
 - **账号网络只做一份**：登录态、token、设备上报全在 Kotlin 的 `AccountClient` / `AccountStore`，Flutter 只负责画。两套 token 会立刻不同步。
 - **底部 Dock 用真玻璃**：`flutter_app/lib/glass/` 下自绘模糊 + 弹簧动画（照 Kyant0/AndroidLiquidGlass）。外投影必须画在胶囊裁剪**外面**（`GlassBarShadowPainter` + even-odd 路径），否则模糊渗进玻璃里，浅色主题会变成一坨脏灰。
 - **背景纯色**：深 `#000000` / 浅 `#F2F2F7`，不用渐变柔光（已按用户要求去掉）。
-- **桌面端单窗口六页**：macOS Sonoma 风格，圆角无边框 + 三色圆点（Windows 顺序）+ 毛玻璃侧栏；`disconnect`、`set_quality` 等命令的参数名必须与 Rust 侧一致，改 UI 时先对照 `main.rs` 的命令表。
+- **桌面端单窗口六页**：macOS 应用式，圆角无边框 + 标题栏左侧三色圆点（0.11.0 起红黄绿 mac 顺序）+ 实色侧栏（比窗口底亮一档）；`disconnect`、`set_quality` 等命令的参数名必须与 Rust 侧一致，改 UI 时先对照 `main.rs` 的命令表。
 - **中继**：`API_BASES` 第一个是 `http://192.168.1.1:9100`（路由器），第二个 `http://10.133.122.188:9100` 兜底；客户端按顺序试。
 
 ## 6. 踩过的坑（省下重新踩的时间）
@@ -114,10 +114,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup-session.ps1
 - **`$args` 是自动变量**，脚本里不能赋值（robocopy 参数请用别的变量名）。
 - **主题切换调试**：改 `FlutterSharedPreferences.xml` 里的 `>dark<` / `>light<`，`su -c cp` 回去再重启进程。
 - **真机截图/点击**：`76d20fd8`（红米 K20 Pro / Android 11 / 1080×2340 @2.75）；先 `input keyevent 224` + `wm dismiss-keyguard` 再 `monkey` 启动。
+- **火绒按目录拦 unsigned exe 拉起 WebView2**：`target\release` 里直接跑新 exe 一律在 `app.rs:1534` panic（os error 5 / 0x800700AA / 0x8000FFFF，host 活着但 webview 拉不起来）；NSIS 安装器从构建目录跑会被无声杀掉。复制/安装到 `D:\1ruanjian\VANTA\` 就正常——本机验证一律走受信目录。
 
 ## 7. 待办 / 已知缺口
 
-- 桌面端 Tauri 首页背景仍是渐变，是否随安卓端一起改纯色（已问用户，未答复）。
+- ~~桌面端 Tauri 首页背景仍是渐变~~（0.11.0 已 mac 化：实色底 + 圆点左上角 + 去渐变）。
 - `docs/screenshots/` 里缺 Flutter 版界面截图（30–35 是上一代 Java 界面）。
 - Win7 只有 Java 包，未在真 Win7 实机上验证过。
 - 安卓端只在局域网内连过自建账号服务，未验证公网 / 跨网场景。

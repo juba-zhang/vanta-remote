@@ -2,21 +2,21 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 目前维护的只有两端：**桌面端 0.10.1（Tauri，macOS Sonoma 风格）** 与 **安卓端 2.4.11（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
+> 目前维护的只有两端：**桌面端 0.11.0（Tauri，macOS 应用式窗口）** 与 **安卓端 2.4.11（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
 > 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、39 个 `.kt`。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.10.1](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.1) · [安卓端 2.4.11（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.4.11)
+**下载**：[桌面端 Tauri 0.11.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.11.0) · [安卓端 2.4.11（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.4.11)
 
 <sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 
 <p align="center">
-  <img src="docs/screenshots/90-tauri-dashboard.png" width="49%" alt="桌面端 · 首页">
-  <img src="docs/screenshots/91-tauri-devices.png" width="49%" alt="桌面端 · 我的设备">
-  <img src="docs/screenshots/92-tauri-workspace.png" width="49%" alt="桌面端 · 多会话工作区">
-  <img src="docs/screenshots/96-tauri-assist.png" width="49%" alt="桌面端 · 远程协助">
-  <img src="docs/screenshots/94-tauri-settings.png" width="49%" alt="桌面端 · 设置">
-  <img src="docs/screenshots/95-tauri-light.png" width="49%" alt="桌面端 · 浅色主题">
+  <img src="docs/screenshots/98-tauri0110-dashboard.png" width="49%" alt="桌面端 · 首页（0.11.0 mac 化）">
+  <img src="docs/screenshots/99-tauri0110-devices.png" width="49%" alt="桌面端 · 我的设备">
+  <img src="docs/screenshots/101-tauri0110-workspace.png" width="49%" alt="桌面端 · 多会话工作区">
+  <img src="docs/screenshots/100-tauri0110-assist.png" width="49%" alt="桌面端 · 远程协助">
+  <img src="docs/screenshots/103-tauri0110-settings.png" width="49%" alt="桌面端 · 设置">
+  <img src="docs/screenshots/105-tauri0110-dashboard-light.png" width="49%" alt="桌面端 · 浅色主题">
 </p>
 
 <p align="center">
@@ -27,6 +27,8 @@
 </p>
 
 <sub>安卓端 2.3.8 起底部导航为单层液态玻璃 Dock（按住拖动时镜片把那一格放大，松手吸附），2.4.0 收敛成三格（控制 / 设备 / 我的），设置搬到了「我的」页右上角的齿轮按钮里；2.4.1 起设置页不再重复显示账号卡；2.4.2 起切 Tab、进设置页、开原生界面都有过场动画（Tab 交叉淡入 + 侧滑，原生界面淡入淡出）；2.4.3 起「我的 → 管理」不再是原生 Activity，账号页也搬进 Flutter（`lib/account_screen.dart`），登录注册、设备列表、改名删除、被控开关全在一个页面里完成；2.4.5 起背景改成 iOS 那种纯色（深色纯黑、浅色 `#F2F2F7`），原来铺在页面底下的蓝紫柔光层已去掉；2.4.6 去掉了 Dock 上跟随手指位置的白色径向高光（按下仍有胶囊缩放反馈，只是不再在按点打光）；2.4.7 重做 Dock 玻璃的高光边与内阴影权重、底色收成中性灰（不再泛蓝）；2.4.8 删掉了设置页最后一个「切换至原生经典诊断界面 (v1.11)」按钮，Java 时代的原生首页 `MainActivity` 随之整文件删除（控制/被控/账号三个原生页仍保留）；2.4.9 把首页遥测条里的「高级被控 → 配置」那格挪进了设置页顶部（首页只剩在线节点与硬件解码两格，设置页入口卡会显示被控服务是否在跑）；2.4.10 取消了 Dock 玻璃那层镜面反光（栏体上半部那条横贯的亮弧、选中块顶部的亮带都删了），只留竖向明暗与 1px 描边；2.4.11 把「高级被控」页里的传输方式选择器（自动/局域网/中继）挪到了首页「允许控制本机」卡片里，高级被控页只剩端口、中继地址、TLS、设备码（卡片改名「网络与端口」）；2.4.4 起首页「高级被控 → 配置」也不再跳原生 `HostActivity`，被控端整页用 Flutter 重写（`lib/host_screen.dart`），root 检测、PIN/有效期、传输方式、中继与 TLS、日志、接收文件都在同一页；`uiautomator` 抓不到 Flutter 控件树，故直接截图存档；`docs/screenshots/30`–`35` 是上一代 Java 界面，仅存档。</sub>
+
+<sub>桌面端 0.9.0 按 macOS Sonoma 风格重做，0.10.x 补齐局域网/中继自动选路与账号服务；0.11.0 起窗口像真正的 mac 应用：整窗换成实色底（深 `#1e1e1e` / 浅 `#f2f2f7`，不再透出桌面壁纸），三色圆点移到左上角并改成 macOS 顺序（红=关闭、黄=最小化、绿=缩放），logo 与头像上的蓝紫渐变装饰全部去掉、头像换成系统灰纯色；侧栏比窗口底亮一档、右缘发丝线分隔，代替原来的磨砂层次。</sub>
 
 ## 特性
 
@@ -74,7 +76,7 @@
 
 装 Tauri 版即可（需要 Windows 10+ 与 WebView2）：
 
-- 下载 [`VANTA-Tauri-0.10.1-Setup.exe`](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.10.1) 双击安装；`/S` 可静默安装。
+- 下载 [`VANTA-Tauri-0.11.0-Setup.exe`](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.11.0) 双击安装；`/S` 可静默安装。
 - 控制手机：「我的设备」里点账号设备直接连，或在「远程协助」页填对方 24 位设备识别码 + 6 位验证码。
 - 被手机控制：「远程协助」页点「开启本机被控服务」，把本机识别码与 6 位验证码发给手机端即可。
 
@@ -83,12 +85,12 @@
 
 ## 桌面端（Tauri 版，推荐）
 
-`pc-tauri/` 是用 Tauri（Rust + Web 前端）写的桌面客户端，0.9.0 起界面按 macOS Sonoma 风格重做，0.10.0 接入局域网/中继自动选路，0.10.1 把选路改成「lookup 实时地址 + 800ms 探测 + 顶栏通道标签」：
+`pc-tauri/` 是用 Tauri（Rust + Web 前端）写的桌面客户端，0.9.0 起界面按 macOS Sonoma 风格重做，0.10.0 接入局域网/中继自动选路，0.10.1 把选路改成「lookup 实时地址 + 800ms 探测 + 顶栏通道标签」，0.11.0 把窗口做成实色 mac 应用观感（实色底、左上角红黄绿圆点、去渐变装饰）：
 
 | 项 | 说明 |
 |---|---|
 | 技术栈 | Rust 负责协议/解码/中继，HTML+CSS 负责界面；WebView2 渲染 |
-| 安装包 | `VANTA-Tauri-0.10.1-Setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
+| 安装包 | `VANTA-Tauri-0.11.0-Setup.exe`（NSIS，约 30 MB，内嵌 ffmpeg） |
 | 主程序 | `vanta-desktop.exe`（约 6.4 MB，无需安装 JDK） |
 | 页面 | 首页仪表盘 / 我的设备 / 远程协助 / 远程控制工作区 / 文件传输 / 设置 |
 | 连接 | 局域网直连 + 公网中继（TLS 1.2、证书指纹 TOFU、设备码配对） |
@@ -114,7 +116,7 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 
 ## 账号体系
 
-桌面端（Tauri 0.10.1）接的是统一账号服务，服务器地址写死在常量 `API_BASES`（`pc-tauri/src-tauri/src/api.rs`，局域网 `http://192.168.1.1:9100` 优先、不可达自动切 `http://10.133.122.188:9100`），
+桌面端（Tauri ≥ 0.10.1）接的是统一账号服务，服务器地址写死在常量 `API_BASES`（`pc-tauri/src-tauri/src/api.rs`，局域网 `http://192.168.1.1:9100` 优先、不可达自动切 `http://10.133.122.188:9100`），
 界面里不提供自定义地址：
 
 - 启动自动检查本地 token（有效期 7 天），没登录直接进登录页
@@ -152,11 +154,12 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 - 构建环境与踩坑记录见 `docs/flutter-ui.md`
 - 旧的纯 Java 界面 APK **已停止维护**，最后版本在 `android-v1.11` 存档；`build.ps1` 已改为直接提示停止维护
 
-## 桌面端界面（macOS Sonoma 风格 · 0.10.1）
+## 桌面端界面（macOS 应用式 · 0.11.0）
 
-整块界面按 macOS Sonoma 视觉重写：246px 毛玻璃侧栏（`backdrop-filter: blur(28px) saturate(1.6)`）、
-14px 圆角无边框窗口 + 可拖拽标题栏、右上三色窗口圆点、渐变 Hero 卡、胶囊标签与底部弹出层，
-内置石墨黑与冷白两套主题。原型里的模拟数据已全部换成真实后端调用，控制台零报错。
+0.9.0 起按 macOS Sonoma 视觉重写；**0.11.0 起窗口像真正的 mac 应用**：实色窗口底（深 `#1e1e1e` / 浅 `#f2f2f7`,
+不再整窗透出桌面壁纸）、三色圆点移到**左上角**并改成 macOS 顺序（红=关闭、黄=最小化、绿=缩放）、
+去掉了 logo / 头像上的渐变装饰。侧栏比窗口底亮一档、右缘发丝线分隔，14px 圆角无边框 + 可拖拽标题栏，
+内置石墨黑与冷白两套主题，模拟数据全部换成真实后端调用，控制台零报错。
 
 - **窗口**：三色圆点接原生最小化/最大化/关闭，标题栏与侧栏可拖拽，最大化自动切直角
 - **账号/设备**：登录注册、设备增删改查、在线心跳、每台设备真实 ping（lookup 往返毫秒），空列表有引导文案
@@ -166,8 +169,8 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 - **外观**：顶部太阳/月亮按钮或设置页一键切换深浅色，选择存 `localStorage`
 
 <p align="center">
-  <img src="docs/screenshots/90-tauri-dashboard.png" width="60%" alt="桌面端 · 首页仪表盘">
-  <img src="docs/screenshots/91-tauri-devices.png" width="60%" alt="桌面端 · 我的设备">
+  <img src="docs/screenshots/98-tauri0110-dashboard.png" width="60%" alt="桌面端 · 首页仪表盘">
+  <img src="docs/screenshots/99-tauri0110-devices.png" width="60%" alt="桌面端 · 我的设备">
 </p>
 
 细节与调试脚本见 `docs/desktop-ui.md`。
@@ -177,8 +180,8 @@ Win7 只能用 Java 版：Tauri 需要 Windows 10+（Rust 1.78 起不支持 Win7
 设置页是一整页三张卡片，所有开关都是真生效的：
 
 <p align="center">
-  <img src="docs/screenshots/94-tauri-settings.png" width="46%" alt="设置页 · 石墨黑">
-  <img src="docs/screenshots/95-tauri-light.png" width="46%" alt="界面 · 冷白主题">
+  <img src="docs/screenshots/103-tauri0110-settings.png" width="46%" alt="设置页 · 石墨黑">
+  <img src="docs/screenshots/105-tauri0110-dashboard-light.png" width="46%" alt="界面 · 冷白主题">
 </p>
 
 | 卡片 | 项 | 实际行为 |
@@ -274,7 +277,7 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 
 ```
 D:\deepseek\VANTA-源码\
-  桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0  0.10.0  0.10.1
+  桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0  0.10.0  0.10.1  0.11.0
   安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0  2.2.0  2.2.1  2.3.0  2.3.1  2.3.2  2.3.3  2.3.4  2.3.8  2.3.9  2.4.0  2.4.1  2.4.2  2.4.3  2.4.4  2.4.5  2.4.6  2.4.7  2.4.8  2.4.9  2.4.10  2.4.11
   安卓端-Java\      1.4 … 1.11  2.0 … 2.4
   桌面端-Java\      1.0  1.6  2.0 … 2.5

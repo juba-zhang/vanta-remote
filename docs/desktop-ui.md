@@ -1,15 +1,17 @@
-# 桌面端新版界面（macOS Sonoma 风格 · 0.9.0）
+# 桌面端新版界面（macOS 应用式 · 0.11.0）
 
-0.8.0 起界面换成 macOS Sonoma 视觉：246px 毛玻璃侧栏、14px 圆角无边框窗口、右上三色窗口圆点、
-渐变 Hero 卡、胶囊标签与底部弹出层，并内置石墨黑 / 冷白两套主题。**0.9.0 换成第二版设计稿**
-（新的 `index.html` / `app.js` 整体替换，`app.css` 追加多会话标签样式），文件在 `pc-tauri/ui/`：
+0.8.0 起界面换成 macOS Sonoma 视觉：毛玻璃侧栏、14px 圆角无边框窗口、三色窗口圆点、
+胶囊标签与底部弹出层，并内置石墨黑 / 冷白两套主题。**0.9.0 换成第二版设计稿**
+（新的 `index.html` / `app.js` 整体替换，`app.css` 追加多会话标签样式）；**0.11.0 起去掉
+「毛玻璃透壁纸」这种 Windows 混搭，窗口像真正的 mac 应用**（实色底、圆点移左上角、红黄绿
+顺序、去渐变装饰，见文末第 5 节）。文件在 `pc-tauri/ui/`：
 
 ```
 ui/index.html        页面结构（六个 page-view + 账号弹层 + 连接弹层）
 ui/tailwind.css      Tailwind CLI 预编译产物，离线可用
 ui/tailwind.src.css  Tailwind 源（改完样式用 npm run css 重新编译）
 ui/tailwind.config.js
-ui/app.css           设计系统：CSS 变量、毛玻璃、卡片、按钮、主题
+ui/app.css           设计系统：CSS 变量、卡片、按钮、主题（0.11.0 起窗口实色，无毛玻璃）
 ui/app.js            全部接线逻辑
 ```
 
@@ -36,8 +38,9 @@ ui/app.js            全部接线逻辑
 
 ## 1. 窗口控制接管
 
-- 右上三个圆点：黄色 `minimize()`、绿色 `toggle maximize/unmaximize`、红色 `close()`，
-  走 `@tauri-apps/api` 的 `getCurrentWindow()`（`data-tauri-drag-region` 负责拖拽标题栏与侧栏）
+- 标题栏左侧三个圆点（0.11.0 起 mac 化：顺序 红/黄/绿，即 `btnClose`/`btnMin`/`btnMax`）：
+  红 `close()`、黄 `minimize()`、绿 `toggle maximize/unmaximize`，走 `@tauri-apps/api` 的
+  `getCurrentWindow()`（`data-tauri-drag-region` 负责拖拽标题栏与侧栏）
 - 最大化后自动切换圆角（`html.window-max` 类），窗口尺寸 1280×820、最小 1120×720、无边框透明
 - 权限在 `src-tauri/capabilities/default.json`：`allow-minimize` / `allow-maximize` /
   `allow-unmaximize` / `allow-is-maximized` / `allow-close` / `allow-start-dragging`
@@ -98,3 +101,44 @@ tools/account/privacy-quick.js   隐私黑屏开关（配合 adb 读亮度）
 ```
 
 启动带调试端口：`$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9250'`
+
+## 5. 0.11.0 macOS 应用式改造（实色窗口）
+
+来源：用户要把 PC 端做成「像 macos 的软件一样」。三件事一次做完：实色窗口底、
+三色圆点 mac 化（标题栏左上角、红黄绿顺序）、去掉渐变装饰。
+
+### 改了什么
+
+| 位置 | 之前 | 之后 |
+|---|---|---|
+| `app.css` `:root` | `--window-bg` 等全是半透明 rgba，窗口靠 `backdrop-filter` 透出壁纸 | 实色——深色 `--window-bg #1e1e1e`、`--sidebar-bg #242428`、`--surface-1 #29292f`、`--surface-2 #333339`、`--surface-hover #3b3b42`；浅色 `#f2f2f7 / #e9e9ee / #ffffff / #ffffff / #ececf1`（侧栏比窗口底亮一档，代替磨砂层次） |
+| `app.css` `.macos-window` / `.macos-sidebar` | `backdrop-filter: blur(36px) saturate(180%)`、`blur(28px)` | 全部删除（计算值 backdrop 为 `none`；透明与圆角仍靠窗口 transparent 配置实现） |
+| `index.html` 圆点 | 在 `titlebar-right`，顺序 黄/绿/红，前面有条分隔线 | 移到 `titlebar-left`（内容区标题栏最左），mac 顺序 红/黄/绿；分隔线删除。**按钮 id 不变（`btnClose`/`btnMin`/`btnMax`），`app.js` 接线零改动** |
+| `app.css` `.brand-logo` | `linear-gradient(135deg,#0a84ff,#0055d4)` | 纯色 `var(--accent-blue)` |
+| `app.css` `.avatar-circle(-sm)` | `linear-gradient(135deg,#3b82f6,#6366f1)` | 纯色 `#8e8e93`（mac 系统灰） |
+| `app.css` `.account-popover` | `--window-bg` + blur | `--surface-1` 实色 |
+| `index.html` 侧栏版本串 | `Desktop · v0.10.1` | `Desktop · v0.11.0` |
+| `tauri.conf.json` | 0.10.1 | 0.11.0（窗口配置本身无改动：1280×820 / 最小 1120×720 / decorations false / transparent） |
+
+顺带删掉两个从未被引用的死变量：`--bg-wallpaper`、`--window-shadow`。
+`.empty-grid-bg` 的点阵是画布空态装饰，保留。
+
+### 验证（2026-12-06，装进 `D:\1ruanjian\VANTA` 后）
+
+- CDP 断言（`out/_cdp0110.js`，端口 9250）：深色窗口 `rgb(30,30,30)`、backdrop `none`、
+  侧栏 `rgb(36,36,40)`；圆点首元素 `btnClose`、红黄绿 `#ff5f57/#febc2e/#28c840`；
+  logo `backgroundImage: none`；版本串 `Desktop · v0.11.0`；浅色窗口 `rgb(242,242,247)`；
+  最大化后 `html.window-max` 出现、还原正常（id 没变所以绑定还在）
+- 像素校验（`out/_v0110px.py`）：标题栏三颗 10px 圆点 x 272–321、y 23–32，间距 20px；
+  深色主底整行采样 `(30,30,30)` 纯平无渐变；浅色白卡片 `(255,255,255)`、边框 `(184,185,187)`
+- 截图：`out/v0110-{dashboard,devices,assist,workspace,files,settings,account-dark,dashboard-light,settings-light}.png`
+  与真实窗口（含圆角投影）`out/v0110-window.png`
+
+### 坑：本机火绒按目录拦 unsigned exe 拉起 WebView2
+
+在 `pc-tauri/src-tauri/target/release/` 里直接跑新 exe 会在 `tauri-2.13.0/src/app.rs:1534`
+panic：`Failed to setup app: ... os error 5 / 0x800700AA「请求的资源在使用中」/ 0x8000FFFF`
+——host 进程活着但 webview 一个都拉不起来（僵而不死）。同款 exe 复制到 `D:\1ruanjian\VANTA\`
+就完全正常（+0s 出标题、6 个 webview、零报错）；**NSIS 安装器同理**：从构建目录跑会被
+无声杀掉（进程消失、无报错无落盘），复制到受信目录再 `/S /D=...` 就正常装完（EXIT=0，
+注册表 0.9.0→0.11.0）。结论：本机验证一律先复制/安装进受信目录再跑。

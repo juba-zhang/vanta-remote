@@ -1,4 +1,4 @@
-/* VANTA 桌面端前端 v0.10.1 — 旗舰交互版
+/* VANTA 桌面端前端 v0.11.0 — macOS 实色窗口版
  * 完整对接 Rust Tauri 后端命令：
  *  - 窗口控制：最小化 / 最大化 / 关闭 + data-tauri-drag-region
  *  - 账号系统：api_status / api_login / api_register / api_logout

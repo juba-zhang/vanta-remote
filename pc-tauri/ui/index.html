@@ -27,7 +27,7 @@
           </div>
           <div>
             <div class="brand-title">VANTA Remote</div>
-            <div class="brand-sub">Desktop · v0.10.1</div>
+            <div class="brand-sub">Desktop · v0.11.0</div>
           </div>
         </div>
 
@@ -132,8 +132,19 @@
 
       <!-- Unified Top Titlebar -->
       <header data-tauri-drag-region class="top-titlebar">
-        <!-- Left: Active Page Title & Breadcrumb -->
+        <!-- Left: Traffic Lights (macOS order: Close -> Minimize -> Zoom) + Page Title -->
         <div class="titlebar-left" data-tauri-drag-region>
+          <div class="traffic-group" aria-label="窗口控制">
+            <span id="btnClose" title="关闭" class="traffic-dot dot-close">
+              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#4d0000" stroke-width="1.8"><path d="M3 3l6 6M9 3l-6 6"/></svg>
+            </span>
+            <span id="btnMin" title="最小化" class="traffic-dot dot-min">
+              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#5c3c00" stroke-width="1.8"><line x1="2.5" y1="6" x2="9.5" y2="6"/></svg>
+            </span>
+            <span id="btnMax" title="缩放" class="traffic-dot dot-max">
+              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#004d00" stroke-width="1.8"><rect x="2.8" y="2.8" width="6.4" height="6.4" rx="1"/></svg>
+            </span>
+          </div>
           <h1 id="headerTitle" class="header-title">首页仪表盘</h1>
           <span class="header-pill">
             <span class="pill-dot"></span>
@@ -141,7 +152,7 @@
           </span>
         </div>
 
-        <!-- Right Controls: Quick Connect, Theme, Account & Windows-Order Traffic Lights -->
+        <!-- Right Controls: Quick Connect, Theme & Account -->
         <div class="titlebar-right">
           <button onclick="openConnectModal()" class="btn-native btn-secondary top-btn">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -204,21 +215,6 @@
                 <span>退出账号登录</span>
               </button>
             </div>
-          </div>
-
-          <div class="titlebar-sep"></div>
-
-          <!-- Top-Right Window Control Dots (Windows Order: Minimize -> Maximize -> Close) -->
-          <div class="traffic-group" aria-label="窗口控制">
-            <span id="btnMin" title="最小化" class="traffic-dot dot-min">
-              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#5c3c00" stroke-width="1.8"><line x1="2.5" y1="6" x2="9.5" y2="6"/></svg>
-            </span>
-            <span id="btnMax" title="最大化 / 还原" class="traffic-dot dot-max">
-              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#004d00" stroke-width="1.8"><rect x="2.8" y="2.8" width="6.4" height="6.4" rx="1"/></svg>
-            </span>
-            <span id="btnClose" title="关闭" class="traffic-dot dot-close">
-              <svg width="7" height="7" viewBox="0 0 12 12" fill="none" stroke="#4d0000" stroke-width="1.8"><path d="M3 3l6 6M9 3l-6 6"/></svg>
-            </span>
           </div>
         </div>
       </header>
