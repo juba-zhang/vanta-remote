@@ -40,7 +40,7 @@
 | 文件 | 双向：控制端推送文件到被控端；控制端浏览被控端目录并下载 |
 | 连接 | **自动选路**：被控端局域网监听与中继登记同时常开，控制端逐个股探 `lan_ips`（1.5 秒），通就直连、不通自动切中继；局域网直连 PIN 鉴权，公网中继 TLS 1.2 + 设备码 |
 | 安全 | PIN 可自定义 + 有效期、单控制端、前台常驻通知、中继证书指纹固定、被控端强制 root |
-| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；界面 0.12.0 起为 **React + TypeScript + Tailwind** 重写，实色 mac 应用式窗口（左上角红黄绿圆点、可拖拽标题栏）+ 深石墨/冷白两套主题 + ⌘K 命令面板；安装包按 `Windows-Tauri`、`安卓-Flutter` 分类归档到 `D:\deepseek\VANTA-安装包`（`Windows-Java`、`Windows 7`、`安卓-Java` 为历史存档） |
+| PC 端 | 内置 ffmpeg 解 H.264/H.265（无 ffmpeg 自动回退 JPEG）；界面 0.12.0 起为 **React + TypeScript + Tailwind** 重写，实色 mac 应用式窗口（左上角红黄绿圆点、可拖拽标题栏）+ 深石墨/冷白两套主题 + ⌘K 命令面板；安装包按 `Windows-Tauri`、`安卓-Flutter` 分类归档到 `D:\deepseek\VANTA\VANTA-安装包`（`Windows-Java`、`Windows 7`、`安卓-Java` 为历史存档） |
 | 界面 | 手机端按《VANTA Flutter Android 仿 iOS》设计：深/浅双主题（`#000` 底 + `#222` 卡片 / `#F4F5F8` 底 + 白卡）、底部胶囊标签栏、圆角分组卡片、渐变 Hero 卡、底部弹出连接面板，系统字体、等宽数字、触控目标 ≥48dp |
 
 ### 手机端界面（Flutter · iOS 风格）
@@ -56,7 +56,7 @@
 
 ## 安装包分类归档
 
-构建成功后，新安装包会自动归档至 `D:\deepseek\VANTA-安装包`，当前维护的只有 `Windows-Tauri` 与 `安卓-Flutter` 两个目录；`Windows-Java`、`Windows 7`、`安卓-Java` 是历史存档目录，不会再新增文件。原始构建产物保留在 `out/` 或各构建输出目录；归档会校验 SHA-256，同名不同内容时会加 hash 后缀保存。
+构建成功后，新安装包会自动归档至 `D:\deepseek\VANTA\VANTA-安装包`，当前维护的只有 `Windows-Tauri` 与 `安卓-Flutter` 两个目录；`Windows-Java`、`Windows 7`、`安卓-Java` 是历史存档目录，不会再新增文件。原始构建产物保留在 `out/` 或各构建输出目录；归档会校验 SHA-256，同名不同内容时会加 hash 后缀保存。
 
 - Android Flutter：Gradle `assembleRelease` 后自动归档。
 - Tauri：从 `pc-tauri/` 运行 `npm run build:archive`；普通 `npm run build` 只构建。
@@ -269,16 +269,29 @@ npx tauri build                  # 产物在 src-tauri/target/release/
 - 工作区有未提交改动时**默认拒绝发版**（发出去的包必须和仓库对得上）；加 `-Commit` 让脚本自动提交，或 `-AllowDirty` 强行继续。
 - 发版说明默认自动生成：上一个同前缀 tag 到 HEAD 的提交列表；要手写就 `-NotesFile notes.md`。
 - 只补传资产、不建 tag 用 `tools/release.ps1 -Tag <tag> -Assets <文件>`。
-- **每次发版都会自动备份源码**到 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`、**界面代码**到 `D:\deepseek\VANTA-UI\<客户端>\<版本>\`（已存在则跳过）；不想备份加 `-NoBackup` / `-NoUiBackup`。
+- **每次发版都会自动备份源码**到 `D:\deepseek\VANTA\VANTA-源码\<客户端>\<版本>\`、**界面代码**到 `D:\deepseek\VANTA\VANTA-UI\<客户端>\<版本>\`（已存在则跳过）；不想备份加 `-NoBackup` / `-NoUiBackup`。
 - 令牌来源：`$env:VANTA_GH_TOKEN`，否则读 git 凭据管理器里存过的 GitHub token。
 - 本机 `git push` 走 https 与 `Invoke-RestMethod`（schannel）都不通，脚本统一用 `curl.exe` 调 REST + SSH over 443 临时 deploy key 推送，用完立刻删除远端 key 与本地私钥。细节见 [docs/publish.md](docs/publish.md)。
+
+## 备份目录
+
+所有产出都放在 `D:\deepseek\VANTA\` 下，与代码工作区 `D:\deepseek\Feiyu` 分开，工作区始终保持干净：
+
+| 内容 | 目录 | 维护脚本 |
+|---|---|---|
+| 安装包 | `D:\deepseek\VANTA\VANTA-安装包\` | 发版/构建自动归档（`tools/archive-installers.ps1`） |
+| 源码 | `D:\deepseek\VANTA\VANTA-源码\<客户端>\<版本>\` | `tools/backup-source.ps1` |
+| UI 代码 | `D:\deepseek\VANTA\VANTA-UI\<客户端>\<版本>\` | `tools/backup-ui.ps1` |
+| 会话记忆 | `D:\deepseek\VANTA\会话记忆备份\<日期>\<时分>\` | `tools/backup-session.ps1` |
+
+四个根目录都可用环境变量覆盖（`VANTA_BACKUP_HOME` 一次性改全部，或分别用 `VANTA_INSTALLERS_DIR` / `VANTA_SOURCE_BACKUP` / `VANTA_UI_BACKUP`）。
 
 ## 源码备份
 
 按「客户端 / 版本」存放，一个客户端一个目录，版本号就是子目录名（不带日期）：
 
 ```
-D:\deepseek\VANTA-源码\
+D:\deepseek\VANTA\VANTA-源码\
   桌面端-Tauri\     0.1.0  0.2.0  0.3.0  0.4.0  0.5.0  0.6.0  0.7.0  0.8.0  0.9.0  0.10.0  0.10.1  0.11.0  0.12.0
   安卓端-Flutter\   2.0.0  2.0.1  2.0.2  2.1.0  2.2.0  2.2.1  2.3.0  2.3.1  2.3.2  2.3.3  2.3.4  2.3.8  2.3.9  2.4.0  2.4.1  2.4.2  2.4.3  2.4.4  2.4.5  2.4.6  2.4.7  2.4.8  2.4.9  2.4.10  2.4.11
   安卓端-Java\      1.4 … 1.11  2.0 … 2.4
@@ -291,7 +304,7 @@ D:\deepseek\VANTA-源码\
 .\tools\backup-source.ps1 -Client tauri # 只备某一端
 ```
 
-- 位置：`D:\deepseek\VANTA-源码\<客户端>\<版本>\`（`VANTA_SOURCE_BACKUP` 可改根目录）。
+- 位置：`D:\deepseek\VANTA\VANTA-源码\<客户端>\<版本>\`（`VANTA_SOURCE_BACKUP` 可改根目录）。
 - 自动：`tools/publish.ps1` 发版时按被发的那几端写入对应版本目录，已存在则跳过（`-NoBackup` 跳过整个备份）。
 - 目录内：当时的源码树 + `版本信息.txt`（来源是工作区/tag/commit、文件数、构建入口）。
 - 各端带的文件：Tauri 只带 `pc-tauri/`；Flutter 带 `flutter_app/` + 顶层 `src/`（40 个 `.kt`）` res/ AndroidManifest.xml build.gradle build.ps1`；Java 安卓带 `src/ res/ AndroidManifest.xml build.ps1 probe/`；Java 桌面带 `pc/ src/com/vanta/remote/net tools/pc-installer docs/win7.md`。
@@ -303,7 +316,7 @@ D:\deepseek\VANTA-源码\
 只备「界面」本身（不含网络 / 被控 / root / Rust 后端），每版一个文件夹，方便对比或回滚某一版的 UI：
 
 ```
-D:\deepseek\VANTA-UI\
+D:\deepseek\VANTA\VANTA-UI\
   桌面端-Tauri\     0.1.0 … 0.12.0     （0.12.0 起含 ui/ 构建产物 + ui-src/ React 源码）
   安卓端-Flutter\   2.0.0 … 2.4.11     （lib/ + FlutterMainActivity.kt + 原生 ui/ + res/）
   安卓端-Java\      1.4 … 2.4
@@ -315,7 +328,7 @@ D:\deepseek\VANTA-UI\
 .\tools\backup-ui.ps1 -Client tauri -Force  # 只重写当前版本
 ```
 
-- 位置：`D:\deepseek\VANTA-UI\<客户端>\<版本>\`（`VANTA_UI_BACKUP` 可改根目录），每版有 `README.txt` 说明来源与文件清单，根目录 `清单.md` 自动汇总文件数与体积。
+- 位置：`D:\deepseek\VANTA\VANTA-UI\<客户端>\<版本>\`（`VANTA_UI_BACKUP` 可改根目录），每版有 `README.txt` 说明来源与文件清单，根目录 `清单.md` 自动汇总文件数与体积。
 - 自动：`tools/publish.ps1` 发版后自动写入本次发布的版本（`-NoUiBackup` 跳过）。
 - 0.12.0 前的 Tauri 版本只有 `pc-tauri/ui/`（原生 HTML/JS）；0.12.0 起重写为 React，同时保留 `ui-src/` 源码。
 

@@ -21,7 +21,7 @@ clean.md                  清理稿/长文（取工作区根目录与历史备�
     会话 ID（形如 session-xxxxxxxx-....）。默认取该工作区最近写入的会话。
 
 .PARAMETER Destination
-    备份根目录，默认 D:\deepseek\会话记忆备份。每次在 <日期>\<时分>\ 下建目录。
+    备份根目录，默认 D:\deepseek\VANTA\会话记忆备份。每次在 <日期>\<时分>\ 下建目录。
 
 .PARAMETER MinTurnGap
     距上次备份至少新增多少轮才真正备份，默认 2。
@@ -43,7 +43,7 @@ clean.md                  清理稿/长文（取工作区根目录与历史备�
 [CmdletBinding()]
 param(
     [string]$SessionId,
-    [string]$Destination = 'D:\deepseek\会话记忆备份',
+    [string]$Destination = 'D:\deepseek\VANTA\会话记忆备份',
     [int]$MinTurnGap = 2,
     [switch]$Force,
     [string]$Workspace = 'D:\deepseek\Feiyu'

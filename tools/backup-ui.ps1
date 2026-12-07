@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    按「客户端 / 版本」备份界面代码：D:\deepseek\VANTA-UI\<客户端>\<版本>\
+    按「客户端 / 版本」备份界面代码：D:\deepseek\VANTA\VANTA-UI\<客户端>\<版本>\
 
 .DESCRIPTION
     只备份「界面」本身，不含网络 / 被控 / root / 业务逻辑，也不含 Rust 后端与构建产物：
@@ -24,7 +24,7 @@
     目标版本目录已存在时也重写。
 
 .PARAMETER Destination
-    备份根目录，默认 D:\deepseek\VANTA-UI（VANTA_UI_BACKUP 可覆盖）。
+    备份根目录，默认 D:\deepseek\VANTA\VANTA-UI（VANTA_UI_BACKUP 可覆盖）。
 
 .PARAMETER RepoRoot
     仓库根目录，默认本脚本的上一级。
@@ -44,7 +44,7 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 if (-not $Destination) {
-    $Destination = if ($env:VANTA_UI_BACKUP) { $env:VANTA_UI_BACKUP } else { 'D:\deepseek\VANTA-UI' }
+    $Destination = if ($env:VANTA_UI_BACKUP) { $env:VANTA_UI_BACKUP } else { 'D:\deepseek\VANTA\VANTA-UI' }
 }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
@@ -196,13 +196,13 @@ function Write-UiReadme {
     $tail = if ($Spec.Name -eq '桌面端-Tauri') {
         @(
             '只含界面代码与构建产物（ui/ 是 Tauri 实际加载的前端包），不含 Rust 后端。',
-            '完整源码见 D:\deepseek\VANTA-源码；实现与实测记录见 docs/desktop-ui.md。'
+            '完整源码见 D:\deepseek\VANTA\VANTA-源码；实现与实测记录见 docs/desktop-ui.md。'
         )
     }
     else {
         @(
             '只含界面代码，不含 net/ host/ root/ util/ 与构建产物。',
-            '完整源码见 D:\deepseek\VANTA-源码；实现与实测记录见 docs/flutter-ui.md。'
+            '完整源码见 D:\deepseek\VANTA\VANTA-源码；实现与实测记录见 docs/flutter-ui.md。'
         )
     }
     $lines += @('')

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    按「客户端 / 版本」备份源码：D:\deepseek\VANTA-源码\<客户端>\<版本>\
+    按「客户端 / 版本」备份源码：D:\deepseek\VANTA\VANTA-源码\<客户端>\<版本>\
 
 .DESCRIPTION
     四种客户端各自一个目录，每个版本一个子目录（不带日期）：
@@ -21,7 +21,7 @@
     目标版本目录已存在时也重写（默认跳过）。
 
 .PARAMETER Destination
-    备份根目录，默认 D:\deepseek\VANTA-源码（VANTA_SOURCE_BACKUP 可覆盖）。
+    备份根目录，默认 D:\deepseek\VANTA\VANTA-源码（VANTA_SOURCE_BACKUP 可覆盖）。
 
 .EXAMPLE
     .\tools\backup-source.ps1 -History
@@ -42,7 +42,7 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 if (-not $Destination) {
-    $Destination = if ($env:VANTA_SOURCE_BACKUP) { $env:VANTA_SOURCE_BACKUP } else { 'D:\deepseek\VANTA-源码' }
+    $Destination = if ($env:VANTA_SOURCE_BACKUP) { $env:VANTA_SOURCE_BACKUP } else { 'D:\deepseek\VANTA\VANTA-源码' }
 }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 

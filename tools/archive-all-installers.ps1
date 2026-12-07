@@ -6,7 +6,10 @@
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $sourceDir = Join-Path $projectRoot 'out'
-if (-not $ArchiveRoot) { $ArchiveRoot = Join-Path (Split-Path -Parent $projectRoot) 'VANTA-安装包' }
+if (-not $ArchiveRoot) {
+    $backupHome = if ($env:VANTA_BACKUP_HOME) { $env:VANTA_BACKUP_HOME } else { 'D:\deepseek\VANTA' }
+    $ArchiveRoot = Join-Path $backupHome 'VANTA-安装包'
+}
 $archiveScript = Join-Path $PSScriptRoot 'archive-installers.ps1'
 if (-not (Test-Path -LiteralPath $sourceDir -PathType Container)) { throw "Missing output directory: $sourceDir" }
 $files = @(Get-ChildItem -LiteralPath $sourceDir -File | Where-Object {

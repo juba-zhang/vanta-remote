@@ -1,4 +1,4 @@
-# 一条命令发版
+﻿# 一条命令发版
 
 `tools/publish.ps1` 把「构建 → 归档 → 提交 → 打 tag → 推送 → 建 Release → 上传资产」串成一条命令，
 每一端各自从自己的版本号文件读版本，互不影响。
@@ -48,7 +48,7 @@
 | `android` | `AndroidManifest.xml` → `android:versionName` | `android-v<ver>` | `vanta-v<ver>.apk` → `安卓-Java\` | 已停止维护 |
 | `pc` | `pc/src/com/vanta/pc/VantaPc.java` → `VERSION` | `pc-v<ver>` | `VANTA-PC-<ver>-win7-{full,lite}.zip` → `Windows 7\` | 已停止维护 |
 
-归档根目录默认 `D:\deepseek\VANTA-安装包`，可用 `$env:VANTA_INSTALLERS_DIR` 覆盖；
+归档根目录默认 `D:\deepseek\VANTA\VANTA-安装包`，可用 `$env:VANTA_INSTALLERS_DIR` 覆盖；
 工具链根目录默认 `D:\1ruanjian\vanta-dev`，可用 `$env:VANTA_DEV_ROOT` 覆盖。
 
 ## 每一步做了什么
@@ -61,7 +61,7 @@
 2. **归档**：复制到安装包目录并做 SHA-256 对比；同名不同内容时自动加 `-<hash前12位>` 后缀，不覆盖历史构建。
 3. **提交**（可选）：`-Commit` 时 `git add -A` 并提交 `release: <tag1>, <tag2>`；不加则要求工作区干净，否则直接报错退出。
 4. **打 tag**：`git tag -a <tag>`，已存在就复用。
-5. **备份源码与 UI**：`backup-source.ps1` 按被发的那几端写入 `D:\deepseek\VANTA-源码\<客户端>\<版本>\`（目录内附 `版本信息.txt`）；紧接着 `backup-ui.ps1` 把同一版本只含界面的代码写入 `D:\deepseek\VANTA-UI\<客户端>\<版本>\`（目录内附 `README.txt`，根目录 `清单.md` 自动重算）。两者都已存在则跳过，分别可用 `-NoBackup` / `-NoUiBackup` 关掉。
+5. **备份源码与 UI**：`backup-source.ps1` 按被发的那几端写入 `D:\deepseek\VANTA\VANTA-源码\<客户端>\<版本>\`（目录内附 `版本信息.txt`）；紧接着 `backup-ui.ps1` 把同一版本只含界面的代码写入 `D:\deepseek\VANTA\VANTA-UI\<客户端>\<版本>\`（目录内附 `README.txt`，根目录 `清单.md` 自动重算）。两者都已存在则跳过，分别可用 `-NoBackup` / `-NoUiBackup` 关掉。
 6. **推送**：`main` + 每个 tag，走 `ssh://git@ssh.github.com:443/...`，用一次性 deploy key（见下）。
 7. **Release**：按 tag 查，存在就复用，否则创建；说明默认由「上一个同前缀 tag → HEAD」的提交标题生成。
 8. **上传资产**：`uploads.github.com`，同名同大小跳过，同名不同大小先删后传。

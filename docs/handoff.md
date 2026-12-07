@@ -1,4 +1,4 @@
-# VANTA 交接文档
+﻿# VANTA 交接文档
 
 > 这份文档是「换个人 / 换个会话也能接着干」的唯一入口。
 > 每次会话备份时由 `tools/backup-session.ps1` 自动重写下面的状态块，正文由维护者手改。
@@ -79,7 +79,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish.ps1 -Target fl
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish.ps1 -Target tauri   -Commit
 ```
 
-流程：构建 → 归档到 `D:\deepseek\VANTA-安装包` → 源码快照到 `D:\deepseek\VANTA-源码\<端>\<版本>` → 提交 → 打 tag → 推 main → 建 Release → 传资产。`-Target` 省略时只发两头（`tauri` + `flutter`），`android` / `pc` 需要显式指定（存档补发）。
+流程：构建 → 归档到 `D:\deepseek\VANTA\VANTA-安装包` → 源码快照到 `D:\deepseek\VANTA\VANTA-源码\<端>\<版本>` → 提交 → 打 tag → 推 main → 建 Release → 传资产。`-Target` 省略时只发两头（`tauri` + `flutter`），`android` / `pc` 需要显式指定（存档补发）。
 
 **版本号是唯一事实源**：改 `tauri.conf.json` 的 `version`、`flutter_app/android/app/build.gradle` 的 `versionName`/`versionCode`、`pubspec.yaml` 的 `version`，脚本从这些文件读，不要再手改 tag。
 
@@ -89,7 +89,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\publish.ps1 -Target ta
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup-session.ps1
 ```
 
-约定：**每 2 轮对话备份一次**（脚本自己判断轮数间隔，重复调用无害，`-Force` 立刻备份）。产物在 `D:\deepseek\会话记忆备份\<日期>\<时分>\`：会话正文 `session.v4.jsonl.zstd`、`memory\*.md`、`clean.md`（去噪对话）、`handoff.md`（本文件，状态块已刷新）、`说明.txt`。
+约定：**每 2 轮对话备份一次**（脚本自己判断轮数间隔，重复调用无害，`-Force` 立刻备份）。产物在 `D:\deepseek\VANTA\会话记忆备份\<日期>\<时分>\`：会话正文 `session.v4.jsonl.zstd`、`memory\*.md`、`clean.md`（去噪对话）、`handoff.md`（本文件，状态块已刷新）、`说明.txt`。
 
 ## 5. 关键设计决策
 

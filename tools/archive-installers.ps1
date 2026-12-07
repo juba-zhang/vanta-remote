@@ -8,8 +8,8 @@
 $ErrorActionPreference = 'Stop'
 if ($InstallerName -and $Files.Count -ne 1) { throw '指定安装包名称时只能传入一个文件' }
 if (-not $ArchiveRoot) {
-    $projectRoot = Split-Path -Parent $PSScriptRoot
-    $ArchiveRoot = Join-Path (Split-Path -Parent $projectRoot) 'VANTA-安装包'
+    $backupHome = if ($env:VANTA_BACKUP_HOME) { $env:VANTA_BACKUP_HOME } else { 'D:\deepseek\VANTA' }
+    $ArchiveRoot = Join-Path $backupHome 'VANTA-安装包'
 }
 $ArchiveRoot = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ArchiveRoot))
 

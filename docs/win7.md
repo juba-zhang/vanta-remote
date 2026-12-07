@@ -1,11 +1,11 @@
-# Windows 7 兼容版（Java 桌面端）
+﻿# Windows 7 兼容版（Java 桌面端）
 
 Tauri 版跑不了 Win7：Rust 1.78 起不再支持 Win7，WebView2 在 Win7 上也被微软停止支持。
 所以 Win7 用**纯 Java 桌面端**（Swing），只需要 Java 8，Win7 SP1 原生支持。
 
 ## 产物
 
-打包出完整包与 Lite 包后运行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\archive-win7.ps1`，归档到 `D:\deepseek\VANTA-安装包\Windows 7\`；仓库 `out/` 的源包保留。
+打包出完整包与 Lite 包后运行 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\archive-win7.ps1`，归档到 `D:\deepseek\VANTA\VANTA-安装包\Windows 7\`；仓库 `out/` 的源包保留。
 
 | 包 | 内容 | 大小 |
 |---|---|---|

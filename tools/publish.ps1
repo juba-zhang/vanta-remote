@@ -18,10 +18,10 @@
     # 只打印计划，不构建、不推送、不建 release
     [switch]$DryRun,
 
-    # 跳过源码备份（默认每次发版都会把源码备份到 D:\deepseek\VANTA-源码）
+    # 跳过源码备份（默认每次发版都会把源码备份到 D:\deepseek\VANTA\VANTA-源码）
     [switch]$NoBackup,
 
-    # 跳过 UI 代码备份（默认每次发版都会把界面代码备份到 D:\deepseek\VANTA-UI）
+    # 跳过 UI 代码备份（默认每次发版都会把界面代码备份到 D:\deepseek\VANTA\VANTA-UI）
     [switch]$NoUiBackup
 )
 
@@ -41,9 +41,11 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 . "$PSScriptRoot\lib\github.ps1"
 
-$InstallersRoot = if ($env:VANTA_INSTALLERS_DIR) { $env:VANTA_INSTALLERS_DIR } else { 'D:\deepseek\VANTA-安装包' }
-$SourceBackupRoot = if ($env:VANTA_SOURCE_BACKUP) { $env:VANTA_SOURCE_BACKUP } else { 'D:\deepseek\VANTA-源码' }
-$UiBackupRoot = if ($env:VANTA_UI_BACKUP) { $env:VANTA_UI_BACKUP } else { 'D:\deepseek\VANTA-UI' }
+# 备份与归档统一放在 D:\deepseek\VANTA\ 下（安装包 / 源码 / UI / 会话记忆），工作区保持干净
+$BackupHome = if ($env:VANTA_BACKUP_HOME) { $env:VANTA_BACKUP_HOME } else { 'D:\deepseek\VANTA' }
+$InstallersRoot = if ($env:VANTA_INSTALLERS_DIR) { $env:VANTA_INSTALLERS_DIR } else { Join-Path $BackupHome 'VANTA-安装包' }
+$SourceBackupRoot = if ($env:VANTA_SOURCE_BACKUP) { $env:VANTA_SOURCE_BACKUP } else { Join-Path $BackupHome 'VANTA-源码' }
+$UiBackupRoot = if ($env:VANTA_UI_BACKUP) { $env:VANTA_UI_BACKUP } else { Join-Path $BackupHome 'VANTA-UI' }
 $DevRoot = if ($env:VANTA_DEV_ROOT) { $env:VANTA_DEV_ROOT } else { 'D:\1ruanjian\vanta-dev' }
 
 function Get-RepoFile {

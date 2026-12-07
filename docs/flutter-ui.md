@@ -1,4 +1,4 @@
-# 安卓端 Flutter UI（iOS 风格）
+﻿# 安卓端 Flutter UI（iOS 风格）
 
 按 `VANTA_Flutter_Android_仿iOS.zip` 的设计实现：黑/白双主题、底部胶囊标签栏、圆角分组卡片、
 渐变 Hero 卡。界面在 Flutter，远控能力仍由现有 Java Activity 提供（MethodChannel 桥接）。
@@ -68,7 +68,7 @@ cd D:\deepseek\Feiyu\flutter_app
 flutter pub get
 flutter build apk --release
 # 产物：flutter_app\build\app\outputs\flutter-apk\app-release.apk
-# Gradle assembleRelease 会自动归档到 D:\deepseek\VANTA-安装包\安卓-Flutter\
+# Gradle assembleRelease 会自动归档到 D:\deepseek\VANTA\VANTA-安装包\安卓-Flutter\
 ```
 
 ## 已踩过并修掉的坑
