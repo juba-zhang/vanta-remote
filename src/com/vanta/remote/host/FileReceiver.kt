@@ -34,23 +34,30 @@ class FileReceiver(context: Context, private val log: Log) {
     }
 
     @Synchronized
-    fun begin(fileName: String?, totalSize: Long): Boolean {
+    fun begin(fileName: String?, totalSize: Long): Long {
         closeQuietly()
         try {
             val d = dir(ctx)
             val n = sanitize(fileName)
             name = n
-            val t = unique(d, n)
-            target = t
-            out = FileOutputStream(t)
+            val part = File(d, n + ".vpart")
+            target = part
             size = totalSize
-            written = 0
-            lastReport = 0
-            log.log("接收文件: " + t.name + " (" + (size / 1024) + " KB)")
-            return true
+            val existing = if (part.exists()) {
+                val len = part.length()
+                if (totalSize > 0 && len > totalSize) {
+                    part.delete()
+                    0L
+                } else len
+            } else 0L
+            written = existing
+            lastReport = if (totalSize > 0) existing * 100 / totalSize else 0L
+            out = FileOutputStream(part, existing > 0)
+            log.log("接收文件: " + part.name + " (" + (size / 1024) + " KB, 续传自 " + (existing / 1024) + " KB)")
+            return existing
         } catch (t: Throwable) {
             log.log("接收文件失败: " + t)
-            return false
+            return -1L
         }
     }
 
@@ -80,13 +87,20 @@ class FileReceiver(context: Context, private val log: Log) {
         } catch (_: Throwable) {
         }
         out = null
-        val t = target
-        log.log("文件已保存: " + (t?.absolutePath ?: "?") +
+        val part = target
+        var finalT: File? = part
+        if (part != null && part.exists()) {
+            try {
+                val f = unique(dir(ctx), name ?: part.name)
+                if (part.renameTo(f)) finalT = f
+            } catch (_: Throwable) {
+            }
+        }
+        log.log("文件已保存: " + (finalT?.absolutePath ?: "?") +
                 " (" + (written / 1024) + " KB)")
-        // 记录到「最近接收的文件」（仅在接收完整时）
         try {
-            if (t != null && (size <= 0 || written >= size)) {
-                com.vanta.remote.util.FileHistory.add(ctx, t.name, t.absolutePath, written)
+            if (finalT != null && (size <= 0 || written >= size)) {
+                com.vanta.remote.util.FileHistory.add(ctx, finalT.name, finalT.absolutePath, written)
             }
         } catch (_: Throwable) {
         }
@@ -99,10 +113,12 @@ class FileReceiver(context: Context, private val log: Log) {
     fun abort() {
         closeQuietly()
         val t = target
-        if (t != null && t.exists()) {
-            t.delete()
-            log.log("已取消接收: " + t.name)
+        if (t != null) {
+            log.log("已暂停接收: " + t.name + "（下次同名文件将断点续传）")
         }
+        name = null
+        size = 0
+        written = 0
     }
 
     private fun closeQuietly() {

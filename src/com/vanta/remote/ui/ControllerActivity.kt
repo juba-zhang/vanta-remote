@@ -75,6 +75,8 @@ class ControllerActivity : Activity() {
     private var chrome: ControllerChrome? = null
     private var viewOnly = false
     private lateinit var surface: SurfaceView
+    private var recorder: android.media.MediaRecorder? = null
+    private var recordFile: java.io.File? = null
     private var topBar: LinearLayout? = null
     private lateinit var connectPanel: LinearLayout
     private var scrim: View? = null
@@ -1016,6 +1018,8 @@ class ControllerActivity : Activity() {
                 toastOnUi("已发送")
             }
         })
+        box.addView(Ui.sheetItem(this, if (recorder != null) "停止录制" else "录制会话",
+            "把正在观看的画面录成本机 mp4", recorder != null) { toggleRecording() })
         val setOnly = Ui.secondaryButton(this, "仅写入剪贴板", object : View.OnClickListener {
             override fun onClick(v: View) {
                 val text = input.text.toString()
@@ -1607,6 +1611,11 @@ class ControllerActivity : Activity() {
                     val msg = r.utf()
                     finishPull(false, msg)
                 }
+                Proto.T_FILE_RESUME -> {
+                    r.utf()
+                    r.l()
+                    FileSender.onResume(r.l())
+                }
                 Proto.T_BYE -> throw IOException("被控端结束了会话")
                 Proto.T_PONG -> {
                 }
@@ -1819,6 +1828,45 @@ class ControllerActivity : Activity() {
             val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             imm.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         } catch (_: Throwable) {
+        }
+    }
+
+    /** 开始 / 停止录制当前画面（只录视频，不含声音）。 */
+    private fun toggleRecording() {
+        val rec = recorder
+        if (rec != null) {
+            try { rec.stop() } catch (_: Exception) { }
+            try { rec.release() } catch (_: Exception) { }
+            recorder = null
+            toastOnUi("已保存：" + (recordFile?.absolutePath ?: "?"))
+            return
+        }
+        val holder = surface.holder
+        if (holder.surface == null || !holder.surface.isValid) { toastOnUi("画面尚未就绪"); return }
+        val dir = externalCacheDir ?: cacheDir
+        val f = java.io.File(dir, "vanta_rec_" + System.currentTimeMillis() + ".mp4")
+        try {
+            val r = android.media.MediaRecorder()
+            r.setVideoSource(android.media.MediaRecorder.VideoSource.SURFACE)
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+            r.setVideoEncoder(android.media.MediaRecorder.VideoEncoder.H264)
+            r.setVideoFrameRate(30)
+            val w = if (holder.surfaceFrame.width() > 0) holder.surfaceFrame.width() else 720
+            val h = if (holder.surfaceFrame.height() > 0) holder.surfaceFrame.height() else 1280
+            r.setVideoSize(w, h)
+            r.setVideoEncodingBitRate(4_000_000)
+            r.setOutputFile(f.absolutePath)
+            r.setInputSurface(holder.surface)
+            r.prepare()
+            r.start()
+            recorder = r
+            recordFile = f
+            toastOnUi("开始录制，再次点「停止录制」保存")
+        } catch (e: Exception) {
+            try { recorder?.release() } catch (_: Exception) { }
+            recorder = null
+            recordFile = null
+            toastOnUi("录制失败：" + e.message)
         }
     }
 

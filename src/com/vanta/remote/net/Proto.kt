@@ -111,6 +111,8 @@ object Proto {
     const val T_FILE_PULL_END = 0x3B
     /** host -> controller: [str msg] 下载失败 */
     const val T_FILE_PULL_ERR = 0x3C
+    /** 被控端 → 控制端：告诉发送方已收到的字节数，用于断点续传。 */
+    const val T_FILE_RESUME = 0x3D
 
     /** host -> controller: [i32 fps][i32 kbps] 供 UI 显示 */
     const val T_STATS = 0x51
@@ -174,6 +176,7 @@ object Proto {
             T_FILE_PULL_CHUNK -> "FILE_PULL_CHUNK"
             T_FILE_PULL_END -> "FILE_PULL_END"
             T_FILE_PULL_ERR -> "FILE_PULL_ERR"
+            T_FILE_RESUME -> "FILE_RESUME"
             T_TOUCH -> "TOUCH"
             T_KEY -> "KEY"
             T_TEXT -> "TEXT"

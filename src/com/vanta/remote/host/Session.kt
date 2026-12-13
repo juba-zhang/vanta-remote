@@ -468,10 +468,19 @@ class Session(
                         val fileName = fr.utf()
                         val total = fr.l()
                         val rx = receiver
+                        val l = link
                         if (rx != null) {
                             fileExec.execute(object : Runnable {
                                 override fun run() {
-                                    rx.begin(fileName, total)
+                                    val existing = rx.begin(fileName, total)
+                                    if (existing >= 0 && l != null) {
+                                        try {
+                                            val w = Link.W()
+                                            w.utf(fileName).l(total).l(existing)
+                                            l.send(Proto.T_FILE_RESUME, w.toByteArray())
+                                        } catch (_: Throwable) {
+                                        }
+                                    }
                                 }
                             })
                         }
