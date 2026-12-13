@@ -76,6 +76,12 @@ object Proto {
     /** host -> controller: [str text] */
     const val T_CLIP_DATA = 0x32
 
+    /* ---- 语音对讲（控制端说话 -> 被控端播放） ---- */
+    /** controller -> host: [u8 on] 打开/关闭被控端播放控制端麦克风 */
+    const val T_MIC_ON = 0x60
+    /** controller -> host: [i64 tsUs][bytes pcm16 16k mono] */
+    const val T_MIC_DATA = 0x61
+
     /* ---- 控制/状态 ---- */
     const val T_PING = 0x40
     const val T_PONG = 0x41
@@ -174,6 +180,8 @@ object Proto {
             T_CLIP_SET -> "CLIP_SET"
             T_CLIP_GET -> "CLIP_GET"
             T_CLIP_DATA -> "CLIP_DATA"
+        T_MIC_ON -> "MIC_ON"
+        T_MIC_DATA -> "MIC_DATA"
             T_PING -> "PING"
             T_PONG -> "PONG"
             T_BYE -> "BYE"

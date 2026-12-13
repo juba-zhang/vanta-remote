@@ -1,8 +1,13 @@
 package com.vanta.remote.ui
 
+import android.Manifest
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.database.Cursor
@@ -115,6 +120,106 @@ class ControllerActivity : Activity() {
     private val urgentTouch = java.util.ArrayDeque<ByteArray>()
     private var lastTarget: Triple<String, Int, String>? = null
     private var reconnectTries = 0
+
+    /* ---- 语音对讲：控制端麦克风上行，被控端播放 ---- */
+    private var micOn = false
+    private var micRecord: AudioRecord? = null
+    private var micThread: Thread? = null
+    private var pendingMic = false
+    private val REQ_MIC = 0x4D31
+
+    /** 工具条「语音」按钮：开/关麦克风对讲 */
+    fun toggleMic() {
+        if (micOn) {
+            stopMic()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingMic = true
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            return
+        }
+        startMic()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_MIC) return
+        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            if (pendingMic) startMic()
+        } else {
+            toastOnUi("没有麦克风权限，语音对讲用不了")
+        }
+        pendingMic = false
+    }
+
+    private fun startMic() {
+        if (micOn) return
+        if (!connected) {
+            toastOnUi("先连接被控端再开语音")
+            return
+        }
+        try {
+            val min = AudioRecord.getMinBufferSize(
+                16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val rec = AudioRecord(
+                MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, if (min > 6400) min else 6400)
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                toastOnUi("麦克风不可用（模拟器可能没有输入设备）")
+                return
+            }
+            rec.startRecording()
+            micRecord = rec
+            micOn = true
+            sendAsync(Proto.T_MIC_ON, byteArrayOf(1))
+            val t = Thread(object : Runnable {
+                override fun run() {
+                    val buf = ByteArray(1280) // 40ms @16k mono pcm16
+                    while (micOn && micRecord === rec) {
+                        val n = try {
+                            rec.read(buf, 0, buf.size)
+                        } catch (_: Throwable) {
+                            -1
+                        }
+                        if (n <= 0) {
+                            SystemClock.sleep(10)
+                            continue
+                        }
+                        val w = Link.W()
+                        w.l(System.nanoTime() / 1000)
+                        w.bytes(buf.copyOf(n))
+                        sendAsync(Proto.T_MIC_DATA, w.toByteArray())
+                    }
+                }
+            }, "vanta-mic")
+            t.isDaemon = true
+            micThread = t
+            t.start()
+            toastOnUi("语音已开，声音会从被控端播出来")
+        } catch (t: Throwable) {
+            toastOnUi("麦克风启动失败：" + t.message)
+        }
+    }
+
+    private fun stopMic() {
+        if (!micOn) return
+        micOn = false
+        sendAsync(Proto.T_MIC_ON, byteArrayOf(0))
+        val r = micRecord
+        micRecord = null
+        try {
+            if (r != null && r.recordingState == AudioRecord.RECORDSTATE_RECORDING) r.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            r?.release()
+        } catch (_: Throwable) {
+        }
+        toastOnUi("语音已关")
+    }
     private var touchScheduled = false
 
     private var qualityBitrate = 8000000
@@ -1882,6 +1987,10 @@ class ControllerActivity : Activity() {
     }
 
     override fun onDestroy() {
+        try {
+            stopMic()
+        } catch (_: Throwable) {
+        }
         disconnect()
         try {
             sendExec.shutdown()

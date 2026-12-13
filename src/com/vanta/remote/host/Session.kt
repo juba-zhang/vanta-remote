@@ -32,6 +32,11 @@ class Session(
     private var capturer: Capturer? = null
     private var receiver: FileReceiver? = null
 
+    /** 语音对讲：控制端上行 PCM16 16k mono，这里排队播放 */
+    private val micQueue = ArrayBlockingQueue<ByteArray>(64)
+    private var micPlayer: android.media.AudioTrack? = null
+    private var micThread: Thread? = null
+
     /** 画面是否走根代理的虚拟屏（否则是 screenrecord 兜底） */
     @Volatile
     private var agentVideo: Boolean = false
@@ -496,6 +501,22 @@ class Session(
                     Proto.T_CLIP_GET -> {
                         sendClipboard()
                     }
+
+                    Proto.T_MIC_ON -> {
+                        val on = f.data.isNotEmpty() && f.data[0].toInt() != 0
+                        setMicPlayback(on)
+                    }
+
+                    Proto.T_MIC_DATA -> {
+                        try {
+                            val r = Link.R(f.data)
+                            r.l()
+                            val pcm = r.bytes()
+                            if (pcm.isNotEmpty() && micPlayer != null) micQueue.offer(pcm)
+                        } catch (t: Throwable) {
+                            HostCore.log("语音帧解析失败: " + t)
+                        }
+                    }
                     Proto.T_REQ_KEY -> {
                         if (agentVideo) {
                             if (injector != null) injector!!.requestKeyframe()
@@ -536,6 +557,68 @@ class Session(
             if (injector != null) injector!!.paste()
         } catch (t: Throwable) {
             HostCore.log("粘贴失败: " + t)
+        }
+    }
+
+    private fun setMicPlayback(on: Boolean) {
+        if (on) {
+            if (micPlayer != null) return
+            try {
+                val min = android.media.AudioTrack.getMinBufferSize(
+                    16000, android.media.AudioFormat.CHANNEL_OUT_MONO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT)
+                val track = android.media.AudioTrack(
+                    android.media.AudioManager.STREAM_MUSIC, 16000,
+                    android.media.AudioFormat.CHANNEL_OUT_MONO,
+                    android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    if (min > 6400) min else 6400,
+                    android.media.AudioTrack.MODE_STREAM)
+                if (track.state != android.media.AudioTrack.STATE_INITIALIZED) {
+                    track.release()
+                    HostCore.log("语音播放初始化失败")
+                    return
+                }
+                track.play()
+                micPlayer = track
+                micQueue.clear()
+                val t = Thread(object : Runnable {
+                    override fun run() {
+                        while (micPlayer === track) {
+                            val b = try {
+                                micQueue.poll(500, TimeUnit.MILLISECONDS)
+                            } catch (_: InterruptedException) {
+                                return
+                            }
+                            if (b == null) continue
+                            try {
+                                track.write(b, 0, b.size)
+                            } catch (_: Throwable) {
+                                return
+                            }
+                        }
+                    }
+                }, "vanta-mic-play")
+                t.isDaemon = true
+                micThread = t
+                t.start()
+            } catch (t: Throwable) {
+                HostCore.log("语音播放失败: " + t)
+            }
+        } else {
+            val t = micPlayer
+            micPlayer = null
+            micQueue.clear()
+            if (t != null) {
+                try {
+                    t.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    t.release()
+                } catch (_: Throwable) {
+                }
+            }
+            micThread = null
         }
     }
 
@@ -684,6 +767,7 @@ class Session(
     }
 
     private fun cleanup() {
+        setMicPlayback(false)
         HostCore.clientConnected = false
         HostCore.clientInfo = ""
         HostCore.statFps = 0

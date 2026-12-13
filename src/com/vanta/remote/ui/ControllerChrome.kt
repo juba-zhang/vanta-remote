@@ -78,6 +78,7 @@ class ControllerChrome(
             act.toastOnUi("已适应屏幕")
         })
         col.addView(toolButton("\u29C9", "截屏", 0xB8F3EFE6.toInt()) { screenshot() })
+        col.addView(toolButton("\uD83C\uDFA4", "语音", 0xB8F3EFE6.toInt()) { act.toggleMic() })
         col.addView(toolButton("\u22EF", "更多", 0xB8F3EFE6.toInt()) { act.showMoreSheet() })
         col.addView(toolButton("\u23FB", "断开", 0xE8FF7A7A.toInt()) { act.disconnectAll() })
 
