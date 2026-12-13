@@ -187,6 +187,9 @@ class StageTouch(
     private var twoFingerTaps = 0
     private var lastTwoFingerTapAt = 0L
     private var threeFingerArmed = false
+    private var lastTapUpAt = 0L
+    private var lastTapX = -9999f
+    private var lastTapY = -9999f
     private var threeStartY = 0f
 
     /** 返回 false 表示这次事件流不归画面处理。 */
@@ -200,6 +203,14 @@ class StageTouch(
     private fun onTouchMode(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastTapUpAt < 300L &&
+                    abs(e.x - lastTapX) < Ui.dp(ctx, 60f) && abs(e.y - lastTapY) < Ui.dp(ctx, 60f)) {
+                    // 双击：已放大则还原，否则以双击点为中心放大一倍
+                    lastTapUpAt = 0L
+                    if (scale > 1.02f) resetZoom() else zoomAt(e.x, e.y, 2.2f.coerceAtMost(MAX_SCALE))
+                    return true
+                }
                 downX = e.x; downY = e.y; lastX = e.x; lastY = e.y
                 moved = false
                 mode = MODE_FORWARD
@@ -280,6 +291,11 @@ class StageTouch(
             MotionEvent.ACTION_UP -> {
                 if (mode == MODE_FORWARD) {
                     forward(e)
+                    if (!moved) {
+                        lastTapUpAt = android.os.SystemClock.uptimeMillis()
+                        lastTapX = e.x
+                        lastTapY = e.y
+                    }
                 } else if (mode == MODE_ZOOM && !moved && e.pointerCount == 1 && scale <= 1.01f) {
                     // 二指轻点（未缩放）→ 无动作
                 }

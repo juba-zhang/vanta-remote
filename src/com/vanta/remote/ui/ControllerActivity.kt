@@ -113,6 +113,8 @@ class ControllerActivity : Activity() {
     private val touchLock = Any()
     private var pendingTouch: ByteArray? = null
     private val urgentTouch = java.util.ArrayDeque<ByteArray>()
+    private var lastTarget: Triple<String, Int, String>? = null
+    private var reconnectTries = 0
     private var touchScheduled = false
 
     private var qualityBitrate = 8000000
@@ -370,9 +372,11 @@ class ControllerActivity : Activity() {
      * 之前被设成 INVISIBLE 的工具条永远回不来，按钮也就点不到了。
      */
     private fun setBarVisible(visible: Boolean) {
+        backTwice.reset()
+        chrome?.setVisible(visible)
+        barVisible = visible
         val bar = topBar ?: return
         autoHide.removeCallbacks(hideBar)
-        barVisible = visible
         if (visible) {
             backTwice.reset()
             bar.visibility = View.VISIBLE
@@ -407,6 +411,23 @@ class ControllerActivity : Activity() {
     internal fun showMoreSheet() {
         val box = Ui.column(this)
         val holder = arrayOfNulls<Dialog>(1)
+
+        val ctlTitle = Ui.kicker(this, "遥控键")
+        box.addView(ctlTitle)
+        val pads = arrayOf("音量 +" to 24, "音量 -" to 25, "电源" to 26,
+            "返回" to 4, "主屏" to 3, "最近" to 187)
+        val padsRow = Ui.row(this)
+        padsRow.setPadding(0, Ui.dp(this, 8f), 0, Ui.dp(this, 10f))
+        for ((label, code) in pads) {
+            val b = Ui.secondaryButton(this, label, View.OnClickListener {
+                holder[0]?.dismiss()
+                sendKey(code)
+            })
+            val lp = LinearLayout.LayoutParams(0, Ui.dp(this, 40f), 1f)
+            lp.rightMargin = Ui.dp(this, 6f)
+            padsRow.addView(b, lp)
+        }
+        box.addView(padsRow, Ui.lpMatchWrap())
         box.addView(Ui.sheetItem(this, "剪贴板", "读取被控端剪贴板 / 写入文字", false,
             View.OnClickListener {
                 holder[0]?.dismiss()
@@ -931,6 +952,7 @@ class ControllerActivity : Activity() {
     /* ================= 连接逻辑 ================= */
 
     private fun doConnect(ip: String, port: Int, pin: String) {
+        lastTarget = Triple(ip, port, pin)
         val entry = History.Entry()
         entry.mode = History.MODE_LAN
         entry.host = ip
@@ -1039,7 +1061,48 @@ class ControllerActivity : Activity() {
         })
         applyQuality()
         startKeepAlive(l)
-        readLoop(l)
+        reconnectTries = 0
+        try {
+            readLoop(l)
+        } catch (io: IOException) {
+            if (connected && link === l) {
+                reconnectAfterDrop(io)
+            } else {
+                throw io
+            }
+        }
+    }
+
+    /**
+     * 意外掉线（网络抖动 / 被控端重启）时自动重连：最多 3 次、每次间隔 2 秒。
+     * 用户主动断开不会走到这里——disconnect() 先把 connected 置 false，readLoop 正常退出。
+     */
+    private fun reconnectAfterDrop(t: Throwable) {
+        connected = false
+        Log.w("FYCtl", "connection dropped, try reconnect " + reconnectTries, t)
+        val last = lastTarget
+        if (reconnectTries >= 3 || last == null) {
+            failConnect(t, null)
+            return
+        }
+        reconnectTries++
+        val n = reconnectTries
+        runOnUiThread(object : Runnable {
+            override fun run() {
+                statusText.setText("连接断开，2 秒后重连（第 " + n + "/3 次）")
+                statusText.setTextColor(Ui.WARN)
+            }
+        })
+        Thread(object : Runnable {
+            override fun run() {
+                try {
+                    Thread.sleep(2000L)
+                } catch (_: InterruptedException) {
+                    return
+                }
+                doConnect(last.first, last.second, last.third)
+            }
+        }, "vanta-reconnect").start()
     }
 
     /**
@@ -1687,6 +1750,25 @@ class ControllerActivity : Activity() {
         val up = Link.W()
         up.i(keyCode).i(1)
         sendAsync(Proto.T_KEY, up.toByteArray())
+    }
+
+    /**
+     * 组合键：依次按下 mods、按下并抬起主键、再逆序松开 mods。
+     * 走同一个串行队列，保证被控端看到的顺序与桌面一致（Ctrl 先按住再点键）。
+     */
+    internal fun chromeKeyCombo(mods: IntArray, keyCode: Int) {
+        if (link == null || !connected) return
+        for (m in mods) {
+            val d = Link.W()
+            d.i(m).i(0)
+            sendAsync(Proto.T_KEY, d.toByteArray())
+        }
+        sendKey(keyCode)
+        for (m in mods.reversed()) {
+            val u = Link.W()
+            u.i(m).i(1)
+            sendAsync(Proto.T_KEY, u.toByteArray())
+        }
     }
 
     /**

@@ -174,12 +174,53 @@ class ControllerChrome(
 
         val keys = Ui.column(act)
         val gap = Ui.dp(act, 6f)
+        var ctrl = false
+        var alt = false
+        var shift = false
+        fun modOn(code: Int): Boolean = when (code) {
+            -1 -> ctrl
+            -2 -> alt
+            -3 -> shift
+            else -> false
+        }
+        val modViews = HashMap<Int, TextView>()
+        fun paintMods() {
+            for ((code, v) in modViews) {
+                val on = modOn(code)
+                v.setTextColor(if (on) 0xFF131720.toInt() else Ui.TEXT_DIM)
+                v.background = if (on) Ui.solid(Ui.ACCENT, 12f, act) else Ui.ripple(0x33FFFFFF,
+                    Ui.stroked(0x14FFFFFF, 0x22F3EFE6, 1f, 12f, act))
+            }
+        }
+        fun fire(code: Int) {
+            val mods = ArrayList<Int>()
+            if (ctrl) mods.add(113)
+            if (alt) mods.add(57)
+            if (shift) mods.add(59)
+            if (mods.isEmpty()) {
+                act.chromeKey(code)
+            } else {
+                act.chromeKeyCombo(mods.toIntArray(), code)
+                ctrl = false
+                alt = false
+                shift = false
+                paintMods()
+            }
+        }
         val rows = arrayOf(
-            arrayOf("Esc" to 111, "Tab" to 61, "Ctrl" to -1, "Alt" to -1, "Shift" to -1, "Win" to 117),
+            arrayOf("Esc" to 111, "Tab" to 61, "Ctrl" to -1, "Alt" to -2, "Shift" to -3, "Win" to 117),
             arrayOf("\u2190" to 21, "\u2191" to 19, "\u2193" to 20, "\u2192" to 22, "Enter" to 66, "Del" to 67),
             arrayOf("Home" to 122, "End" to 123, "PgUp" to 92, "PgDn" to 93, "\u232B" to 67, "空格" to 62))
         for ((idx, row) in rows.withIndex()) {
-            val r = keyRow(row)
+            val r = keyRow(row, { fire(it) }, { code, v ->
+                when (code) {
+                    -1 -> ctrl = !ctrl
+                    -2 -> alt = !alt
+                    -3 -> shift = !shift
+                }
+                modViews[code] = v
+                paintMods()
+            })
             val lp = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             if (idx > 0) lp.topMargin = gap
@@ -189,6 +230,9 @@ class ControllerChrome(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         klp.topMargin = Ui.dp(act, 10f)
         box.addView(keys, klp)
+        val hint = Ui.text(act, "Ctrl / Alt / Shift 点亮后再点键即为组合键，按一次自动松开", 11.5f, Ui.TEXT_FAINT)
+        hint.setPadding(0, Ui.dp(act, 8f), 0, 0)
+        box.addView(hint, Ui.lpMatchWrap())
 
         Ui.sheet(act, "键盘", box).show()
         input.requestFocus()
@@ -202,13 +246,14 @@ class ControllerChrome(
         return i
     }
 
-    private fun keyRow(items: Array<Pair<String, Int>>): LinearLayout {
+    private fun keyRow(items: Array<Pair<String, Int>>, onKey: (Int) -> Unit,
+                       onMod: (Int, TextView) -> Unit): LinearLayout {
         val r = Ui.row(act)
         for ((label, code) in items) {
             val t = TextView(act)
             t.text = label
             t.textSize = 12.5f
-            t.setTextColor(if (code < 0) Ui.TEXT_FAINT else Ui.TEXT)
+            t.setTextColor(if (code < 0) Ui.TEXT_DIM else Ui.TEXT)
             t.gravity = Gravity.CENTER
             t.typeface = Ui.MONO
             t.background = Ui.ripple(0x33FFFFFF,
@@ -218,10 +263,9 @@ class ControllerChrome(
             t.layoutParams = lp
             t.isClickable = true
             if (code >= 0) {
-                t.setOnClickListener { act.chromeKey(code) }
+                t.setOnClickListener { onKey(code) }
             } else {
-                // 修饰键暂不做组合，避免误触发大写锁定
-                t.setOnClickListener { act.toastOnUi("组合键暂未支持") }
+                t.setOnClickListener { onMod(code, t) }
             }
             r.addView(t)
         }
