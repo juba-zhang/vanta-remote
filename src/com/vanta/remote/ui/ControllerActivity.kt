@@ -513,6 +513,32 @@ class ControllerActivity : Activity() {
         return t
     }
 
+    /** 小窗播放：切到画中画，一直看被控端画面 */
+    fun enterPip() {
+        if (Build.VERSION.SDK_INT < 26) {
+            toastOnUi("小窗需要 Android 8.0 以上")
+            return
+        }
+        try {
+            val w = if (videoW > 0) videoW else 16
+            val h = if (videoH > 0) videoH else 9
+            val p = android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(android.util.Rational(w, h))
+                .build()
+            enterPictureInPictureMode(p)
+        } catch (t: Throwable) {
+            toastOnUi("小窗不可用：" + t.message)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPip: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPip, newConfig)
+        try {
+            chrome?.setVisible(!isInPip)
+        } catch (_: Throwable) {
+        }
+    }
+
     internal fun showMoreSheet() {
         val box = Ui.column(this)
         val holder = arrayOfNulls<Dialog>(1)
@@ -552,6 +578,11 @@ class ControllerActivity : Activity() {
             View.OnClickListener {
                 holder[0]?.dismiss()
                 showQualitySheet()
+            }))
+        box.addView(Ui.sheetItem(this, "小窗播放", "画中画，边看画面边用别的应用", false,
+            View.OnClickListener {
+                holder[0]?.dismiss()
+                enterPip()
             }))
         box.addView(Ui.sheetItem(this, "观看模式", "只看画面与声音，屏蔽本机输入", isViewOnly(),
             View.OnClickListener {
