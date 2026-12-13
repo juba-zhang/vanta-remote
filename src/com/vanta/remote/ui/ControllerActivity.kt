@@ -539,6 +539,100 @@ class ControllerActivity : Activity() {
         }
     }
 
+    /* ================= 手柄映射：手柄当键鼠用 ================= */
+
+    private var lastPadAt = 0L
+    private var padToastShown = false
+    private var padFps = 0
+    private var padKbps = 0
+
+    private fun padKey(keyCode: Int): Int = when (keyCode) {
+        android.view.KeyEvent.KEYCODE_BUTTON_A -> 66      // A = 确认/回车
+        android.view.KeyEvent.KEYCODE_BUTTON_B -> 4       // B = 返回
+        android.view.KeyEvent.KEYCODE_BUTTON_X -> 3       // X = 主屏
+        android.view.KeyEvent.KEYCODE_BUTTON_Y -> 187     // Y = 最近任务
+        android.view.KeyEvent.KEYCODE_BUTTON_L1 -> 24     // L1 = 音量+
+        android.view.KeyEvent.KEYCODE_BUTTON_R1 -> 25     // R1 = 音量-
+        android.view.KeyEvent.KEYCODE_BUTTON_START -> 66  // Start = 回车
+        android.view.KeyEvent.KEYCODE_DPAD_UP -> 19
+        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> 20
+        android.view.KeyEvent.KEYCODE_DPAD_LEFT -> 21
+        android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 22
+        else -> 0
+    }
+
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        val mapped = padKey(keyCode)
+        if (mapped != 0 && connected) {
+            if (!padToastShown) {
+                padToastShown = true
+                toastOnUi("手柄已接管：A 确认 / B 返回 / 摇杆方向键")
+            }
+            if (event.repeatCount == 0 || keyCode in 19..22) {
+                sendKey(mapped)
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (padKey(keyCode) != 0 && connected) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (connected && (event.source and android.view.InputDevice.SOURCE_JOYSTICK) ==
+            android.view.InputDevice.SOURCE_JOYSTICK) {
+            val x = event.getAxisValue(MotionEvent.AXIS_X)
+            val y = event.getAxisValue(MotionEvent.AXIS_Y)
+            val now = SystemClock.uptimeMillis()
+            if (now - lastPadAt >= 140L) {
+                val dead = 0.55f
+                val k = when {
+                    kotlin.math.abs(x) < dead && kotlin.math.abs(y) < dead -> 0
+                    kotlin.math.abs(x) > kotlin.math.abs(y) -> if (x > 0) 22 else 21
+                    else -> if (y > 0) 20 else 19
+                }
+                if (k != 0) {
+                    lastPadAt = now
+                    sendKey(k)
+                    return true
+                }
+            }
+            if (kotlin.math.abs(x) < 0.05f && kotlin.math.abs(y) < 0.05f) lastPadAt = 0L
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    /** 连接质量面板：被控端每秒上报的 fps/码率 + 分辨率 */
+    private fun showQualityPanel() {
+        val box = Ui.column(this)
+        box.addView(Ui.kicker(this, "实时指标"))
+        val tv = Ui.text(this, "", 15f, 0xFFD8E6E0.toInt())
+        tv.setLineSpacing(Ui.dp(this, 4f).toFloat(), 1f)
+        tv.setPadding(0, Ui.dp(this, 10f), 0, Ui.dp(this, 8f))
+        box.addView(tv)
+        box.addView(Ui.faint(this, "数据由被控端每秒统计一次；卡顿优先看码率和帧率。"))
+        val d = Ui.sheet(this, "连接质量", box)
+        val h = Handler(Looper.getMainLooper())
+        val upd = object : Runnable {
+            override fun run() {
+                if (!d.isShowing) return
+                tv.text = "分辨率：" + videoW + "×" + videoH +
+                    "\n帧率：" + padFps + " fps" +
+                    "\n码率：" + padKbps + " kbps" +
+                    "\n解码：" + (if (videoCodec == Proto.CODEC_HEVC) "H.265" else "H.264") +
+                    "\n状态：" + (if (connected) "已连接" else "已断开")
+                h.postDelayed(this, 500L)
+            }
+        }
+        h.post(upd)
+        d.setOnDismissListener { h.removeCallbacks(upd) }
+        d.show()
+    }
+
     internal fun showMoreSheet() {
         val box = Ui.column(this)
         val holder = arrayOfNulls<Dialog>(1)
@@ -583,6 +677,11 @@ class ControllerActivity : Activity() {
             View.OnClickListener {
                 holder[0]?.dismiss()
                 enterPip()
+            }))
+        box.addView(Ui.sheetItem(this, "连接质量", "帧率 / 码率 / 分辨率实时刷新", false,
+            View.OnClickListener {
+                holder[0]?.dismiss()
+                showQualityPanel()
             }))
         box.addView(Ui.sheetItem(this, "观看模式", "只看画面与声音，屏蔽本机输入", isViewOnly(),
             View.OnClickListener {
@@ -1443,6 +1542,8 @@ class ControllerActivity : Activity() {
                 Proto.T_STATS -> {
                     val fps = r.i()
                     val kbps = r.i()
+                    padFps = fps
+                    padKbps = kbps
                     runOnUiThread(object : Runnable {
                         override fun run() {
                             statsText.setText(videoW.toString() + "×" + videoH + " · " + fps + " fps · " + kbps + " kbps")
