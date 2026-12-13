@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 仅 debug 包生效：开放原生页面入口，方便 adb / uiautomator 自动化联调。
+         正式包（release）沿用 main 清单里的 exported="false"。 -->
+    <application>
+        <activity
+            android:name=".ui.ControllerActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+        <activity
+            android:name=".ui.HostActivity"
+            android:exported="true"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

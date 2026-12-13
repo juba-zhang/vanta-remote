@@ -64,6 +64,11 @@ class ControllerActivity : Activity() {
     }
 
     private lateinit var root: FrameLayout
+    /** 承载画面的容器：整体做缩放/平移，触摸坐标反变换回视频像素 */
+    private lateinit var stage: FrameLayout
+    private var stageTouch: StageTouch? = null
+    private var chrome: ControllerChrome? = null
+    private var viewOnly = false
     private lateinit var surface: SurfaceView
     private var topBar: LinearLayout? = null
     private lateinit var connectPanel: LinearLayout
@@ -107,6 +112,7 @@ class ControllerActivity : Activity() {
     private val sendExec: ExecutorService = Executors.newSingleThreadExecutor()
     private val touchLock = Any()
     private var pendingTouch: ByteArray? = null
+    private val urgentTouch = java.util.ArrayDeque<ByteArray>()
     private var touchScheduled = false
 
     private var qualityBitrate = 8000000
@@ -158,6 +164,10 @@ class ControllerActivity : Activity() {
         root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
 
+        stage = FrameLayout(this)
+        stage.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+
         surface = SurfaceView(this)
         surface.layoutParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -176,15 +186,9 @@ class ControllerActivity : Activity() {
                 player.detachSurface()
             }
         })
-        surface.isClickable = true
-        surface.isFocusable = true
-        surface.setOnTouchListener(object : View.OnTouchListener {
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
-                sendTouch(event)
-                return true
-            }
-        })
-        root.addView(surface)
+        surface.isClickable = false
+        surface.isFocusable = false
+        stage.addView(surface)
 
         /* JPEG 画面层：默认隐藏，收到 JPEG 帧时显示 */
         val jpeg = ImageView(this)
@@ -192,14 +196,9 @@ class ControllerActivity : Activity() {
         jpeg.scaleType = ImageView.ScaleType.FIT_CENTER
         jpeg.setBackgroundColor(Color.BLACK)
         jpeg.visibility = View.GONE
-        jpeg.setOnTouchListener(object : View.OnTouchListener {
-            override fun onTouch(v: View, event: MotionEvent): Boolean {
-                sendTouchJpeg(event)
-                return true
-            }
-        })
-        root.addView(jpeg, FrameLayout.LayoutParams(
+        stage.addView(jpeg, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(stage)
 
         /* 顶部悬浮信息条：≋ 地址 · 画质 · fps */
         statsText = Ui.text(this, "", 11.5f, 0xE6F3EFE6.toInt())
@@ -223,6 +222,14 @@ class ControllerActivity : Activity() {
         buildTopBar()
         buildConnectPanel()
         setContentView(root)
+
+        stageTouch = StageTouch(this, root, stage,
+            { payload, urgent -> queueTouch(payload, urgent) },
+            { link != null && connected && !viewOnly },
+            { code -> sendKey(code) })
+        stageTouch!!.setVideoSize(videoW, videoH)
+        chrome = ControllerChrome(this, root, stage, stageTouch!!)
+        chrome!!.attach()
 
         player = VideoPlayer(object : VideoPlayer.Listener {
             override fun onVideoSize(w: Int, h: Int, rotation: Int) {
@@ -383,7 +390,7 @@ class ControllerActivity : Activity() {
     }
 
     private fun showToolbarWithAutoHide() {
-        setBarVisible(true)
+        chrome?.setVisible(true)
     }
 
     private fun toolButton(label: String, color: Int, l: View.OnClickListener): TextView {
@@ -397,7 +404,7 @@ class ControllerActivity : Activity() {
         return t
     }
 
-    private fun showMoreSheet() {
+    internal fun showMoreSheet() {
         val box = Ui.column(this)
         val holder = arrayOfNulls<Dialog>(1)
         box.addView(Ui.sheetItem(this, "剪贴板", "读取被控端剪贴板 / 写入文字", false,
@@ -419,6 +426,11 @@ class ControllerActivity : Activity() {
             View.OnClickListener {
                 holder[0]?.dismiss()
                 showQualitySheet()
+            }))
+        box.addView(Ui.sheetItem(this, "观看模式", "只看画面与声音，屏蔽本机输入", isViewOnly(),
+            View.OnClickListener {
+                holder[0]?.dismiss()
+                setViewOnly(!isViewOnly())
             }))
         val d = Ui.sheet(this, "更多操作", box)
         holder[0] = d
@@ -881,7 +893,7 @@ class ControllerActivity : Activity() {
         return -1
     }
 
-    private fun toastOnUi(msg: String) {
+    internal fun toastOnUi(msg: String) {
         runOnUiThread(object : Runnable {
             override fun run() {
                 Toast.makeText(this@ControllerActivity, msg, Toast.LENGTH_SHORT).show()
@@ -1163,6 +1175,16 @@ class ControllerActivity : Activity() {
                     val data = r.bytes()
                     jpegW = jw
                     jpegH = jh
+                    if (jw > 0 && jh > 0 && (jw != videoW || jh != videoH)) {
+                        // 只发 JPEG 档（编码器兜底）时不会有 VIDEO_CONFIG，这里补上尺寸
+                        videoW = jw
+                        videoH = jh
+                        runOnUiThread(object : Runnable {
+                            override fun run() {
+                                applyAspect(jw, jh)
+                            }
+                        })
+                    }
                     jpegCount++
                     if (jpegCount % 30 == 0) {
                         Log.i("FYCtl", "JPEG 帧 " + jpegCount + " 张，最近 " + jw + "x" + jh
@@ -1313,6 +1335,9 @@ class ControllerActivity : Activity() {
         val vh = Math.max(1, (h * scale).toInt())
         surface.layoutParams = FrameLayout.LayoutParams(vw, vh, Gravity.CENTER)
         surface.requestLayout()
+        jpegView?.layoutParams = FrameLayout.LayoutParams(vw, vh, Gravity.CENTER)
+        jpegView?.requestLayout()
+        stageTouch?.setVideoSize(w, h)
     }
 
     /* ================= 反向拉文件 ================= */
@@ -1465,6 +1490,54 @@ class ControllerActivity : Activity() {
     }
     /* ================= 输入回传 ================= */
 
+    /** 画面触摸统一入口：子控件（工具条/面板）先消费，剩下的归视口手势。 */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (super.dispatchTouchEvent(ev)) return true
+        val st = stageTouch
+        if (st != null) return st.onTouch(ev)
+        return false
+    }
+
+    internal fun chromeKey(code: Int) {
+        sendKey(code)
+    }
+
+    internal fun chromeText(text: String) {
+        if (link == null || !connected || text.isEmpty()) return
+        val w = Link.W()
+        w.utf(text)
+        sendAsync(Proto.T_TEXT, w.toByteArray())
+    }
+
+    internal fun chromeBackspace(n: Int) {
+        for (i in 0 until n) sendKey(67)
+    }
+
+    internal fun showIme(v: View) {
+        try {
+            v.requestFocus()
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        } catch (_: Throwable) {
+        }
+    }
+
+    internal fun chromeSurface(): SurfaceView = surface
+
+    internal fun chromeJpeg(): ImageView? = jpegView
+
+    internal fun disconnectAll() {
+        disconnect()
+    }
+
+    internal fun setViewOnly(on: Boolean) {
+        viewOnly = on
+        stageTouch?.pointerMode = false
+        if (on) toastOnUi("观看模式：只收画面，不发送任何输入")
+    }
+
+    internal fun isViewOnly(): Boolean = viewOnly
+
     private fun sendTouch(e: MotionEvent) {
         val l = link
         if (l == null || !connected) return
@@ -1533,18 +1606,25 @@ class ControllerActivity : Activity() {
         queueTouch(w.toByteArray())
     }
 
-    private fun queueTouch(payload: ByteArray) {
+    private fun queueTouch(payload: ByteArray, urgent: Boolean = false) {
+        val start: Boolean
         synchronized(touchLock) {
-            pendingTouch = payload
-            if (touchScheduled) return
-            touchScheduled = true
+            if (urgent) {
+                urgentTouch.add(payload)
+            } else {
+                pendingTouch = payload
+            }
+            start = !touchScheduled
+            if (start) touchScheduled = true
         }
+        if (!start) return
         sendExec.execute(object : Runnable {
             override fun run() {
                 while (true) {
                     val p: ByteArray? = synchronized(touchLock) {
-                        val cur = pendingTouch
-                        pendingTouch = null
+                        val u = if (urgentTouch.isNotEmpty()) urgentTouch.removeFirst() else null
+                        val cur = u ?: pendingTouch
+                        if (u == null) pendingTouch = null
                         if (cur == null) touchScheduled = false
                         cur
                     }
