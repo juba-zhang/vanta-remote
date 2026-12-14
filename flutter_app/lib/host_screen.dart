@@ -4,6 +4,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'ui/adaptive.dart';
+
 import 'main.dart' show VantaController, VantaPalette, VantaThemeController;
 
 /// 被控端页（2.4.4 起界面从原生 HostActivity 搬到这里）。
@@ -49,7 +51,6 @@ class _HostScreenState extends State<HostScreen> {
   Map<String, dynamic>? _st;
   Timer? _timer;
   bool _busy = false;
-  bool _rootChecking = false;
   bool _formReady = false;
 
   String _mode = 'auto';
@@ -226,21 +227,6 @@ class _HostScreenState extends State<HostScreen> {
     if (mounted) await _load();
   }
 
-  Future<void> _recheckRoot() async {
-    if (_rootChecking) return;
-    setState(() => _rootChecking = true);
-    final r = await _invoke('hostRecheckRoot');
-    if (!mounted) return;
-    setState(() => _rootChecking = false);
-    final ok = r?['rootOk'] == true;
-    if (ok) {
-      _toast('已获得 root 权限');
-      await _load(initial: true);
-    } else {
-      _toast('仍未获得 root 权限');
-    }
-  }
-
   Future<void> _renewPin() async {
     HapticFeedback.lightImpact();
     await _call('hostRenew');
@@ -269,8 +255,7 @@ class _HostScreenState extends State<HostScreen> {
         final p = VantaPalette(widget.themeCtrl.isDark);
         final st = _st;
         // 免 root 模式（无障碍 + 投屏授权）不再用 root 挡住整页
-    const gated = false;
-        return Scaffold(
+    return Scaffold(
           backgroundColor: p.bg,
           body: Column(
             children: [
@@ -278,9 +263,9 @@ class _HostScreenState extends State<HostScreen> {
               Expanded(
                 child: st == null
                     ? Center(child: CupertinoActivityIndicator(radius: 12, color: p.textMuted))
-                    : (gated ? _rootGate(p) : _body(p, st)),
+                    : _body(p, st),
               ),
-              if (st != null && !gated) _bottomBar(p, st),
+              if (st != null) _bottomBar(p, st),
             ],
           ),
         );
@@ -350,7 +335,7 @@ class _HostScreenState extends State<HostScreen> {
     final pin = (st['pin'] ?? '------').toString();
     final expired = st['pinExpired'] == true;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+      padding: VantaAdaptive.pageInsets(context, top: 14, bottom: 24),
       children: [
         _pinCard(p, st, pin, expired),
         const SizedBox(height: 12),
@@ -887,68 +872,6 @@ class _HostScreenState extends State<HostScreen> {
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  /* ---------------- root 门禁 ---------------- */
-
-  Widget _rootGate(VantaPalette p) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(26, 60, 26, 26),
-      child: Column(
-        children: [
-          Container(
-            width: 68,
-            height: 68,
-            decoration: BoxDecoration(
-              color: p.accentSoft,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(CupertinoIcons.lock_shield, size: 30, color: p.accent),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            '需要 root 权限',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: p.textPrimary),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '这台手机没拿到 root，被控端用不了。\n'
-            '抓屏编码、触摸注入、虚拟屏（H.265）、系统声音、读取本机文件，全都依赖 root。\n\n'
-            '请在被控手机上允许 VANTA 的 root 请求（KernelSU / Magisk 弹窗点「允许」），'
-            '然后点下面的按钮重新检测。',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, height: 1.65, color: p.textSecondary),
-          ),
-          const SizedBox(height: 26),
-          SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: CupertinoButton(
-              padding: EdgeInsets.zero,
-              color: p.accent,
-              borderRadius: BorderRadius.circular(16),
-              onPressed: _rootChecking ? null : _recheckRoot,
-              child: _rootChecking
-                  ? const CupertinoActivityIndicator(radius: 9, color: Colors.white)
-                  : const Text(
-                      '重新检测 root',
-                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: Colors.white),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            height: 46,
-            child: CupertinoButton(
-              padding: EdgeInsets.zero,
-              onPressed: () => Navigator.pop(context),
-              child: Text('返回首页', style: TextStyle(fontSize: 14, color: p.textSecondary)),
-            ),
-          ),
-        ],
       ),
     );
   }

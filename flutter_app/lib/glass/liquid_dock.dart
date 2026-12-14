@@ -222,18 +222,27 @@ class _VantaLiquidDockState extends State<VantaLiquidDock>
         clipBehavior: Clip.none,
         children: [
           Positioned(
-            left: widget.margin,
-            right: widget.margin,
+            left: 0,
+            right: 0,
             top: 0,
             height: barH,
-            child: LayoutBuilder(
-              builder: (BuildContext ctx, BoxConstraints c) {
-                _barWidth = c.maxWidth;
-                _tabWidth =
-                    (c.maxWidth - GlassMetrics.barPadding * 2) /
-                    widget.items.length;
-                return _buildDock(p, barH);
-              },
+            // 平板/横屏：Dock 不再拉满整屏，居中收窄到 560dp 以内
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: widget.margin),
+                  child: LayoutBuilder(
+                    builder: (BuildContext ctx, BoxConstraints c) {
+                      _barWidth = c.maxWidth;
+                      _tabWidth =
+                          (c.maxWidth - GlassMetrics.barPadding * 2) /
+                          widget.items.length;
+                      return _buildDock(p, barH);
+                    },
+                  ),
+                ),
+              ),
             ),
           ),
         ],

@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'ui/adaptive.dart';
+
 import 'main.dart' show VantaController, VantaPalette, VantaThemeController;
 
 /// 账号页（2.4.3 起界面从原生 AccountActivity 搬到这里）。
@@ -411,7 +413,7 @@ class _AccountScreenState extends State<AccountScreen> {
   Widget _loginBody(VantaPalette p, Map<String, dynamic> st) {
     final apiBase = (st['apiBase'] ?? '').toString();
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 24, 18, 40),
+      padding: VantaAdaptive.pageInsets(context, top: 24, bottom: 40),
       children: [
         Text(
           '登录 VANTA 账号',
@@ -573,7 +575,7 @@ class _AccountScreenState extends State<AccountScreen> {
     final initial = name.isEmpty ? 'V' : name.substring(0, 1).toUpperCase();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 40),
+      padding: VantaAdaptive.pageInsets(context, top: 18, bottom: 40),
       children: [
         // 账号卡
         Container(

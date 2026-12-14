@@ -688,3 +688,33 @@ Dock 物理位置 y 2103–2273，取栏体空白处 x 300–780 的行平均亮
 | 冷启动持久化 | 设 `lan` → `am force-stop` 冷启动 → 首页拇指仍在第 2 段、右侧短句「仅局域网直连」、`fy.xml` 保持 `lan`（`out/v251-persist.png`），随后已恢复 `auto` |
 | 高级被控页 | 「网络与端口」卡无分段控件（全页扫描无拇指块），显示「传输方式改在首页…当前：自动 · 局域网优先，失败走中继」；端口等表单原样，`out/v251-host.png` |
 | logcat | 无 `FATAL` / `E/flutter` / `PlatformException` |
+
+
+## 2.5.0 平板适配（自动识别平板 / 手机）
+
+需求：平板上的 UI 也要适配，自动识别平板和手机，版本升到 2.5。
+
+判定：`lib/ui/adaptive.dart` 用**最短边 ≥ 600dp** 判定平板（横竖屏切换时最短边不变，折叠屏展开态也算平板），≥ 900dp 视为宽屏可并排两栏。
+
+改动：
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/ui/adaptive.dart`（新增） | `VantaAdaptive.isTablet/isWide/contentMaxWidth/pageInsets/dialogWidth`；`VantaSplitRow` 宽屏左右并排、窄屏上下堆叠 |
+| `flutter_app/lib/main.dart` | 首页两张主卡片抽成 `_connectCard(p, ctrl)` / `_hostCard(p, ctrl)`，外面套 `VantaSplitRow`（宽屏并排、手机竖排）；首页/设备/我的/设置四个 ListView 的左右留白改用 `VantaAdaptive.pageInsets`（平板上内容列夹到 860dp 居中）；「我的」版本号改成 `kVantaVersion` 常量并升到 2.5.0（原来硬编码 2.3.9） |
+| `flutter_app/lib/host_screen.dart` | 被控页正文用 `VantaAdaptive.pageInsets(context, top: 14, bottom: 24)`；顺手删掉 2.4.15 之后已失效的 root 门禁（`gated` / `_rootGate` / `_recheckRoot` / `_rootChecking`），清掉 dead_code 警告 |
+| `flutter_app/lib/account_screen.dart` | 登录页、已登录页两个 ListView 改用 `VantaAdaptive.pageInsets`（top 24 / 18，bottom 40） |
+| `flutter_app/lib/glass/liquid_dock.dart` | 底部 Dock 外层加 `Center + ConstrainedBox(maxWidth: 560)`，平板/横屏不再拉满整屏，仍保留左右 `widget.margin` |
+| `flutter_app/pubspec.yaml`、`flutter_app/android/app/build.gradle` | `version: 2.5.0+53`、`versionCode 53`、`versionName "2.5.0"` |
+
+行为：手机上所有页面与 2.4.15 完全一致（左右 18dp 留白）；平板竖屏内容列 860dp 居中；平板横屏（≥900dp）首页「控制远程设备」与「允许控制本机」并排，Dock 收窄居中。
+
+### 验证（MuMu，`wm size` 模拟）
+
+| 项目 | 结果 |
+| --- | --- |
+| `flutter analyze lib` | No issues found |
+| 手机 1080x2340 / 440dpi | 首页内容左右边距 50px≈18dp，与原版一致 |
+| 平板竖屏 1600x2560 / 320dpi（800dp 宽） | 单列、内容贴 18dp 边距（860dp 列宽大于屏宽，不再额外留白） |
+| 平板横屏 2560x1600 / 320dpi（1080dp 宽） | 内容列左右各留 220px≈110dp、内容宽 1720px≈860dp 居中；首页两张主卡片中间出现 28px≈14dp 的竖向缝隙（左右并排生效）；Dock 宽 1062px≈531dp 居中（`out/tab_dash_wide.png`） |
+| 溢出/异常 | 三种尺寸下 logcat 均无 `RenderFlex overflowed` / `FATAL` / `E/flutter` |

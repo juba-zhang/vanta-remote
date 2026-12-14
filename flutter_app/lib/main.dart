@@ -10,6 +10,10 @@ import 'motion/route_motion.dart';
 import 'motion/tab_cross_fade.dart';
 import 'account_screen.dart';
 import 'host_screen.dart';
+import 'ui/adaptive.dart';
+
+/// 客户端版本号（与 pubspec / build.gradle 同步维护）。
+const String kVantaVersion = '2.5.0';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -599,11 +603,10 @@ class _DashboardTabState extends State<_DashboardTab> {
       onRefresh: ctrl.syncNativeState,
       color: p.accent,
       child: ListView(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          MediaQuery.of(context).padding.top + 12,
-          18,
-             44,
+        padding: VantaAdaptive.pageInsets(
+          context,
+          top: MediaQuery.of(context).padding.top + 12,
+          bottom: 44,
         ),
         children: [
           // 顶部导航栏：品牌标题 + 账号状态胶囊 + 主题切换
@@ -646,329 +649,10 @@ class _DashboardTabState extends State<_DashboardTab> {
 
           const SizedBox(height: 18),
 
-          // 卡片 1：快速发起远程控制 Hero 卡片
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: p.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '控制远程设备',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () => setState(() => _showPinField = !_showPinField),
-                      child: Text(
-                        _showPinField ? '收起验证码' : '+ 填 6 位验证码',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: p.accent,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '输入伙伴设备识别码，硬件解码低延迟接管屏幕',
-                  style: TextStyle(fontSize: 12, color: p.textSecondary),
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  decoration: BoxDecoration(
-                    color: p.cardElevated,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: p.border),
-                  ),
-                  child: TextField(
-                    controller: _idCtrl,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.w600,
-                      color: p.textPrimary,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: '粘贴或输入对方设备识别码...',
-                      hintStyle: TextStyle(fontSize: 13, color: p.textMuted, fontFamily: null),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                      suffixIcon: IconButton(
-                        icon: Icon(CupertinoIcons.doc_on_clipboard, size: 18, color: p.textSecondary),
-                        tooltip: '粘贴识别码',
-                        onPressed: () async {
-                          final data = await Clipboard.getData(Clipboard.kTextPlain);
-                          if (data?.text != null && data!.text!.trim().isNotEmpty) {
-                            _idCtrl.text = data.text!.trim();
-                            widget.onToast('已从剪贴板粘贴识别码');
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                if (_showPinField) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: p.cardElevated,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: TextField(
-                      controller: _pinCtrl,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontFamily: 'monospace',
-                        letterSpacing: 3,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
-                      ),
-                      decoration: InputDecoration(
-                        counterText: '',
-                        hintText: '输入 6 位动态验证码（同账号可留空）',
-                        hintStyle: TextStyle(
-                          fontSize: 12.5,
-                          letterSpacing: 0,
-                          color: p.textMuted,
-                          fontFamily: null,
-                        ),
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton.icon(
-                    onPressed: () {
-                      final target = _idCtrl.text.trim();
-                      if (target.isEmpty) {
-                        widget.onToast('请先输入对方设备识别码');
-                        return;
-                      }
-                      HapticFeedback.mediumImpact();
-                      ctrl.connectToTarget(
-                        deviceId: target,
-                        pin: _pinCtrl.text.trim(),
-                      );
-                    },
-                    icon: const Icon(CupertinoIcons.arrow_right_circle_fill, size: 18),
-                    label: const Text(
-                      '立即发起连接',
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: p.accent,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // 卡片 2：允许控制本机（被控端状态与动态验证码）
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: p.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '允许控制本机',
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              color: p.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            ctrl.hostRunning ? '被控守护运行中 · 等待远程连接' : '服务未启动 · 点击右侧开关开启',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: ctrl.hostRunning ? p.success : p.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    CupertinoSwitch(
-                      value: ctrl.hostRunning,
-                      activeColor: p.accent,
-                      onChanged: (_) async {
-                        HapticFeedback.lightImpact();
-                        await ctrl.toggleHostService();
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                // 本机设备识别码栏
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: p.cardElevated,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('本机设备识别码', style: TextStyle(fontSize: 11, color: p.textMuted)),
-                            const SizedBox(height: 2),
-                            Text(
-                              ctrl.localDeviceId,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontFamily: 'monospace',
-                                fontWeight: FontWeight.w700,
-                                color: p.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(CupertinoIcons.doc_on_doc, size: 17, color: p.accent),
-                        onPressed: () => _copy(ctrl.localDeviceId, '已复制本机完整识别码'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                // 6 位动态验证码栏
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: p.cardElevated,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('6 位安全验证码', style: TextStyle(fontSize: 11, color: p.textMuted)),
-                          const SizedBox(height: 2),
-                          Text(
-                            ctrl.hostRunning ? ctrl.verifyCode : '未启动',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontFamily: 'monospace',
-                              letterSpacing: 2.5,
-                              fontWeight: FontWeight.w700,
-                              color: ctrl.hostRunning ? p.accent : p.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      TextButton.icon(
-                        onPressed: () {
-                          HapticFeedback.lightImpact();
-                          ctrl.refreshVerifyCode();
-                          widget.onToast('已生成新的动态验证码');
-                        },
-                        icon: Icon(CupertinoIcons.refresh, size: 14, color: p.textSecondary),
-                        label: Text('刷新', style: TextStyle(fontSize: 12, color: p.textSecondary)),
-                      ),
-                      TextButton.icon(
-                        onPressed: () {
-                          if (ctrl.localDeviceId == '—') {
-                            widget.onToast('请先登录账号获取本机识别码');
-                            return;
-                          }
-                          final invite =
-                              'VANTA 远程协助邀请\n设备识别码：${ctrl.localDeviceId}\n验证码：${ctrl.verifyCode}';
-                          _copy(invite, '已复制识别码与验证码，可直接发送');
-                        },
-                        icon: Icon(CupertinoIcons.share, size: 14, color: p.accent),
-                        label: Text('分享邀请', style: TextStyle(fontSize: 12, color: p.accent)),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                // 传输方式（2.4.11 起从「高级被控」页挪到这里，首页直接可选）
-                Row(
-                  children: [
-                    Text(
-                      '传输方式',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: p.textPrimary,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      ctrl.hostMode == 'lan'
-                          ? '仅局域网直连'
-                          : (ctrl.hostMode == 'relay' ? '公网中继' : '局域网优先，失败走中继'),
-                      style: TextStyle(fontSize: 11.5, color: p.accent),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                SizedBox(
-                  width: double.infinity,
-                  child: CupertinoSlidingSegmentedControl<int>(
-                    groupValue: ctrl.hostMode == 'lan' ? 1 : (ctrl.hostMode == 'relay' ? 2 : 0),
-                    backgroundColor: p.cardElevated,
-                    thumbColor: p.card,
-                    padding: const EdgeInsets.all(2),
-                    children: {
-                      0: _segLabel('自动', ctrl.hostMode == 'auto', p),
-                      1: _segLabel('局域网', ctrl.hostMode == 'lan', p),
-                      2: _segLabel('中继', ctrl.hostMode == 'relay', p),
-                    },
-                    onValueChanged: (v) {
-                      if (v == null) return;
-                      HapticFeedback.selectionClick();
-                      ctrl.setHostMode(v == 1 ? 'lan' : (v == 2 ? 'relay' : 'auto'));
-                    },
-                  ),
-                ),
-              ],
-            ),
+          // 两张主卡片：平板横屏并排，手机上下排（2.5.0 平板适配）
+          VantaSplitRow(
+            first: _connectCard(p, ctrl),
+            second: _hostCard(p, ctrl),
           ),
 
           const SizedBox(height: 14),
@@ -1080,6 +764,333 @@ class _DashboardTabState extends State<_DashboardTab> {
       ),
     );
   }
+  /// 「控制远程设备」主卡片（2.5.0：抽成方法，平板横屏与「允许控制本机」并排）。
+  Widget _connectCard(VantaPalette p, VantaController ctrl) {
+    return Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: p.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: p.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '控制远程设备',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() => _showPinField = !_showPinField),
+                  child: Text(
+                    _showPinField ? '收起验证码' : '+ 填 6 位验证码',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: p.accent,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '输入伙伴设备识别码，硬件解码低延迟接管屏幕',
+              style: TextStyle(fontSize: 12, color: p.textSecondary),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                color: p.cardElevated,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.border),
+              ),
+              child: TextField(
+                controller: _idCtrl,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  hintText: '粘贴或输入对方设备识别码...',
+                  hintStyle: TextStyle(fontSize: 13, color: p.textMuted, fontFamily: null),
+                  border: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  suffixIcon: IconButton(
+                    icon: Icon(CupertinoIcons.doc_on_clipboard, size: 18, color: p.textSecondary),
+                    tooltip: '粘贴识别码',
+                    onPressed: () async {
+                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      if (data?.text != null && data!.text!.trim().isNotEmpty) {
+                        _idCtrl.text = data.text!.trim();
+                        widget.onToast('已从剪贴板粘贴识别码');
+                      }
+                    },
+                  ),
+                ),
+              ),
+            ),
+            if (_showPinField) ...[
+              const SizedBox(height: 10),
+              Container(
+                decoration: BoxDecoration(
+                  color: p.cardElevated,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: p.border),
+                ),
+                child: TextField(
+                  controller: _pinCtrl,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontFamily: 'monospace',
+                    letterSpacing: 3,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    counterText: '',
+                    hintText: '输入 6 位动态验证码（同账号可留空）',
+                    hintStyle: TextStyle(
+                      fontSize: 12.5,
+                      letterSpacing: 0,
+                      color: p.textMuted,
+                      fontFamily: null,
+                    ),
+                    border: InputBorder.none,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  final target = _idCtrl.text.trim();
+                  if (target.isEmpty) {
+                    widget.onToast('请先输入对方设备识别码');
+                    return;
+                  }
+                  HapticFeedback.mediumImpact();
+                  ctrl.connectToTarget(
+                    deviceId: target,
+                    pin: _pinCtrl.text.trim(),
+                  );
+                },
+                icon: const Icon(CupertinoIcons.arrow_right_circle_fill, size: 18),
+                label: const Text(
+                  '立即发起连接',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: p.accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+  }
+
+  /// 「允许控制本机」主卡片。
+  Widget _hostCard(VantaPalette p, VantaController ctrl) {
+    return Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: p.card,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: p.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '允许控制本机',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        ctrl.hostRunning ? '被控守护运行中 · 等待远程连接' : '服务未启动 · 点击右侧开关开启',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: ctrl.hostRunning ? p.success : p.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                CupertinoSwitch(
+                  value: ctrl.hostRunning,
+                  activeColor: p.accent,
+                  onChanged: (_) async {
+                    HapticFeedback.lightImpact();
+                    await ctrl.toggleHostService();
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            // 本机设备识别码栏
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: p.cardElevated,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('本机设备识别码', style: TextStyle(fontSize: 11, color: p.textMuted)),
+                        const SizedBox(height: 2),
+                        Text(
+                          ctrl.localDeviceId,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontFamily: 'monospace',
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(CupertinoIcons.doc_on_doc, size: 17, color: p.accent),
+                    onPressed: () => _copy(ctrl.localDeviceId, '已复制本机完整识别码'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            // 6 位动态验证码栏
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: p.cardElevated,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('6 位安全验证码', style: TextStyle(fontSize: 11, color: p.textMuted)),
+                      const SizedBox(height: 2),
+                      Text(
+                        ctrl.hostRunning ? ctrl.verifyCode : '未启动',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontFamily: 'monospace',
+                          letterSpacing: 2.5,
+                          fontWeight: FontWeight.w700,
+                          color: ctrl.hostRunning ? p.accent : p.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      ctrl.refreshVerifyCode();
+                      widget.onToast('已生成新的动态验证码');
+                    },
+                    icon: Icon(CupertinoIcons.refresh, size: 14, color: p.textSecondary),
+                    label: Text('刷新', style: TextStyle(fontSize: 12, color: p.textSecondary)),
+                  ),
+                  TextButton.icon(
+                    onPressed: () {
+                      if (ctrl.localDeviceId == '—') {
+                        widget.onToast('请先登录账号获取本机识别码');
+                        return;
+                      }
+                      final invite =
+                          'VANTA 远程协助邀请\n设备识别码：${ctrl.localDeviceId}\n验证码：${ctrl.verifyCode}';
+                      _copy(invite, '已复制识别码与验证码，可直接发送');
+                    },
+                    icon: Icon(CupertinoIcons.share, size: 14, color: p.accent),
+                    label: Text('分享邀请', style: TextStyle(fontSize: 12, color: p.accent)),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            // 传输方式（2.4.11 起从「高级被控」页挪到这里，首页直接可选）
+            Row(
+              children: [
+                Text(
+                  '传输方式',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  ctrl.hostMode == 'lan'
+                      ? '仅局域网直连'
+                      : (ctrl.hostMode == 'relay' ? '公网中继' : '局域网优先，失败走中继'),
+                  style: TextStyle(fontSize: 11.5, color: p.accent),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<int>(
+                groupValue: ctrl.hostMode == 'lan' ? 1 : (ctrl.hostMode == 'relay' ? 2 : 0),
+                backgroundColor: p.cardElevated,
+                thumbColor: p.card,
+                padding: const EdgeInsets.all(2),
+                children: {
+                  0: _segLabel('自动', ctrl.hostMode == 'auto', p),
+                  1: _segLabel('局域网', ctrl.hostMode == 'lan', p),
+                  2: _segLabel('中继', ctrl.hostMode == 'relay', p),
+                },
+                onValueChanged: (v) {
+                  if (v == null) return;
+                  HapticFeedback.selectionClick();
+                  ctrl.setHostMode(v == 1 ? 'lan' : (v == 2 ? 'relay' : 'auto'));
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+  }
+
 }
 
 class _MetricTile extends StatelessWidget {
@@ -1160,11 +1171,10 @@ class _DevicesTabState extends State<_DevicesTab> {
       onRefresh: ctrl.syncNativeState,
       color: p.accent,
       child: ListView(
-        padding: EdgeInsets.fromLTRB(
-          18,
-          MediaQuery.of(context).padding.top + 14,
-          18,
-             44,
+        padding: VantaAdaptive.pageInsets(
+          context,
+          top: MediaQuery.of(context).padding.top + 14,
+          bottom: 44,
         ),
         children: [
           Row(
@@ -1588,11 +1598,10 @@ class _SettingsTabState extends State<_SettingsTab> {
     final ctrl = widget.ctrl;
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-        18,
-        widget.embedded ? 8 : MediaQuery.of(context).padding.top + 14,
-        18,
-        44,
+      padding: VantaAdaptive.pageInsets(
+        context,
+        top: widget.embedded ? 8 : MediaQuery.of(context).padding.top + 14,
+        bottom: 44,
       ),
       children: [
         if (!widget.embedded) ...[
@@ -1844,11 +1853,10 @@ class _ProfileTab extends StatelessWidget {
         : 'V';
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-        18,
-        MediaQuery.of(context).padding.top + 14,
-        18,
-        44,
+      padding: VantaAdaptive.pageInsets(
+        context,
+        top: MediaQuery.of(context).padding.top + 14,
+        bottom: 44,
       ),
       children: [
         Row(
@@ -2008,8 +2016,8 @@ class _ProfileTab extends StatelessWidget {
                 palette: p,
                 icon: CupertinoIcons.info_circle,
                 title: '版本',
-                value: '2.3.9',
-                onTap: () => onToast('VANTA 安卓端 2.3.9'),
+                value: kVantaVersion,
+                onTap: () => onToast('VANTA 安卓端 '),
               ),
             ],
           ),
