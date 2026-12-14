@@ -7,7 +7,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import com.vanta.remote.host.HostService
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.database.Cursor
@@ -76,6 +81,8 @@ class ControllerActivity : Activity() {
     private var viewOnly = false
     private lateinit var surface: SurfaceView
     private var recorder: android.media.MediaRecorder? = null
+    private var recorderProj: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
     private var recordFile: java.io.File? = null
     private var topBar: LinearLayout? = null
     private lateinit var connectPanel: LinearLayout
@@ -107,6 +114,8 @@ class ControllerActivity : Activity() {
     @Volatile private var link: Link? = null
     @Volatile private var connected = false
     private var videoW = 0
+    /** 0=适应(留黑边) 1=裁剪填充 2=原始像素 */
+    private var scaleMode = 0
     private var videoH = 0
 
     private var lastKeyReq = 0L
@@ -129,6 +138,7 @@ class ControllerActivity : Activity() {
     private var micThread: Thread? = null
     private var pendingMic = false
     private val REQ_MIC = 0x4D31
+    private val REQ_REC = 0x5A13
 
     /** 工具条「语音」按钮：开/关麦克风对讲 */
     fun toggleMic() {
@@ -265,6 +275,7 @@ class ControllerActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        scaleMode = getSharedPreferences("fy", Context.MODE_PRIVATE).getInt("scale_mode", 0)
         super.onCreate(savedInstanceState)
         Ui.initTypefaces(this)
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -685,6 +696,18 @@ class ControllerActivity : Activity() {
                 holder[0]?.dismiss()
                 showQualityPanel()
             }))
+        box.addView(Ui.sheetItem(this, if (recorder != null) "停止录制" else "录制会话",
+            "把正在观看的画面录成本机 mp4", recorder != null) { toggleRecording() })
+        box.addView(Ui.sheetItem(this, "画面缩放", "当前：" + scaleModeLabel(), false,
+                object : View.OnClickListener {
+                    override fun onClick(v: View) {
+                        holder[0]?.dismiss()
+                        scaleMode = (scaleMode + 1) % 3
+                        getSharedPreferences("fy", Context.MODE_PRIVATE).edit().putInt("scale_mode", scaleMode).apply()
+                        applyAspect(videoW, videoH)
+                        toastOnUi("画面缩放：" + scaleModeLabel())
+                    }
+                }))
         box.addView(Ui.sheetItem(this, "观看模式", "只看画面与声音，屏蔽本机输入", isViewOnly(),
             View.OnClickListener {
                 holder[0]?.dismiss()
@@ -1018,8 +1041,6 @@ class ControllerActivity : Activity() {
                 toastOnUi("已发送")
             }
         })
-        box.addView(Ui.sheetItem(this, if (recorder != null) "停止录制" else "录制会话",
-            "把正在观看的画面录成本机 mp4", recorder != null) { toggleRecording() })
         val setOnly = Ui.secondaryButton(this, "仅写入剪贴板", object : View.OnClickListener {
             override fun onClick(v: View) {
                 val text = input.text.toString()
@@ -1061,6 +1082,10 @@ class ControllerActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_REC) {
+            handleRecordResult(resultCode, data)
+            return
+        }
         if (requestCode != REQ_PICK_FILE || resultCode != Activity.RESULT_OK || data == null) return
         val uris = ArrayList<Uri>()
         val clip = data.getClipData()
@@ -1625,6 +1650,12 @@ class ControllerActivity : Activity() {
         }
     }
 
+    private fun scaleModeLabel(): String = when (scaleMode) {
+        1 -> "裁剪填充"
+        2 -> "原始像素"
+        else -> "适应屏幕"
+    }
+
     private fun applyAspect(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
         videoW = w
@@ -1639,7 +1670,11 @@ class ControllerActivity : Activity() {
             })
             return
         }
-        val scale = Math.min(cw / w.toFloat(), ch / h.toFloat())
+        val scale = when (scaleMode) {
+            1 -> Math.max(cw / w.toFloat(), ch / h.toFloat())
+            2 -> 1f
+            else -> Math.min(cw / w.toFloat(), ch / h.toFloat())
+        }
         val vw = Math.max(1, (w * scale).toInt())
         val vh = Math.max(1, (h * scale).toInt())
         surface.layoutParams = FrameLayout.LayoutParams(vw, vh, Gravity.CENTER)
@@ -1838,35 +1873,73 @@ class ControllerActivity : Activity() {
             try { rec.stop() } catch (_: Exception) { }
             try { rec.release() } catch (_: Exception) { }
             recorder = null
+            try { virtualDisplay?.release() } catch (_: Exception) { }
+            virtualDisplay = null
+            try { recorderProj?.stop() } catch (_: Exception) { }
+            recorderProj = null
             toastOnUi("已保存：" + (recordFile?.absolutePath ?: "?"))
             return
         }
-        val holder = surface.holder
-        if (holder.surface == null || !holder.surface.isValid) { toastOnUi("画面尚未就绪"); return }
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_REC)
+    }
+
+    private fun handleRecordResult(resultCode: Int, data: Intent?) {
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            toastOnUi("已取消录屏")
+            return
+        }
+        try {
+            startForegroundService(Intent(this, HostService::class.java).putExtra(HostService.EXTRA_PROJECTION_ONLY, true))
+        } catch (_: Exception) { }
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        Handler(Looper.getMainLooper()).postDelayed(object : Runnable {
+            override fun run() {
+                try {
+                    startRecordingWithProjection(mpm.getMediaProjection(resultCode, data))
+                } catch (e: Exception) {
+                    Log.w("FYCtl", "录屏授权失败", e)
+                    toastOnUi("录屏授权失败：" + (e.message ?: e.javaClass.simpleName))
+                }
+            }
+        }, 800)
+    }
+
+    /** 用 MediaProjection 录本机屏幕（MediaRecorder 不能直接吃 SurfaceView 的 Surface，会报 not a PersistentSurface）。 */
+    private fun startRecordingWithProjection(proj: MediaProjection) {
+        val metrics = resources.displayMetrics
+        var w = metrics.widthPixels
+        var h = metrics.heightPixels
+        val k = Math.min(1f, Math.min(1080f / w, 1920f / h))
+        w = ((w * k).toInt() / 2) * 2
+        h = ((h * k).toInt() / 2) * 2
+        if (w < 2) w = 720
+        if (h < 2) h = 1280
         val dir = externalCacheDir ?: cacheDir
         val f = java.io.File(dir, "vanta_rec_" + System.currentTimeMillis() + ".mp4")
+        val r = MediaRecorder()
         try {
-            val r = android.media.MediaRecorder()
-            r.setVideoSource(android.media.MediaRecorder.VideoSource.SURFACE)
-            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
-            r.setVideoEncoder(android.media.MediaRecorder.VideoEncoder.H264)
-            r.setVideoFrameRate(30)
-            val w = if (holder.surfaceFrame.width() > 0) holder.surfaceFrame.width() else 720
-            val h = if (holder.surfaceFrame.height() > 0) holder.surfaceFrame.height() else 1280
+            r.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
             r.setVideoSize(w, h)
-            r.setVideoEncodingBitRate(4_000_000)
+            r.setVideoFrameRate(30)
+            r.setVideoEncodingBitRate(8_000_000)
             r.setOutputFile(f.absolutePath)
-            r.setInputSurface(holder.surface)
             r.prepare()
+            val surf = r.surface
+            virtualDisplay = proj.createVirtualDisplay("vanta_rec", w, h, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surf, null, null)
             r.start()
+            recorderProj = proj
             recorder = r
             recordFile = f
-            toastOnUi("开始录制，再次点「停止录制」保存")
+            toastOnUi("开始录屏，再次点「停止录制」保存")
         } catch (e: Exception) {
-            try { recorder?.release() } catch (_: Exception) { }
-            recorder = null
-            recordFile = null
-            toastOnUi("录制失败：" + e.message)
+            try { r.release() } catch (_: Exception) { }
+            try { proj.stop() } catch (_: Exception) { }
+            Log.w("FYCtl", "录屏启动失败", e)
+            toastOnUi("录制失败：" + (e.message ?: e.javaClass.simpleName))
         }
     }
 
