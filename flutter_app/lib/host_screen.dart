@@ -171,11 +171,6 @@ class _HostScreenState extends State<HostScreen> {
       widget.ctrl.syncNativeState();
       return;
     }
-    if (_st?['rootOk'] == false) {
-      _toast('未获得 root 权限，被控端无法启动');
-      await _recheckRoot();
-      return;
-    }
     setState(() => _busy = true);
     final raw = await _invoke('hostStart', {
       'mode': _mode,
@@ -213,6 +208,22 @@ class _HostScreenState extends State<HostScreen> {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<void> _openAccessibility() async {
+    HapticFeedback.lightImpact();
+    await _channel.invokeMethod<bool>('hostOpenAccessibility');
+    _toast('在系统设置里打开「VANTA 免 root 控制」，返回后自动刷新');
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (mounted) await _load();
+  }
+
+  Future<void> _requestProjection() async {
+    HapticFeedback.lightImpact();
+    await _channel.invokeMethod<bool>('hostRequestProjection');
+    _toast('请在系统弹窗里选择「立即开始」');
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+    if (mounted) await _load();
   }
 
   Future<void> _recheckRoot() async {
@@ -257,7 +268,8 @@ class _HostScreenState extends State<HostScreen> {
       builder: (context, _) {
         final p = VantaPalette(widget.themeCtrl.isDark);
         final st = _st;
-        final gated = st != null && st['rootChecked'] == true && st['rootOk'] == false;
+        // 免 root 模式（无障碍 + 投屏授权）不再用 root 挡住整页
+    const gated = false;
         return Scaffold(
           backgroundColor: p.bg,
           body: Column(
@@ -343,6 +355,8 @@ class _HostScreenState extends State<HostScreen> {
         _pinCard(p, st, pin, expired),
         const SizedBox(height: 12),
         _statusCard(p, st, running),
+        const SizedBox(height: 12),
+        _rootlessCard(p, st),
         const SizedBox(height: 12),
         _modeCard(p, st),
         const SizedBox(height: 12),
@@ -940,6 +954,101 @@ class _HostScreenState extends State<HostScreen> {
   }
 
   /* ---------------- 小组件 ---------------- */
+
+  /// 免 root 控制卡片：无障碍负责输入注入，投屏授权负责画面采集。
+  Widget _rootlessCard(VantaPalette p, Map<String, dynamic> st) {
+    final rootOk = st['rootOk'] == true;
+    final accOn = st['accEnabled'] == true;
+    final accConn = st['accConnected'] == true;
+    final projOn = st['projectionReady'] == true;
+    final inject = (st['injectMode'] ?? '未就绪').toString();
+    final capture = (st['captureMode'] ?? '').toString();
+    return _card(p, children: [
+      Row(
+        children: [
+          _cardTitle('免 root 控制', p),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: rootOk || (accOn && projOn) ? p.accentSoft : p.cardElevated,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              rootOk ? 'root 可用' : (accOn && projOn ? '已就绪' : '未就绪'),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: rootOk || (accOn && projOn) ? p.accent : p.textMuted,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      _kv('输入注入', accConn ? inject : (accOn ? '无障碍待连接' : inject), p,
+          valueColor: accConn || rootOk ? p.success : p.danger),
+      _kv('画面采集', capture.isEmpty ? (projOn ? '投屏授权已就绪' : '未授权') : capture, p,
+          valueColor: rootOk || projOn ? p.success : p.danger),
+      if (!rootOk) ...[
+        const SizedBox(height: 4),
+        Text(
+          '没 root 也能被控：开启无障碍服务（模拟触摸/按键）+ 允许投屏（采集画面）。'
+          '两项各开一次，之后每次连接都走它们，不需要 ADB。',
+          style: TextStyle(fontSize: 11.5, color: p.textMuted, height: 1.5),
+        ),
+      ],
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: _miniBtn(
+              p,
+              accOn ? (accConn ? '无障碍已开启' : '等待系统连接') : '开启无障碍服务',
+              accOn,
+              _openAccessibility,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _miniBtn(
+              p,
+              projOn ? '已授权投屏' : '允许投屏',
+              projOn,
+              _requestProjection,
+            ),
+          ),
+        ],
+      ),
+    ]);
+  }
+
+  Widget _miniBtn(VantaPalette p, String text, bool done, VoidCallback onTap) {
+    return SizedBox(
+      height: 40,
+      child: CupertinoButton(
+        padding: EdgeInsets.zero,
+        color: p.cardElevated,
+        borderRadius: BorderRadius.circular(12),
+        onPressed: onTap,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              done ? CupertinoIcons.check_mark_circled_solid : CupertinoIcons.arrow_right_circle,
+              size: 15,
+              color: done ? p.success : p.accent,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              text,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.textPrimary),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _card(VantaPalette p, {required List<Widget> children}) {
     return Container(

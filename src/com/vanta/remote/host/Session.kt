@@ -30,6 +30,7 @@ class Session(
     private var link: Link? = null
     private var injector: Injector? = null
     private var capturer: Capturer? = null
+    private var projectionCapturer: ProjectionCapturer? = null
     private var receiver: FileReceiver? = null
 
     /** 语音对讲：控制端上行 PCM16 16k mono，这里排队播放 */
@@ -177,8 +178,14 @@ class Session(
         injector = inj
         inj.setListener(this)
         if (!inj.start(ctx)) {
-            HostCore.log("注意：根代理未就绪，触摸退化为 input，画面退化为 screenrecord（H.265/音频不可用）")
+            val im = inj.modeLabel()
+            if (im.indexOf("无障碍") >= 0) {
+                HostCore.log("注意：没有 root，输入改走无障碍（免 root / 免 ADB）；画面用投屏授权，未授权时退化为 screenrecord")
+            } else {
+                HostCore.log("注意：注入通道未就绪（既没有 root，也没开无障碍服务），画面退化为 screenrecord（H.265/音频不可用）")
+            }
         }
+        HostCore.injectMode = inj.modeLabel()
 
         receiver = FileReceiver(ctx, object : FileReceiver.Log {
             override fun log(msg: String) {
@@ -193,7 +200,10 @@ class Session(
         } else if (inj.isReady() && inj.startVideo(HostCore.codec, screen.x, screen.y, HostCore.bitrate)) {
             agentVideo = true
             videoCodec = HostCore.codec
+            HostCore.captureMode = "root 虚拟屏"
             HostCore.log("画面采集：根代理虚拟屏 " + Proto.codecName(HostCore.codec))
+        } else if (HostCore.projection != null) {
+            startProjectionCapture(screen)
         } else {
             startScreenrecordCapture(screen)
         }
@@ -221,6 +231,10 @@ class Session(
             sendLog("根代理不可用，无法提供 JPEG 画面")
             return
         }
+        if (projectionCapturer != null) {
+            projectionCapturer!!.stop()
+            projectionCapturer = null
+        }
         if (capturer != null) {
             capturer!!.stop()
             capturer = null
@@ -243,7 +257,46 @@ class Session(
             agentVideo = true
             videoCodec = HostCore.codec
             HostCore.log("画面采集：切回 " + Proto.codecName(HostCore.codec))
+        } else if (HostCore.projection != null) {
+            startProjectionCapture(screen)
         } else {
+            startScreenrecordCapture(screen)
+        }
+    }
+
+    /**
+     * 免 root 采集：MediaProjection 镜像 + 硬件编码，H.264/H.265 都行。
+     * 授权来自被控端界面的「允许投屏」（HostCore.projection）。
+     */
+    private fun startProjectionCapture(screen: Point) {
+        val proj = HostCore.projection
+        if (proj == null) {
+            startScreenrecordCapture(screen)
+            return
+        }
+        agentVideo = false
+        val c = ProjectionCapturer(ctx, object : ProjectionCapturer.Sink {
+            override fun onConfig(codec: Int, csd0: ByteArray, csd1: ByteArray, width: Int, height: Int) {
+                videoCodec = codec
+                sendConfig(codec, csd0, csd1, width, height)
+            }
+
+            override fun onFrame(avcc: ByteArray, ptsUs: Long, keyframe: Boolean) {
+                sendVideo(avcc, keyframe)
+            }
+
+            override fun onLog(msg: String) {
+                HostCore.log(msg)
+                sendLog(msg)
+            }
+        }, HostCore.bitrate, HostCore.codec)
+        if (c.start(proj)) {
+            projectionCapturer = c
+            videoCodec = HostCore.codec
+            HostCore.captureMode = "投屏授权（免 root）"
+            HostCore.log("画面采集：投屏授权 " + Proto.codecName(HostCore.codec) + "（免 root）")
+        } else {
+            HostCore.log("免 root 采集启动失败，回退 screenrecord")
             startScreenrecordCapture(screen)
         }
     }
@@ -252,6 +305,7 @@ class Session(
     private fun startScreenrecordCapture(screen: Point) {
         agentVideo = false
         videoCodec = Proto.CODEC_AVC
+        HostCore.captureMode = "screenrecord 兜底"
         val c = Capturer(object : Capturer.Exec {
             override fun run(shellCmd: String): Process {
                 return RootShell.get().exec(shellCmd)
@@ -402,6 +456,8 @@ class Session(
                         val div = qr.i()
                         if (agentVideo) {
                             if (injector != null) injector!!.setQuality(br, div)
+                        } else if (projectionCapturer != null) {
+                            projectionCapturer!!.setQuality(br, div)
                         } else if (capturer != null) {
                             capturer!!.setParams(br, div)
                         }
@@ -535,6 +591,8 @@ class Session(
                     Proto.T_REQ_KEY -> {
                         if (agentVideo) {
                             if (injector != null) injector!!.requestKeyframe()
+                        } else if (projectionCapturer != null) {
+                            projectionCapturer!!.requestKeyframe()
                         } else if (capturer != null) {
                             capturer!!.requestKeyframe()
                         }
@@ -790,6 +848,10 @@ class Session(
         HostCore.statKbps = 0
         // 控制端断开后必须恢复亮度，避免手机一直黑屏
         PrivacyCurtain.restore(ctx)
+        if (projectionCapturer != null) {
+            projectionCapturer!!.stop()
+            projectionCapturer = null
+        }
         if (capturer != null) {
             capturer!!.stop()
             capturer = null

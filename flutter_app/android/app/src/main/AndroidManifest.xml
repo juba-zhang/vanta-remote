@@ -1,4 +1,4 @@
-﻿<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -36,6 +36,12 @@
         <activity android:name=".ui.HostActivity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".ui.AccountActivity" android:exported="false" />
         <activity
+            android:name=".ui.ProjectionPermActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true" />
+        <activity
             android:name=".ui.ControllerActivity"
             android:exported="false"
             android:supportsPictureInPicture="true"
@@ -50,6 +56,19 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="remote_screen_host_session" />
+        </service>
+
+        <service
+            android:name=".host.VantaAccessibilityService"
+            android:exported="true"
+            android:label="VANTA 免 root 控制"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
         </service>
     </application>
 </manifest>

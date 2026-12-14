@@ -8,6 +8,7 @@ import com.vanta.remote.host.HostCore
 import com.vanta.remote.host.HostService
 import com.vanta.remote.host.RelayHost
 import com.vanta.remote.host.RootShell
+import com.vanta.remote.host.VantaAccessibilityService
 import com.vanta.remote.net.AccountClient
 import com.vanta.remote.net.Proto
 import com.vanta.remote.util.AccountStore
@@ -163,6 +164,17 @@ class FlutterMainActivity : FlutterActivity() {
                         "hostClearFiles" -> {
                             FileHistory.clear(this)
                             result.success(ok(hostStateMap()))
+                        }
+
+                        // 免 root 控制：开无障碍 + 申请投屏授权（都在原生侧完成，Flutter 只调用）
+                        "hostOpenAccessibility" -> {
+                            VantaAccessibilityService.openSettings(this)
+                            result.success(true)
+                        }
+
+                        "hostRequestProjection" -> {
+                            go(Intent(this, ProjectionPermActivity::class.java))
+                            result.success(true)
                         }
 
                         /* -------------------- 账号页（Flutter 界面） -------------------- */
@@ -409,6 +421,11 @@ class FlutterMainActivity : FlutterActivity() {
         m["fingerprint"] = RelayHost.fingerprint(this) ?: ""
         m["log"] = HostCore.logText()
         m["files"] = hostFileRows()
+        m["accEnabled"] = VantaAccessibilityService.isEnabled(this)
+        m["accConnected"] = VantaAccessibilityService.connected()
+        m["projectionReady"] = HostCore.projection != null
+        m["injectMode"] = HostCore.injectMode
+        m["captureMode"] = HostCore.captureMode
         return m
     }
 
@@ -470,7 +487,15 @@ class FlutterMainActivity : FlutterActivity() {
     /** 启动被控服务；表单校验与原生页完全一致。 */
     private fun hostStart(args: Map<*, *>?): Map<String, Any?> {
         if (hostRootOk == false) {
-            return hashMapOf<String, Any?>("ok" to false, "err" to "未获得 root 权限，被控端无法启动")
+            // 免 root 模式：输入靠无障碍服务，画面靠投屏授权，两者缺一不可
+            if (!VantaAccessibilityService.isEnabled(this)) {
+                return hashMapOf<String, Any?>("ok" to false,
+                        "err" to "未获得 root：请先在「免 root 控制」里开启无障碍服务（只需一次）")
+            }
+            if (HostCore.projection == null) {
+                return hashMapOf<String, Any?>("ok" to false,
+                        "err" to "未获得 root：请先点「允许投屏」，否则无法采集画面")
+            }
         }
         val p = hostPrefs()
         val custom = str(args?.get("customPin")).trim()

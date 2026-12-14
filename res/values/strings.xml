@@ -5,4 +5,5 @@
     <string name="mode_controller">控制端</string>
     <string name="account_title">账号</string>
     <string name="channel_host">被控会话</string>
+    <string name="accessibility_desc">免 root、免 ADB 的远控注入：接收控制端的触摸、滑动、按键与文字输入，在本机模拟操作。不读取屏幕内容以外的任何个人信息。</string>
 </resources>

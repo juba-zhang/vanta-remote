@@ -86,6 +86,10 @@ class Injector(private val log: Log) {
     private var lastY: Float = 0f
     private var downAt: Long = 0
 
+    /** 根代理拿不到、但用户开了无障碍服务时，触摸/按键改走它 */
+    @Volatile
+    private var acc: Boolean = false
+
     fun setListener(l: Listener?) {
         this.listener = l
     }
@@ -98,10 +102,20 @@ class Injector(private val log: Log) {
         return fallback
     }
 
+    /** 当前注入方式，给界面显示用 */
+    fun modeLabel(): String {
+        if (ready) return "root 代理"
+        if (acc || VantaAccessibilityService.live != null) return "无障碍（免 root）"
+        return "shell input"
+    }
+
     /** 启动根代理；失败则设置 fallback 并以 false 返回。 */
     fun start(ctx: Context): Boolean {
         var ss: ServerSocket? = null
         try {
+            if (forceRootless(ctx)) {
+                throw IOException("调试开关 vanta_force_rootless=1，跳过 root 代理")
+            }
             killStaleAgents()
             val apk = ctx.packageCodePath
             val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
@@ -126,7 +140,12 @@ class Injector(private val log: Log) {
             startReader(l)
             return true
         } catch (t: Throwable) {
-            log.log("根代理启动失败: " + t + "；触摸退化为 input 命令，画面退化为 screenrecord")
+            if (com.vanta.remote.host.VantaAccessibilityService.live != null) {
+                acc = true
+                log.log("根代理不可用，改走无障碍注入（免 root / 免 ADB）")
+            } else {
+                log.log("根代理启动失败: " + t + "；触摸退化为 input 命令，画面退化为 screenrecord")
+            }
             fallback = true
             ready = false
             return false
@@ -135,6 +154,16 @@ class Injector(private val log: Log) {
                 ss?.close()
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    /** 测试用：`settings put global vanta_force_rootless 1` 可以强制走免 root 通道。 */
+    private fun forceRootless(ctx: Context): Boolean {
+        try {
+            return android.provider.Settings.Global.getInt(
+                    ctx.contentResolver, "vanta_force_rootless", 0) == 1
+        } catch (_: Throwable) {
+            return false
         }
     }
 
@@ -339,6 +368,12 @@ class Injector(private val log: Log) {
             send(Proto.T_TOUCH, w.toByteArray())
             return
         }
+        val svc = VantaAccessibilityService.live
+        if (svc != null) {
+            acc = true
+            svc.touch(ids, xs, ys)
+            return
+        }
         if (fallback) touchFallback(ids, xs, ys)
     }
 
@@ -383,6 +418,12 @@ class Injector(private val log: Log) {
             send(Proto.T_KEY, w.toByteArray())
             return
         }
+        val svc = VantaAccessibilityService.live
+        if (svc != null) {
+            acc = true
+            svc.key(keyCode, action)
+            return
+        }
         if (fallback && action == 0) {
             bg.execute(Runnable {
                 try {
@@ -410,6 +451,8 @@ class Injector(private val log: Log) {
             send(Proto.T_TEXT, w.toByteArray())
             return true
         }
+        val svc = VantaAccessibilityService.live
+        if (svc != null) return svc.text(s)
         return false
     }
 

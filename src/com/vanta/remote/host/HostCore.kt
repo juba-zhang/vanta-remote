@@ -84,6 +84,17 @@ object HostCore {
     /** 投屏授权（免 root 转发系统声音用），由被控端界面申请 */
     var projection: MediaProjection? = null
 
+    /** 当前输入注入方式：root 代理 / 无障碍（免 root） / shell input */
+    @JvmField
+    @Volatile
+    var injectMode: String = "未就绪"
+
+    /** 当前画面采集方式：根代理虚拟屏 / 投屏授权 / screenrecord */
+    @JvmField
+    @Volatile
+    var captureMode: String = ""
+
+
     /** 一上来就用 JPEG 帧模式（给 PC 客户端用，可在会话中被对端切换） */
     @JvmField
     @Volatile
