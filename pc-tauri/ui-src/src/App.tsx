@@ -53,13 +53,15 @@ export default function App() {
           <Sidebar />
           <div className="flex min-w-0 flex-1 flex-col">
             <WindowChrome />
-            <main className="min-h-0 flex-1 overflow-y-auto bg-win px-6 py-5">
-              {page === 'dashboard' && <Dashboard />}
-              {page === 'devices' && <Devices />}
-              {page === 'assist' && <Assist />}
-              {page === 'workspace' && <Workspace />}
-              {page === 'files' && <Files />}
-              {page === 'settings' && <SettingsPage />}
+            <main className="page-ambient min-h-0 flex-1 overflow-y-auto bg-bgwin">
+              <div className="mx-auto w-full max-w-[1080px] px-8 py-7">
+                {page === 'dashboard' && <Dashboard />}
+                {page === 'devices' && <Devices />}
+                {page === 'assist' && <Assist />}
+                {page === 'workspace' && <Workspace />}
+                {page === 'files' && <Files />}
+                {page === 'settings' && <SettingsPage />}
+              </div>
             </main>
           </div>
         </div>

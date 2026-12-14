@@ -1,4 +1,7 @@
-/* 命令面板（⌘K）：跨页跳转 / 一键连设备 / 系统动作 */
+/* 命令面板（⌘K）：跨页跳转 / 一键连设备 / 系统动作
+ *
+ * v0.14：材质浮层（bg-matPopover + backdrop-blur-mat），输入行 56 高，
+ * 结果行 44 高、text-body，选中行 bg-fill2。 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy,
@@ -18,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { cls } from '../lib/utils';
+import { Kbd } from './ui';
 
 interface Item {
   id: string;
@@ -132,11 +136,11 @@ export function CommandPalette() {
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh] no-drag">
-      <div className="absolute inset-0 bg-black/45 backdrop-blur-[1.5px]" onClick={close} />
-      <div className="relative w-[560px] animate-palette-in overflow-hidden rounded-xl2 border border-line bg-surface shadow-2xl">
-        <div className="flex items-center gap-2.5 border-b border-line px-4">
-          <Search size={16} className="text-ink3" />
+    <div className="fixed inset-0 z-[70] flex items-start justify-center px-6 pt-24 no-drag">
+      <div className="absolute inset-0 bg-[var(--sys-scrim)]" onClick={close} />
+      <div className="relative w-full max-w-xl animate-palette-in overflow-hidden rounded-2xl bg-matPopover shadow-modal backdrop-blur-mat">
+        <div className="flex items-center gap-2.5 border-b border-sep px-4">
+          <Search size={16} className="text-label3" />
           <input
             ref={inputRef}
             data-testid="palette-input"
@@ -157,13 +161,13 @@ export function CommandPalette() {
               }
             }}
             placeholder="输入命令或设备名…"
-            className="h-[52px] flex-1 bg-transparent text-[14px] text-ink placeholder:text-ink3 focus:outline-none"
+            className="h-14 flex-1 bg-transparent text-body text-label placeholder:text-label3 focus:outline-none"
           />
-          <span className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[10px] text-ink3">ESC</span>
+          <Kbd>ESC</Kbd>
         </div>
-        <div ref={listRef} className="max-h-[320px] overflow-y-auto p-2">
+        <div ref={listRef} className="max-h-80 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-[12.5px] text-ink3">没有匹配的命令</div>
+            <div className="py-8 text-center text-callout text-label3">没有匹配的命令</div>
           ) : (
             filtered.map((it, i) => (
               <button
@@ -172,18 +176,18 @@ export function CommandPalette() {
                 onMouseEnter={() => setActive(i)}
                 onClick={() => runAt(i)}
                 className={cls(
-                  'flex h-[38px] w-full items-center gap-3 rounded-[9px] px-3 text-left text-[13px] transition-colors',
-                  i === active ? 'bg-brand/15 text-ink' : 'text-ink2 hover:bg-raised',
+                  'flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left text-body transition-colors duration-fast',
+                  i === active ? 'bg-fill2 text-label' : 'text-label2 hover:bg-fill1',
                 )}
               >
-                <span className={i === active ? 'text-brand' : 'text-ink3'}>{it.icon}</span>
+                <span className={i === active ? 'text-accent' : 'text-label3'}>{it.icon}</span>
                 <span className="flex-1 truncate">{it.label}</span>
-                {it.hint ? <span className="font-mono text-[11px] text-ink3">{it.hint}</span> : null}
+                {it.hint ? <span className="font-mono text-footnote text-label3">{it.hint}</span> : null}
               </button>
             ))
           )}
         </div>
-        <div className="flex items-center gap-4 border-t border-line bg-raised/40 px-4 py-2 text-[10.5px] text-ink3">
+        <div className="flex items-center gap-4 border-t border-sep px-4 py-2 text-footnote text-label3">
           <span className="flex items-center gap-1">
             <Sparkles size={11} /> VANTA 命令
           </span>

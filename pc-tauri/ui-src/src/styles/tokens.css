@@ -1,0 +1,266 @@
+/* ============================================================
+   VANTA 桌面端 · Apple 语义令牌层（v0.15.0 · 对齐 apple-design-skill）
+   单一事实来源：颜色 / 字号 / 圆角 / 间距 / 动效 / 阴影 / 材质。
+
+   规则来源：dickwu/apple-design-skill
+     - references/tokens.md（字号 / 对比度 / 控件尺寸 / 颜色语义）
+     - assets/apple-style.css（Apple 语义色精确值）
+     - references/web-build.md（构建轨道 + 校验清单）
+     - SKILL.md › Lens 3（视觉与工艺：材质只上功能层、内容层纯实色）
+
+   v0.15 相对 v0.14 的根因修正（针对「还是丑」）：
+     1. 砍掉四级「石墨蓝阶梯」——Apple 深色只有两阶：分组底 #000000（纯黑）
+        与单元格 #1c1c1e。卡片靠「底色差值」浮起来，不靠阴影/描边/内高光。
+     2. 文字改 Apple 语义色：主 #ffffff、次 rgba(235,235,245,.6)（暖白）、
+        三级 rgba(235,235,245,.3)。旧的冷灰 #bcc1cc/#939aa6 是「安卓后台」观感的来源。
+     3. 显示字号改 Regular（大标题不加重）：windowtitle 28/Regular、large-title
+        22/Regular。只有 headline 档用 Semibold（对应 Apple「Headline 17 Semibold」）。
+     4. 圆角对齐 Apple：按钮 14px、卡片/分组列表 22px、小件 8-10px。
+     5. 卡片投影归零、氛围光删除：Apple 的分组底是平的，层次靠「底色差值」表达。
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---------- 颜色：深色（默认，Apple 语义色精确值） ----------
+     只保留两阶底色 + 三档填充（fill 是 Apple 的 rgba(120,120,128,x) 灰）。 */
+  --sys-bg-window: #000000;       /* systemBackground：窗口底 / 页面主底 */
+  --sys-bg-sidebar: #1c1c1e;      /* secondarySystemBackground：侧栏 */
+  --sys-bg-content: #1c1c1e;      /* secondarySystemGroupedBackground：单元格 / 卡片 */
+  --sys-fill-1: #242426; /* fill：凹陷块、输入框、次级按钮 */
+  --sys-fill-2: #2c2c2e; /* fill-2：悬停、行内填充 */
+  --sys-fill-3: #3a3a3c; /* 按下 / 选中（skill 建议） */
+  --sys-separator: #38383a;
+  --sys-separator-strong: #4a4a4e;
+
+  --sys-label: #ffffff;
+  --sys-label-2: #b6bbc6;   /* 暖白次要文字（Apple 语义） */
+  --sys-label-3: #8e8e93;   /* 三级文字 */
+
+  --sys-accent: #0a84ff;          /* systemBlue */
+  --sys-accent-fill: #0974df;     /* 实心主按钮底（配白字 ≥4.5:1，skill 计算值） */
+  --sys-accent-text: #4ca6ff;     /* 深底上的着色文字（≥4.5:1，skill 计算值） */
+  --sys-accent-soft: rgba(10, 132, 255, 0.14); /* 选中底色 / 着色徽标底 */
+
+  --sys-ok: #30d158;              /* systemGreen */
+  --sys-warn: #ff9f0a;            /* systemOrange */
+  --sys-danger: #ff453a;          /* systemRed */
+  --sys-ok-soft: rgba(48, 209, 88, 0.16);
+  --sys-warn-soft: rgba(255, 159, 10, 0.16);
+  --sys-danger-soft: rgba(255, 69, 58, 0.16);
+
+  --sys-switch-off: #3a3d46;      /* Apple 深色开关关闭态 */
+  --sys-switch-knob: #ffffff;
+  --sys-on-accent: #ffffff;
+  --sys-window-close: #c42b1c;
+  --sys-knob-shadow: rgba(0, 0, 0, 0.3);
+  --sys-scrim: rgba(0, 0, 0, 0.5);
+
+  /* ---------- 材质（只用于功能层：侧栏 / 标题栏 / 浮层） ----------
+     内容层一律实色，否则整屏磨砂反而更糊（SKILL.md › Lens 3 / materials）。
+     Apple 深色材质基色是中性 #1c1c1e / 抬高 #2c2c2e，不是偏蓝的石墨色。 */
+  --sys-mat-sidebar: rgba(28, 28, 30, 0.72);
+  --sys-mat-bar: rgba(28, 28, 30, 0.78);
+  --sys-mat-popover: rgba(44, 44, 46, 0.9); /* 抬高层（菜单/弹层） */
+  --sys-mat-blur: saturate(180%) blur(24px);
+  --sys-mat-blur-thin: saturate(160%) blur(12px);
+  --sys-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --sys-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  /* ---------- 字号（macOS 桌面阶梯，px / 行高） ----------
+     尺寸沿用 v0.14 的六档；权重在 tailwind.config.js 里改为
+     Regular（显示档）/ Semibold（headline 档）。 */
+  --sys-text-windowtitle: 28px;   /* Title 1 · Regular */
+  --sys-text-windowtitle-lh: 34px;
+  --sys-text-largetitle: 22px;    /* Title 2 · Regular */
+  --sys-text-largetitle-lh: 28px;
+  --sys-text-title: 17px;         /* Headline · Semibold */
+  --sys-text-title-lh: 22px;
+  --sys-text-headline: 15px;      /* Subhead · Regular */
+  --sys-text-headline-lh: 20px;
+  --sys-text-body: 13px;          /* Body（macOS 默认） */
+  --sys-text-body-lh: 18px;
+  --sys-text-callout: 12px;       /* Caption 1 */
+  --sys-text-callout-lh: 17px;
+  --sys-text-footnote: 11px;      /* Caption 2 */
+  --sys-text-footnote-lh: 15px;
+
+  /* ---------- 行高（分组列表节奏） ---------- */
+  --sys-row-h: 44px;
+  --sys-row-h-sm: 36px;
+  --sys-row-h-lg: 56px;
+
+  /* ---------- 圆角（Apple 连续圆角：小 10 / 中 14 / 大 22） ---------- */
+  --sys-r-xs: 8px;
+  --sys-r-sm: 10px;
+  --sys-r-md: 14px;   /* 按钮 / 图标砖 / 输入框 */
+  --sys-r-lg: 14px;   /* 大按钮（与 md 同，保持 14，不圆成胶囊） */
+  --sys-r-xl: 22px;   /* 卡片 / 分组列表 */
+  --sys-r-2xl: 22px;  /* 弹层 */
+
+  /* ---------- 间距（4 的倍数） ---------- */
+  --sys-s1: 4px;
+  --sys-s2: 8px;
+  --sys-s3: 12px;
+  --sys-s4: 16px;
+  --sys-s5: 20px;
+  --sys-s6: 24px;
+  --sys-s7: 32px;
+  --sys-s8: 40px;
+  --sys-s9: 48px;
+
+  /* ---------- 控件高度（命中区，macOS ≥28） ---------- */
+  --sys-h-sm: 28px;
+  --sys-h-md: 32px;
+  --sys-h-lg: 40px;
+
+  /* ---------- 动效 ---------- */
+  --sys-dur-fast: 120ms;
+  --sys-dur-base: 200ms;
+  --sys-dur-slow: 320ms;
+  --sys-ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
+  --sys-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* ---------- 阴影（卡片无阴影：靠底色差值浮起） ---------- */
+  --sys-shadow-card: none;
+  --sys-shadow-pop: 0 16px 40px -8px rgba(0, 0, 0, 0.55);
+  --sys-shadow-modal: 0 32px 80px -16px rgba(0, 0, 0, 0.6);
+  --sys-focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.5);
+
+  /* 分组底是平的：不叠加氛围光（Apple 深色分组底为纯 #000000） */
+  --sys-ambient: none;
+
+}
+
+/* ---------- 颜色：浅色（Apple 语义色精确值） ---------- */
+html.light-theme {
+  --sys-bg-window: #f2f2f7;       /* systemGroupedBackground */
+  --sys-bg-sidebar: #f2f2f7;      /* secondarySystemBackground */
+  --sys-bg-content: #ffffff;      /* secondarySystemGroupedBackground（白格） */
+  --sys-fill-1: #f4f5f8;
+  --sys-fill-2: #edeff3;
+  --sys-fill-3: #e4e7ec;
+  --sys-separator: #d8dce3;
+  --sys-separator-strong: #c2c7d0;
+
+  --sys-label: #14161b;
+  --sys-label-2: #4c525c; /* skill 已从 60% 提到 73% 以过 4.5:1 */
+  --sys-label-3: #666d7a;
+
+  --sys-accent: #007aff;
+  --sys-accent-fill: #0071ec;     /* 配白字 ≥4.5:1（#007aff 只有 4.02:1，不可用作按钮底） */
+  --sys-accent-text: #0062ce;     /* 浅底着色文字 ≥4.5:1 */
+  --sys-accent-soft: rgba(0, 122, 255, 0.10);
+
+  --sys-ok: #17803a;
+  --sys-warn: #b25000;
+  --sys-danger: #d70015;
+  --sys-ok-soft: rgba(23, 128, 58, 0.12);
+  --sys-warn-soft: rgba(178, 80, 0, 0.12);
+  --sys-danger-soft: rgba(215, 0, 21, 0.12);
+
+  --sys-switch-off: #d5d8de;
+  --sys-switch-knob: #ffffff;
+  --sys-knob-shadow: rgba(0, 0, 0, 0.2);
+  --sys-scrim: rgba(0, 0, 0, 0.3);
+
+  --sys-mat-sidebar: rgba(242, 242, 247, 0.72);
+  --sys-mat-bar: rgba(242, 242, 247, 0.78);
+  --sys-mat-popover: rgba(255, 255, 255, 0.9);
+  --sys-mat-blur: saturate(180%) blur(24px);
+  --sys-mat-blur-thin: saturate(160%) blur(12px);
+  --sys-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --sys-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 1);
+
+  --sys-shadow-card: none;
+  --sys-shadow-pop: 0 16px 40px -8px rgba(0, 0, 0, 0.18);
+  --sys-shadow-modal: 0 32px 80px -16px rgba(0, 0, 0, 0.24);
+  --sys-focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.4);
+
+  --sys-ambient: none;
+}
+
+/* ============================================================
+   向后兼容别名
+   旧页面与 tailwind.config.js 直接引用下面这批变量名。
+   保留别名 = 旧页面不改类名也能吃到新令牌；新代码请用 --sys-*。
+   ============================================================ */
+:root,
+html.light-theme {
+  --window-bg: var(--sys-bg-window);
+  --sidebar-bg: var(--sys-bg-sidebar);
+  --surface-1: var(--sys-bg-content);
+  --surface-2: var(--sys-fill-1);
+  --surface-hover: var(--sys-fill-2);
+  --border-color: var(--sys-separator);
+  --border-strong: var(--sys-separator-strong);
+  --text-primary: var(--sys-label);
+  --text-secondary: var(--sys-label-2);
+  --text-muted: var(--sys-label-3);
+  --accent-blue: var(--sys-accent);
+  --accent-blue-hover: var(--sys-accent-fill);
+  --accent-blue-soft: var(--sys-accent-soft);
+  --ok: var(--sys-ok);
+  --warn: var(--sys-warn);
+  --danger: var(--sys-danger);
+  --switch-off: var(--sys-switch-off);
+  --shadow-card: var(--sys-shadow-card);
+}
+html.light-theme {
+  color-scheme: light;
+}
+
+/* ============================================================
+   辅助功能回退（HIG：三个开关都必须有降级路径）
+   ============================================================ */
+
+/* 减弱动态效果：去掉位移与缩放入场，只保留不透明度变化 */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --sys-dur-fast: 1ms;
+    --sys-dur-base: 1ms;
+    --sys-dur-slow: 1ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 降低透明度：材质退成不透明实色，模糊清零 */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --sys-mat-sidebar: #1c1c1e;
+    --sys-mat-bar: #1c1c1e;
+    --sys-mat-popover: #2c2c2e;
+    --sys-mat-blur: none;
+    --sys-mat-blur-thin: none;
+    --sys-scrim: rgba(0, 0, 0, 0.72);
+  }
+  html.light-theme {
+    --sys-mat-sidebar: #f2f2f7;
+    --sys-mat-bar: #f2f2f7;
+    --sys-mat-popover: #ffffff;
+    --sys-scrim: rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* 提高对比度：三级文字与分隔线各提一档（Apple 语义色，非冷灰） */
+@media (prefers-contrast: more) {
+  :root {
+    --sys-label-2: rgba(235, 235, 245, 0.8);
+    --sys-label-3: rgba(235, 235, 245, 0.7);
+    --sys-separator: rgba(84, 84, 88, 0.8);
+    --sys-separator-strong: rgba(84, 84, 88, 0.9);
+  }
+  html.light-theme {
+    --sys-label-2: rgba(60, 60, 67, 0.8);
+    --sys-label-3: rgba(60, 60, 67, 0.7);
+    --sys-separator: rgba(60, 60, 67, 0.5);
+    --sys-separator-strong: rgba(60, 60, 67, 0.7);
+  }
+}

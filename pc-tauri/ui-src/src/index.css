@@ -3,51 +3,11 @@
 @tailwind utilities;
 
 /* ============================================================
-   VANTA 桌面端 · 设计令牌（0.12.0 React 重写）
-   实色 macOS 应用式：无壁纸、无毛玻璃，靠层次与描边出质感
+   VANTA 桌面端 · 基础层（0.13.0 设计重构）
+   设计令牌：实色 macOS 应用式；层级只靠「窗口底 / 内容面 / 填充」三级，
+   不叠多层卡片、不加装饰性光斑、不做假的玻璃高光。
+   颜色/字号/圆角/间距全部来自 styles/tokens.css 的 --sys-* 令牌。
    ============================================================ */
-
-:root {
-  --window-bg: #141519;
-  --sidebar-bg: #1a1b20;
-  --surface-1: #1e2027;
-  --surface-2: #26282f;
-  --surface-hover: #2f3139;
-  --border-color: rgba(255, 255, 255, 0.075);
-  --border-strong: rgba(255, 255, 255, 0.13);
-  --text-primary: #f4f5f7;
-  --text-secondary: #a2a8b4;
-  --text-muted: #6b7280;
-  --accent-blue: #0a84ff;
-  --accent-blue-hover: #2b95ff;
-  --accent-blue-soft: rgba(10, 132, 255, 0.15);
-  --ok: #30d158;
-  --warn: #ff9f0a;
-  --danger: #ff453a;
-  --switch-off: #3a3d46;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px -12px rgba(0, 0, 0, 0.6);
-}
-
-html.light-theme {
-  --window-bg: #f5f6f8;
-  --sidebar-bg: #eceef2;
-  --surface-1: #ffffff;
-  --surface-2: #f1f2f5;
-  --surface-hover: #e8eaef;
-  --border-color: rgba(0, 0, 0, 0.075);
-  --border-strong: rgba(0, 0, 0, 0.13);
-  --text-primary: #15171c;
-  --text-secondary: #5d636e;
-  --text-muted: #8a909b;
-  --accent-blue: #007aff;
-  --accent-blue-hover: #0066d6;
-  --accent-blue-soft: rgba(0, 122, 255, 0.11);
-  --ok: #248a3d;
-  --warn: #b25000;
-  --danger: #d70015;
-  --switch-off: #d5d8de;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.05), 0 10px 28px -18px rgba(0, 0, 0, 0.3);
-}
 
 * {
   box-sizing: border-box;
@@ -62,15 +22,17 @@ body,
 
 body {
   background: transparent;
-  color: var(--text-primary);
+  color: var(--sys-label);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI',
     'PingFang SC', 'Microsoft YaHei UI', sans-serif;
-  font-size: 13px;
+  font-size: var(--sys-text-body);
+  line-height: var(--sys-text-body-lh);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
   user-select: none;
   cursor: default;
+  font-feature-settings: 'tnum' 0;
 }
 
 input,
@@ -79,35 +41,39 @@ textarea {
 }
 
 ::selection {
-  background: var(--accent-blue-soft);
-  color: var(--text-primary);
+  background: var(--sys-accent-soft);
+  color: var(--sys-label);
 }
 
-/* 细滚动条，悬停才明显 */
+/* 细滚动条：静止不可见，悬停才显现（HIG：滚动条不抢注意力） */
 ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: transparent;
   border-radius: 8px;
-  border: 2px solid transparent;
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--sys-separator-strong);
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
+  background: var(--sys-label-3);
   background-clip: padding-box;
 }
 
 /* 窗口圆角与描边：macOS 无边框窗口 */
 .app-frame {
-  border-radius: 12px;
+  border-radius: var(--sys-r-lg);
   overflow: hidden;
-  background: var(--window-bg);
-  border: 0.5px solid var(--border-strong);
+  background: var(--sys-bg-window);
+  border: 0.5px solid var(--sys-separator-strong);
 }
 html.window-max .app-frame {
   border-radius: 0;
@@ -121,24 +87,77 @@ html.window-max .app-frame {
   -webkit-app-region: no-drag;
 }
 
-/* 键盘焦点环 */
+/* 键盘焦点环：只在键盘导航时出现，命中区外扩不裁切 */
 :focus-visible {
-  outline: 2px solid var(--accent-blue);
-  outline-offset: 1px;
-  border-radius: 6px;
+  outline: 2px solid var(--sys-accent);
+  outline-offset: 2px;
+  border-radius: var(--sys-r-sm);
+}
+html.light-theme :focus-visible {
+  outline-color: var(--sys-accent);
 }
 
 input:focus,
-select:focus {
+select:focus,
+textarea:focus {
   outline: none;
 }
 
-/* 数字等宽，仪表盘跳动不抖动 */
+/* 数字等宽，仪表盘跳动不抖 */
 .tnum {
   font-variant-numeric: tabular-nums;
+}
+
+/* 键盘可读但视觉隐藏（给图标按钮补标签用） */
+.sr-only-focusable:not(:focus):not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* CDP / e2e 断言用的稳定属性 */
 [data-testid] {
   scroll-margin-top: 8px;
 }
+
+/* 页面入场：只做位移 6px + 淡入，320ms 缓出 */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 分段控件的滑块过渡（Segmented 用） */
+.segmented-thumb {
+  transition: transform var(--sys-dur-base) var(--sys-ease-standard);
+}
+
+/* v0.14 层次：窗口底一层极淡氛围光，只在滚动容器上，不落在任何卡片内 */
+.page-ambient {
+  background-image: var(--sys-ambient);
+  background-repeat: no-repeat;
+}
+
+/* 材质工具类修正
+ * Tailwind 生成的是 `--tw-backdrop-blur: blur(var(--sys-mat-blur))`，而我们的令牌
+ * 本身就是 `saturate(180%) blur(24px)` 复合值，再包一层 blur() 会变成非法值——
+ * 浏览器把整条 backdrop-filter 丢弃，材质等于没生效（实测 computed 为 none）。
+ * 这里直接给完整声明覆盖生成的规则（同特异性、源顺序在后）。 */
+.backdrop-blur-mat {
+  -webkit-backdrop-filter: var(--sys-mat-blur);
+  backdrop-filter: var(--sys-mat-blur);
+}
+
+.backdrop-blur-matThin {
+  -webkit-backdrop-filter: var(--sys-mat-blur-thin);
+  backdrop-filter: var(--sys-mat-blur-thin);
+}
+

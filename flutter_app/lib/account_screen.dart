@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ui/adaptive.dart';
+import 'design/vanta_tokens.dart';
 
 import 'main.dart' show VantaController, VantaPalette, VantaThemeController;
 
@@ -504,7 +505,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     Expanded(
                       child: Text(
                         _err,
-                        style: TextStyle(fontSize: 12.5, height: 1.4, color: p.danger),
+                        style: TextStyle(fontSize: VantaType.caption1, height: 1.4, color: p.danger),
                       ),
                     ),
                   ],
@@ -528,7 +529,7 @@ class _AccountScreenState extends State<AccountScreen> {
             Expanded(
               child: Text(
                 '密码只用于换取 7 天有效的 token，服务地址内置（$apiBase）。',
-                style: TextStyle(fontSize: 11.5, height: 1.45, color: p.textMuted),
+                style: TextStyle(fontSize: VantaType.caption2, height: 1.45, color: p.textMuted),
               ),
             ),
           ],
@@ -544,7 +545,7 @@ class _AccountScreenState extends State<AccountScreen> {
         t,
         textAlign: TextAlign.center,
         style: TextStyle(
-          fontSize: 13.5,
+          fontSize: VantaType.footnote,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           color: selected ? p.textPrimary : p.textSecondary,
         ),
@@ -704,13 +705,13 @@ class _AccountScreenState extends State<AccountScreen> {
                 const SizedBox(height: 10),
                 Text(
                   _devicesLoading ? '正在读取设备列表…' : '账号下还没有设备',
-                  style: TextStyle(fontSize: 13.5, color: p.textSecondary),
+                  style: TextStyle(fontSize: VantaType.footnote, color: p.textSecondary),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   '在被控的手机或电脑上打开 VANTA 并开启被控服务，就会出现在这里。',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11.5, height: 1.45, color: p.textMuted),
+                  style: TextStyle(fontSize: VantaType.caption2, height: 1.45, color: p.textMuted),
                 ),
               ],
             ),
@@ -735,7 +736,7 @@ class _AccountScreenState extends State<AccountScreen> {
         const SizedBox(height: 10),
         Text(
           '点设备直接连；长按可改名或从账号里删除。',
-          style: TextStyle(fontSize: 11.5, color: p.textMuted),
+          style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted),
         ),
 
         const SizedBox(height: 22),
@@ -809,7 +810,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     '${code.isEmpty ? '' : ' · 验证码 $code'}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                    style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted),
                   ),
                 ],
               ),
@@ -931,7 +932,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: VantaType.subhead,
                     fontWeight: FontWeight.w500,
                     color: p.textPrimary,
                   ),
@@ -940,7 +941,7 @@ class _AccountScreenState extends State<AccountScreen> {
                   const SizedBox(height: 3),
                   Text(
                     subtitle,
-                    style: TextStyle(fontSize: 11.5, height: 1.35, color: p.textMuted),
+                    style: TextStyle(fontSize: VantaType.caption2, height: 1.35, color: p.textMuted),
                   ),
                 ],
                 if (value != null) ...[
@@ -987,7 +988,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 Text(
                   '被控验证码',
                   style: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: VantaType.subhead,
                     fontWeight: FontWeight.w500,
                     color: p.textPrimary,
                   ),
@@ -995,7 +996,7 @@ class _AccountScreenState extends State<AccountScreen> {
                 const SizedBox(height: 2),
                 Text(
                   '对方连本机时需要',
-                  style: TextStyle(fontSize: 11.5, color: p.textMuted),
+                  style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted),
                 ),
               ],
             ),
@@ -1046,7 +1047,7 @@ class _AccountScreenState extends State<AccountScreen> {
             : Text(
                 label,
                 style: const TextStyle(
-                  fontSize: 15.5,
+                  fontSize: VantaType.callout,
                   fontWeight: FontWeight.w600,
                   color: Colors.white,
                 ),

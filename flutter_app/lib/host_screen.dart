@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ui/adaptive.dart';
+import 'design/vanta_tokens.dart';
 
 import 'main.dart' show VantaController, VantaPalette, VantaThemeController;
 
@@ -356,7 +357,7 @@ class _HostScreenState extends State<HostScreen> {
         Text(
           '首次启动会弹 root 授权，请选择「允许」并勾选记住。\n'
           '服务运行期间可锁屏/切后台，通知栏常驻显示是否正在被控制。',
-          style: TextStyle(fontSize: 11.5, color: p.textMuted, height: 1.5),
+          style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted, height: 1.5),
         ),
       ],
     );
@@ -393,7 +394,7 @@ class _HostScreenState extends State<HostScreen> {
                 const Spacer(),
                 Text(
                   expired ? '已过期 · 点按重新生效' : '点按复制',
-                  style: TextStyle(fontSize: 11.5, color: expired ? p.danger : p.textMuted),
+                  style: TextStyle(fontSize: VantaType.caption2, color: expired ? p.danger : p.textMuted),
                 ),
               ],
             ),
@@ -424,7 +425,7 @@ class _HostScreenState extends State<HostScreen> {
               Text(
                 '该 PIN 由账号验证码下发，桌面端「我的设备」可以直接连',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted),
               ),
             ],
           ],
@@ -505,7 +506,7 @@ class _HostScreenState extends State<HostScreen> {
         const SizedBox(height: 6),
         Text(
           '传输方式改在首页「允许控制本机」卡片里选择，当前：${(st['modeText'] ?? '—').toString()}',
-          style: TextStyle(fontSize: 10.5, color: p.textMuted, height: 1.5),
+          style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted, height: 1.5),
         ),
         if (showLan) ...[
           const SizedBox(height: 14),
@@ -551,7 +552,7 @@ class _HostScreenState extends State<HostScreen> {
           Text(
             fp.isEmpty ? '尚未记录中继证书指纹（首次连接自动记住）' : '证书指纹\n$fp',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: VantaType.caption2,
               fontFamily: 'monospace',
               color: p.textMuted,
               height: 1.45,
@@ -600,7 +601,7 @@ class _HostScreenState extends State<HostScreen> {
                     ? 'PIN 由账号验证码决定，可在「账号」页刷新'
                     : '已改为随机 PIN');
               },
-              child: Text('随机', style: TextStyle(fontSize: 12.5, color: p.accent)),
+              child: Text('随机', style: TextStyle(fontSize: VantaType.caption1, color: p.accent)),
             ),
           ],
         ),
@@ -624,9 +625,9 @@ class _HostScreenState extends State<HostScreen> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text('PIN 有效期', style: TextStyle(fontSize: 13.5, color: p.textPrimary)),
+                  child: Text('PIN 有效期', style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary)),
                 ),
-                Text(ttlLabel, style: TextStyle(fontSize: 12.5, color: p.accent)),
+                Text(ttlLabel, style: TextStyle(fontSize: VantaType.caption1, color: p.accent)),
                 const SizedBox(width: 4),
                 Icon(CupertinoIcons.chevron_forward, size: 13, color: p.textMuted),
               ],
@@ -735,7 +736,7 @@ class _HostScreenState extends State<HostScreen> {
             child: Text(
               log.isEmpty ? '暂无日志 · 启动服务后这里会打印连接、编码、中继状态' : log,
               style: const TextStyle(
-                fontSize: 10.5,
+                fontSize: VantaType.caption2,
                 height: 1.5,
                 fontFamily: 'monospace',
                 color: Color(0xFF9EA4B0),
@@ -764,7 +765,7 @@ class _HostScreenState extends State<HostScreen> {
                   await _call('hostClearFiles');
                   _toast('已清空接收记录');
                 },
-                child: Text('清空', style: TextStyle(fontSize: 12.5, color: p.textSecondary)),
+                child: Text('清空', style: TextStyle(fontSize: VantaType.caption1, color: p.textSecondary)),
               ),
           ],
         ),
@@ -773,7 +774,7 @@ class _HostScreenState extends State<HostScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               '还没有收到文件 · 控制端「更多 → 发送文件」可推送',
-              style: TextStyle(fontSize: 12.5, color: p.textMuted),
+              style: TextStyle(fontSize: VantaType.caption1, color: p.textMuted),
             ),
           )
         else
@@ -804,19 +805,19 @@ class _HostScreenState extends State<HostScreen> {
                     (f['name'] ?? '').toString(),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13.5, color: p.textPrimary),
+                    style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     '${f['sizeText'] ?? ''} · 点按复制路径',
-                    style: TextStyle(fontSize: 10.5, color: p.textMuted),
+                    style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted),
                   ),
                 ],
               ),
             ),
             Text(
               _whenText(_int(f['at'], 0)),
-              style: TextStyle(fontSize: 10.5, color: p.textMuted),
+              style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted),
             ),
           ],
         ),
@@ -864,7 +865,7 @@ class _HostScreenState extends State<HostScreen> {
                   : Text(
                       running ? '停止被控服务' : '启动被控服务',
                       style: TextStyle(
-                        fontSize: 15.5,
+                        fontSize: VantaType.callout,
                         fontWeight: FontWeight.w700,
                         color: running ? p.danger : Colors.white,
                       ),
@@ -918,7 +919,7 @@ class _HostScreenState extends State<HostScreen> {
         Text(
           '没 root 也能被控：开启无障碍服务（模拟触摸/按键）+ 允许投屏（采集画面）。'
           '两项各开一次，之后每次连接都走它们，不需要 ADB。',
-          style: TextStyle(fontSize: 11.5, color: p.textMuted, height: 1.5),
+          style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted, height: 1.5),
         ),
       ],
       const SizedBox(height: 10),
@@ -965,7 +966,7 @@ class _HostScreenState extends State<HostScreen> {
             const SizedBox(width: 6),
             Text(
               text,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.textPrimary),
+              style: TextStyle(fontSize: VantaType.caption1, fontWeight: FontWeight.w600, color: p.textPrimary),
             ),
           ],
         ),
@@ -989,7 +990,7 @@ class _HostScreenState extends State<HostScreen> {
   Widget _cardTitle(String t, VantaPalette p) {
     return Text(
       t,
-      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.textPrimary),
+      style: TextStyle(fontSize: VantaType.subhead, fontWeight: FontWeight.w700, color: p.textPrimary),
     );
   }
 
@@ -998,7 +999,7 @@ class _HostScreenState extends State<HostScreen> {
       padding: const EdgeInsets.symmetric(vertical: 11),
       child: Row(
         children: [
-          Text(k, style: TextStyle(fontSize: 13.5, color: p.textSecondary)),
+          Text(k, style: TextStyle(fontSize: VantaType.footnote, color: p.textSecondary)),
           const Spacer(),
           Flexible(
             child: Text(
@@ -1025,7 +1026,7 @@ class _HostScreenState extends State<HostScreen> {
   Widget _fieldLabel(String t, VantaPalette p) {
     return Padding(
       padding: const EdgeInsets.only(left: 2, bottom: 6),
-      child: Text(t, style: TextStyle(fontSize: 11.5, color: p.textMuted)),
+      child: Text(t, style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted)),
     );
   }
 
@@ -1046,9 +1047,9 @@ class _HostScreenState extends State<HostScreen> {
         LengthLimitingTextInputFormatter(maxLen),
       ],
       placeholder: hint,
-      placeholderStyle: TextStyle(fontSize: 13.5, color: p.textMuted),
+      placeholderStyle: TextStyle(fontSize: VantaType.footnote, color: p.textMuted),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      style: TextStyle(fontSize: 13.5, color: p.textPrimary),
+      style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary),
       cursorColor: p.accent,
       decoration: BoxDecoration(
         color: p.cardElevated,
@@ -1075,9 +1076,9 @@ class _HostScreenState extends State<HostScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: TextStyle(fontSize: 13.5, color: p.textPrimary)),
+                Text(title, style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary)),
                 const SizedBox(height: 2),
-                Text(sub, style: TextStyle(fontSize: 10.5, color: p.textMuted, height: 1.4)),
+                Text(sub, style: TextStyle(fontSize: VantaType.caption2, color: p.textMuted, height: 1.4)),
               ],
             ),
           ),

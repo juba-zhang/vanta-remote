@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'vanta_liquid_dock.dart';
+import 'design/vanta_tokens.dart';
+import 'dashboard_screen.dart';
 import 'motion/route_motion.dart';
 import 'motion/tab_cross_fade.dart';
 import 'account_screen.dart';
@@ -286,24 +288,49 @@ class VantaController extends ChangeNotifier {
   }
 }
 
-// ==================== 色彩令牌 ====================
+// ==================== 色彩令牌（委托 design/vanta_tokens.dart）====================
 
+/// 兼容层：旧代码大量使用 `p.bg` / `p.textPrimary` 等命名，这里全部委托给
+/// `VantaTokens`，避免一次性改动 2000 行；新代码请直接用 `VantaTokens` /
+/// `VantaType` / `VantaRadius` / `VantaSpace`。
 class VantaPalette {
   final bool isDark;
   const VantaPalette(this.isDark);
 
-  Color get bg => isDark ? const Color(0xFF000000) : const Color(0xFFF2F2F7);
-  Color get card => isDark ? const Color(0xFF1C1D22) : const Color(0xFFFFFFFF);
-  Color get cardElevated => isDark ? const Color(0xFF25272E) : const Color(0xFFEEF1F7);
-  Color get border => isDark ? const Color(0x18FFFFFF) : const Color(0x140F172A);
-  Color get textPrimary => isDark ? const Color(0xFFF5F6F8) : const Color(0xFF14171F);
-  Color get textSecondary => isDark ? const Color(0xFF9EA4B0) : const Color(0xFF535B6B);
-  Color get textMuted => isDark ? const Color(0xFF686E7A) : const Color(0xFF8A93A4);
-  Color get accent => isDark ? const Color(0xFF397EFF) : const Color(0xFF007AFF);
-  Color get accentSoft => isDark ? const Color(0x28397EFF) : const Color(0x1A007AFF);
-  Color get success => const Color(0xFF34C759);
-  Color get danger => const Color(0xFFFF453A);
+  VantaTokens get t => VantaTokens.of(isDark);
+
+  // —— 新语义名 ——
+  Color get label => t.label;
+  Color get label2 => t.label2;
+  Color get label3 => t.label3;
+  Color get fill1 => t.fill1;
+  Color get fill2 => t.fill2;
+  Color get fill3 => t.fill3;
+  Color get separator => t.separator;
+  Color get separatorStrong => t.separatorStrong;
+  Color get accentFill => t.accentFill;
+  Color get accentText => t.accentText;
+  Color get ok => t.ok;
+  Color get warn => t.warn;
+  Color get dangerSoft => t.dangerSoft;
+  Color get okSoft => t.okSoft;
+  Color get warnSoft => t.warnSoft;
+  Color get switchOff => t.switchOff;
+
+  // —— 旧语义名（保留，逐步废弃）——
+  Color get bg => t.bg;
+  Color get card => t.card;
+  Color get cardElevated => t.fill1;
+  Color get border => t.separator;
+  Color get textPrimary => t.label;
+  Color get textSecondary => t.label2;
+  Color get textMuted => t.label3;
+  Color get accent => t.accent;
+  Color get accentSoft => t.accentSoft;
+  Color get success => t.ok;
+  Color get danger => t.danger;
 }
+
 
 // ==================== 应用入口 ====================
 
@@ -560,585 +587,14 @@ class _DashboardTab extends StatefulWidget {
 }
 
 class _DashboardTabState extends State<_DashboardTab> {
-  final TextEditingController _idCtrl = TextEditingController();
-  final TextEditingController _pinCtrl = TextEditingController();
-  bool _showPinField = false;
-
   @override
-  void dispose() {
-    _idCtrl.dispose();
-    _pinCtrl.dispose();
-    super.dispose();
-  }
-
-  void _copy(String text, String tip) {
-    if (text.isEmpty || text == '—' || text == '------') {
-      widget.onToast('暂无可复制内容，请先登录或启动被控服务');
-      return;
-    }
-    Clipboard.setData(ClipboardData(text: text));
-    HapticFeedback.lightImpact();
-    widget.onToast(tip);
-  }
-
-  /// 传输方式分段控件的段标签
-  Widget _segLabel(String text, bool selected, VantaPalette p) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: selected ? p.textPrimary : p.textSecondary,
-          ),
-        ),
+  Widget build(BuildContext context) => VantaDashboardTab(
+        isDark: widget.palette.isDark,
+        ctrl: widget.ctrl,
+        onToast: widget.onToast,
+        onSwitchTab: widget.onSwitchTab,
       );
-
-  @override
-  Widget build(BuildContext context) {
-    final p = widget.palette;
-    final ctrl = widget.ctrl;
-
-    return RefreshIndicator(
-      onRefresh: ctrl.syncNativeState,
-      color: p.accent,
-      child: ListView(
-        padding: VantaAdaptive.pageInsets(
-          context,
-          top: MediaQuery.of(context).padding.top + 12,
-          bottom: 44,
-        ),
-        children: [
-          // 顶部导航栏：品牌标题 + 账号状态胶囊 + 主题切换
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF397EFF), Color(0xFF0055D4)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Icon(CupertinoIcons.shield_lefthalf_fill, color: Colors.white, size: 19),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'VANTA Remote',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    'ChaCha20-Poly1305 端到端加密',
-                    style: TextStyle(fontSize: 11, color: p.textMuted),
-                  ),
-                ],
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 18),
-
-          // 两张主卡片：平板横屏并排，手机上下排（2.5.0 平板适配）
-          VantaSplitRow(
-            first: _connectCard(p, ctrl),
-            second: _hostCard(p, ctrl),
-          ),
-
-          const SizedBox(height: 14),
-
-          // 快捷遥测指标条
-          Row(
-            children: [
-              Expanded(
-                child: _MetricTile(
-                  palette: p,
-                  label: '在线节点',
-                  value: '${ctrl.devices.where((d) => d.online).length}',
-                  unit: '/ ${ctrl.devices.length} 台',
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _MetricTile(
-                  palette: p,
-                  label: '硬件解码',
-                  value: ctrl.codecIndex == 1 ? 'H.265' : 'H.264',
-                  unit: '零拷贝',
-                ),
-              ),
-            ],
-          ),
-
-          // 最近连接记录
-          if (ctrl.recents.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '最近连接',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => widget.onSwitchTab(1),
-                  child: Text(
-                    '全部设备 →',
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.accent),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ...ctrl.recents.take(3).map(
-                  (rec) => Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: p.card,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: p.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: p.accentSoft,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(CupertinoIcons.desktopcomputer, size: 18, color: p.accent),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                rec.name,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                '${rec.id.substring(0, min(12, rec.id.length))}… · ${rec.timeLabel}',
-                                style: TextStyle(fontSize: 11.5, color: p.textMuted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => ctrl.connectToTarget(deviceId: rec.id, deviceName: rec.name),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: p.accentSoft,
-                            foregroundColor: p.accent,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          child: const Text('重连', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-          ],
-        ],
-      ),
-    );
-  }
-  /// 「控制远程设备」主卡片（2.5.0：抽成方法，平板横屏与「允许控制本机」并排）。
-  Widget _connectCard(VantaPalette p, VantaController ctrl) {
-    return Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: p.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '控制远程设备',
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () => setState(() => _showPinField = !_showPinField),
-                  child: Text(
-                    _showPinField ? '收起验证码' : '+ 填 6 位验证码',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: p.accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '输入伙伴设备识别码，硬件解码低延迟接管屏幕',
-              style: TextStyle(fontSize: 12, color: p.textSecondary),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              decoration: BoxDecoration(
-                color: p.cardElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: p.border),
-              ),
-              child: TextField(
-                controller: _idCtrl,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.w600,
-                  color: p.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  hintText: '粘贴或输入对方设备识别码...',
-                  hintStyle: TextStyle(fontSize: 13, color: p.textMuted, fontFamily: null),
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                  suffixIcon: IconButton(
-                    icon: Icon(CupertinoIcons.doc_on_clipboard, size: 18, color: p.textSecondary),
-                    tooltip: '粘贴识别码',
-                    onPressed: () async {
-                      final data = await Clipboard.getData(Clipboard.kTextPlain);
-                      if (data?.text != null && data!.text!.trim().isNotEmpty) {
-                        _idCtrl.text = data.text!.trim();
-                        widget.onToast('已从剪贴板粘贴识别码');
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ),
-            if (_showPinField) ...[
-              const SizedBox(height: 10),
-              Container(
-                decoration: BoxDecoration(
-                  color: p.cardElevated,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: p.border),
-                ),
-                child: TextField(
-                  controller: _pinCtrl,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontFamily: 'monospace',
-                    letterSpacing: 3,
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: '输入 6 位动态验证码（同账号可留空）',
-                    hintStyle: TextStyle(
-                      fontSize: 12.5,
-                      letterSpacing: 0,
-                      color: p.textMuted,
-                      fontFamily: null,
-                    ),
-                    border: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              height: 46,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  final target = _idCtrl.text.trim();
-                  if (target.isEmpty) {
-                    widget.onToast('请先输入对方设备识别码');
-                    return;
-                  }
-                  HapticFeedback.mediumImpact();
-                  ctrl.connectToTarget(
-                    deviceId: target,
-                    pin: _pinCtrl.text.trim(),
-                  );
-                },
-                icon: const Icon(CupertinoIcons.arrow_right_circle_fill, size: 18),
-                label: const Text(
-                  '立即发起连接',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: p.accent,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-  }
-
-  /// 「允许控制本机」主卡片。
-  Widget _hostCard(VantaPalette p, VantaController ctrl) {
-    return Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: p.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '允许控制本机',
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
-                          color: p.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        ctrl.hostRunning ? '被控守护运行中 · 等待远程连接' : '服务未启动 · 点击右侧开关开启',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: ctrl.hostRunning ? p.success : p.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                CupertinoSwitch(
-                  value: ctrl.hostRunning,
-                  activeColor: p.accent,
-                  onChanged: (_) async {
-                    HapticFeedback.lightImpact();
-                    await ctrl.toggleHostService();
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            // 本机设备识别码栏
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              decoration: BoxDecoration(
-                color: p.cardElevated,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('本机设备识别码', style: TextStyle(fontSize: 11, color: p.textMuted)),
-                        const SizedBox(height: 2),
-                        Text(
-                          ctrl.localDeviceId,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontFamily: 'monospace',
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: Icon(CupertinoIcons.doc_on_doc, size: 17, color: p.accent),
-                    onPressed: () => _copy(ctrl.localDeviceId, '已复制本机完整识别码'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 10),
-            // 6 位动态验证码栏
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: p.cardElevated,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('6 位安全验证码', style: TextStyle(fontSize: 11, color: p.textMuted)),
-                      const SizedBox(height: 2),
-                      Text(
-                        ctrl.hostRunning ? ctrl.verifyCode : '未启动',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontFamily: 'monospace',
-                          letterSpacing: 2.5,
-                          fontWeight: FontWeight.w700,
-                          color: ctrl.hostRunning ? p.accent : p.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      ctrl.refreshVerifyCode();
-                      widget.onToast('已生成新的动态验证码');
-                    },
-                    icon: Icon(CupertinoIcons.refresh, size: 14, color: p.textSecondary),
-                    label: Text('刷新', style: TextStyle(fontSize: 12, color: p.textSecondary)),
-                  ),
-                  TextButton.icon(
-                    onPressed: () {
-                      if (ctrl.localDeviceId == '—') {
-                        widget.onToast('请先登录账号获取本机识别码');
-                        return;
-                      }
-                      final invite =
-                          'VANTA 远程协助邀请\n设备识别码：${ctrl.localDeviceId}\n验证码：${ctrl.verifyCode}';
-                      _copy(invite, '已复制识别码与验证码，可直接发送');
-                    },
-                    icon: Icon(CupertinoIcons.share, size: 14, color: p.accent),
-                    label: Text('分享邀请', style: TextStyle(fontSize: 12, color: p.accent)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            // 传输方式（2.4.11 起从「高级被控」页挪到这里，首页直接可选）
-            Row(
-              children: [
-                Text(
-                  '传输方式',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.textPrimary,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  ctrl.hostMode == 'lan'
-                      ? '仅局域网直连'
-                      : (ctrl.hostMode == 'relay' ? '公网中继' : '局域网优先，失败走中继'),
-                  style: TextStyle(fontSize: 11.5, color: p.accent),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              child: CupertinoSlidingSegmentedControl<int>(
-                groupValue: ctrl.hostMode == 'lan' ? 1 : (ctrl.hostMode == 'relay' ? 2 : 0),
-                backgroundColor: p.cardElevated,
-                thumbColor: p.card,
-                padding: const EdgeInsets.all(2),
-                children: {
-                  0: _segLabel('自动', ctrl.hostMode == 'auto', p),
-                  1: _segLabel('局域网', ctrl.hostMode == 'lan', p),
-                  2: _segLabel('中继', ctrl.hostMode == 'relay', p),
-                },
-                onValueChanged: (v) {
-                  if (v == null) return;
-                  HapticFeedback.selectionClick();
-                  ctrl.setHostMode(v == 1 ? 'lan' : (v == 2 ? 'relay' : 'auto'));
-                },
-              ),
-            ),
-          ],
-        ),
-      );
-  }
-
 }
-
-class _MetricTile extends StatelessWidget {
-  final VantaPalette palette;
-  final String label;
-  final String value;
-  final String unit;
-
-  const _MetricTile({
-    required this.palette,
-    required this.label,
-    required this.value,
-    required this.unit,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: palette.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(fontSize: 11, color: palette.textSecondary)),
-          const SizedBox(height: 5),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: palette.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 1),
-          Text(
-            unit,
-            style: TextStyle(fontSize: 10.5, color: palette.textMuted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ==================== TAB 2: 我的设备 ====================
 
 class _DevicesTab extends StatefulWidget {
@@ -1258,7 +714,7 @@ class _DevicesTabState extends State<_DevicesTab> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: p.card,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(VantaRadius.md),
                   border: Border.all(color: p.border),
                 ),
                 child: Column(
@@ -1271,7 +727,7 @@ class _DevicesTabState extends State<_DevicesTab> {
                           height: 42,
                           decoration: BoxDecoration(
                             color: dev.online ? p.accentSoft : p.cardElevated,
-                            borderRadius: BorderRadius.circular(13),
+                            borderRadius: BorderRadius.circular(VantaRadius.sm),
                           ),
                           child: Icon(
                             dev.os.toLowerCase().contains('android')
@@ -1327,7 +783,7 @@ class _DevicesTabState extends State<_DevicesTab> {
                               Text(
                                 dev.online ? '${dev.pingMs}ms' : '离线',
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: VantaType.caption2,
                                   fontWeight: FontWeight.w600,
                                   color: dev.online ? p.success : p.textMuted,
                                 ),
@@ -1366,7 +822,7 @@ class _DevicesTabState extends State<_DevicesTab> {
                               ),
                               child: Text(
                                 dev.online ? '连接桌面' : '设备离线',
-                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                                style: const TextStyle(fontSize: VantaType.footnote, fontWeight: FontWeight.w600),
                               ),
                             ),
                           ),
@@ -1390,7 +846,7 @@ class _DevicesTabState extends State<_DevicesTab> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            child: const Text('仅观看', style: TextStyle(fontSize: 12.5)),
+                            child: const Text('仅观看', style: TextStyle(fontSize: VantaType.caption1)),
                           ),
                         ),
                       ],
@@ -1455,7 +911,7 @@ class _EmptyStateCard extends StatelessWidget {
           Text(
             subtitle,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, height: 1.5, color: palette.textSecondary),
+            style: TextStyle(fontSize: VantaType.caption1, height: 1.5, color: palette.textSecondary),
           ),
           const SizedBox(height: 18),
           ElevatedButton(
@@ -1467,7 +923,7 @@ class _EmptyStateCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
-            child: Text(actionLabel, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+            child: Text(actionLabel, style: const TextStyle(fontSize: VantaType.footnote, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -1627,7 +1083,7 @@ class _SettingsTabState extends State<_SettingsTab> {
             padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
             decoration: BoxDecoration(
               color: p.card,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(VantaRadius.md),
               border: Border.all(color: p.border),
             ),
             child: Row(
@@ -1637,7 +1093,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                   height: 38,
                   decoration: BoxDecoration(
                     color: p.accentSoft,
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(VantaRadius.sm),
                   ),
                   child: Icon(CupertinoIcons.bolt_horizontal_circle_fill, size: 20, color: p.accent),
                 ),
@@ -1648,14 +1104,14 @@ class _SettingsTabState extends State<_SettingsTab> {
                     children: [
                       Text(
                         '高级被控',
-                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.textPrimary),
+                        style: TextStyle(fontSize: VantaType.subhead, fontWeight: FontWeight.w700, color: p.textPrimary),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         ctrl.hostRunning
                             ? '被控服务运行中 · 验证码 ${ctrl.verifyCode}'
                             : 'Root 注入、权限与网络端口等被控端设置',
-                        style: TextStyle(fontSize: 11.5, color: p.textSecondary),
+                        style: TextStyle(fontSize: VantaType.caption2, color: p.textSecondary),
                       ),
                     ],
                   ),
@@ -1673,13 +1129,13 @@ class _SettingsTabState extends State<_SettingsTab> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: p.card,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(VantaRadius.md),
             border: Border.all(color: p.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('中继服务器节点', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.textPrimary)),
+              Text('中继服务器节点', style: TextStyle(fontSize: VantaType.subhead, fontWeight: FontWeight.w700, color: p.textPrimary)),
               const SizedBox(height: 4),
               Text('跨网穿透控制时通过 TLS 加密中继转发流量', style: TextStyle(fontSize: 12, color: p.textSecondary)),
               const SizedBox(height: 12),
@@ -1689,7 +1145,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     flex: 3,
                     child: TextField(
                       controller: _hostCtrl,
-                      style: TextStyle(fontSize: 13.5, fontFamily: 'monospace', color: p.textPrimary),
+                      style: TextStyle(fontSize: VantaType.footnote, fontFamily: 'monospace', color: p.textPrimary),
                       decoration: InputDecoration(
                         labelText: '中继 IP 或域名',
                         labelStyle: TextStyle(fontSize: 12, color: p.textMuted),
@@ -1708,7 +1164,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     child: TextField(
                       controller: _portCtrl,
                       keyboardType: TextInputType.number,
-                      style: TextStyle(fontSize: 13.5, fontFamily: 'monospace', color: p.textPrimary),
+                      style: TextStyle(fontSize: VantaType.footnote, fontFamily: 'monospace', color: p.textPrimary),
                       decoration: InputDecoration(
                         labelText: '端口',
                         labelStyle: TextStyle(fontSize: 12, color: p.textMuted),
@@ -1736,7 +1192,7 @@ class _SettingsTabState extends State<_SettingsTab> {
                     backgroundColor: p.accent,
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(VantaRadius.sm)),
                   ),
                   child: const Text('保存网络配置', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                 ),
@@ -1752,18 +1208,18 @@ class _SettingsTabState extends State<_SettingsTab> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: p.card,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(VantaRadius.md),
             border: Border.all(color: p.border),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('视频解码与交互', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: p.textPrimary)),
+              Text('视频解码与交互', style: TextStyle(fontSize: VantaType.subhead, fontWeight: FontWeight.w700, color: p.textPrimary)),
               const SizedBox(height: 14),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('首选视频编码器', style: TextStyle(fontSize: 13.5, color: p.textPrimary)),
+                  Text('首选视频编码器', style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary)),
                   CupertinoSlidingSegmentedControl<int>(
                     groupValue: ctrl.codecIndex,
                     children: const {
@@ -1784,9 +1240,9 @@ class _SettingsTabState extends State<_SettingsTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('外观主题模式', style: TextStyle(fontSize: 13.5, color: p.textPrimary)),
+                        Text('外观主题模式', style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary)),
                         Text(widget.themeCtrl.isDark ? '当前：高级石墨黑' : '当前：柔和冷白',
-                            style: TextStyle(fontSize: 11.5, color: p.textSecondary)),
+                            style: TextStyle(fontSize: VantaType.caption2, color: p.textSecondary)),
                       ],
                     ),
                   ),
@@ -1805,9 +1261,9 @@ class _SettingsTabState extends State<_SettingsTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('会话结束后自动锁屏', style: TextStyle(fontSize: 13.5, color: p.textPrimary)),
+                        Text('会话结束后自动锁屏', style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary)),
                         Text('被控端断开连接时自动保护屏幕隐私',
-                            style: TextStyle(fontSize: 11.5, color: p.textSecondary)),
+                            style: TextStyle(fontSize: VantaType.caption2, color: p.textSecondary)),
                       ],
                     ),
                   ),
@@ -1959,7 +1415,7 @@ class _ProfileTab extends StatelessWidget {
                       foregroundColor: p.accent,
                       side: BorderSide(color: p.accent.withOpacity(0.45)),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
+                        borderRadius: BorderRadius.circular(VantaRadius.sm),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 14),
                     ),
@@ -1987,7 +1443,7 @@ class _ProfileTab extends StatelessWidget {
                         '已同步 ${ctrl.devices.length} 台设备 · '
                         '${ctrl.devices.where((d) => d.online).length} 台在线',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: VantaType.caption1,
                           color: p.textSecondary,
                         ),
                       ),

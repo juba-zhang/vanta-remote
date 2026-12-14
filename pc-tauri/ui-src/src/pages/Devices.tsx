@@ -1,4 +1,8 @@
-/* 设备：账号下全部终端，筛选 / 连接 / 改名 / 删除 */
+/* 设备：账号下全部终端，筛选 / 连接 / 改名 / 删除
+ * v0.14（Apple 语义重构）：去掉「后台式表格 + 表头行」，改成分组列表——
+ * 一块内容面 + 行间发丝线，行高 52；系统/局域网地址/延时并进行副标题；
+ * 在线状态用 Dot + Badge；trailing 只留 2 个操作（连接 / 删除），
+ * 改名收进标题后的 28×28 铅笔按钮（icon 按钮命中区达标，且不在行按钮里套按钮）。 */
 import { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
@@ -13,9 +17,20 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useStore } from '../lib/store';
-import { cls } from '../lib/utils';
 import type { Device, FilterKey } from '../lib/types';
-import { Button, Card, Dot, Empty, Modal, Segmented } from '../components/ui';
+import {
+  Badge,
+  Button,
+  Dot,
+  Empty,
+  ListGroup,
+  ListRow,
+  Modal,
+  PageHeader,
+  SectionTitle,
+  Segmented,
+  TextInput,
+} from '../components/ui';
 
 const FILTERS: { value: FilterKey; label: string }[] = [
   { value: 'all', label: '全部' },
@@ -61,6 +76,8 @@ export function Devices() {
     });
   }, [devices, filter, q]);
 
+  const onlineCount = devices.filter((d) => d.online).length;
+
   const doConnect = async (d: Device) => {
     setConnectModal(false);
     switchPage('workspace');
@@ -68,105 +85,134 @@ export function Devices() {
   };
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Segmented value={filter} options={FILTERS} onChange={setFilter} />
-          <div className="relative ml-1 w-[220px]">
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink3" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="搜索设备名 / 识别码"
-              className="h-[34px] w-full rounded-lg border border-line bg-raised pl-8 pr-3 text-[12.5px] text-ink placeholder:text-ink3 focus:border-brand/50 focus:outline-none"
-            />
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-[11.5px] text-ink3">
-              共 {devices.length} 台 · 在线 {devices.filter((d) => d.online).length}
-            </span>
-            <Button size="sm" variant="glass" onClick={() => void refreshDevices()}>
-              <RefreshCw size={13} /> 刷新
+    <div className="space-y-6">
+      <PageHeader
+        title="设备"
+        subtitle={
+          acct?.loggedIn
+            ? '同一账号下的全部终端。点「连接」立即建立会话；在线设备局域网直连，其余自动走中继。'
+            : '本地模式下列表为空，但你仍然可以直接连——让对方把识别码与验证码发给你。'
+        }
+        actions={
+          <>
+            <Button variant="glass" onClick={() => void refreshDevices()}>
+              <RefreshCw size={14} /> 刷新
             </Button>
-          </div>
-        </div>
-      </Card>
+            <Button variant="primary" onClick={() => setConnectModal(true)}>
+              <Monitor size={15} /> 发起连接
+            </Button>
+          </>
+        }
+      />
 
-      <Card padded={false} className="overflow-hidden">
-        <div className="grid grid-cols-[minmax(0,2.2fr)_110px_minmax(0,1.4fr)_90px_100px_170px] items-center gap-3 border-b border-line bg-raised/40 px-5 py-2.5 text-[11px] font-medium text-ink3">
-          <span>设备</span>
-          <span>系统</span>
-          <span>局域网地址</span>
-          <span>延时</span>
-          <span>状态</span>
-          <span className="text-right">操作</span>
-        </div>
-
-        {!acct?.loggedIn ? (
-          <Empty
-            icon={<WifiOff size={26} />}
-            title="登录后才能同步设备列表"
-            hint="没有账号也能直接连——让被控端把「识别码 + 验证码」发给你，点右上角「发起连接」。"
+      {/* 筛选与搜索：一条工具行，不再套一张卡片 */}
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented value={filter} options={FILTERS} onChange={setFilter} />
+        <div className="relative w-[220px] min-w-0">
+          <Search
+            size={14}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-label3"
           />
-        ) : list.length === 0 ? (
-          <Empty
-            icon={<Wifi size={26} />}
-            title="没有匹配的设备"
-            hint={devices.length ? '换个筛选条件或关键词试试' : '先到目标设备上打开 VANTA 并登录同一账号'}
+          <TextInput
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="搜索设备名 / 识别码"
+            className="pl-8"
           />
-        ) : (
-          list.map((d) => (
-            <div
-              key={d.id}
-              className="grid grid-cols-[minmax(0,2.2fr)_110px_minmax(0,1.4fr)_90px_100px_170px] items-center gap-3 border-b border-line/60 px-5 py-3 last:border-0 hover:bg-raised/40"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-raised text-ink2">
-                  {osIcon(d.os)}
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[13px] font-medium text-ink">{d.name}</span>
-                    {d.online ? null : <span className="text-[10.5px] text-ink3">（离线）</span>}
-                  </div>
-                  <div className="truncate font-mono text-[10.5px] text-ink3">{d.id}</div>
-                </div>
-              </div>
-              <span className="truncate text-[12px] text-ink2">{d.os || '未知'}</span>
-              <span className="truncate font-mono text-[11.5px] text-ink3">{d.lanIps || '——'}</span>
-              <span className="tnum text-[12px] text-ink2">{pings[d.id] != null ? `${pings[d.id]} ms` : '——'}</span>
-              <span className={cls('flex items-center gap-1.5 text-[12px]', d.online ? 'text-ok' : 'text-ink3')}>
-                <Dot tone={d.online ? 'ok' : 'idle'} />
-                {d.online ? '在线' : '离线'}
-              </span>
-              <div className="flex items-center justify-end gap-1">
-                <Button size="sm" variant="primary" disabled={!d.online} onClick={() => void doConnect(d)}>
-                  连接 <ArrowUpRight size={13} />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  title="重命名"
-                  onClick={() => {
-                    setRenaming(d);
-                    setNewName(d.name);
-                  }}
-                >
-                  <Pencil size={14} />
-                </Button>
-                <Button size="icon" variant="ghost" title="删除" onClick={() => setConfirmDel(d)}>
-                  <Trash2 size={14} />
-                </Button>
-              </div>
-            </div>
-          ))
-        )}
-      </Card>
+        </div>
+      </div>
 
-      <div className="flex items-center justify-between px-1 text-[11.5px] text-ink3">
+      <div className="space-y-3">
+        <SectionTitle
+          title="设备列表"
+          hint={
+            acct?.loggedIn
+              ? '行内显示系统、局域网地址与延时；离线设备走中继或等待其上线。'
+              : undefined
+          }
+          right={
+            <span className="tnum text-footnote text-label3">
+              共 {devices.length} 台 · 在线 {onlineCount}
+            </span>
+          }
+        />
+
+        <ListGroup>
+          {!acct?.loggedIn ? (
+            <Empty
+              icon={<WifiOff size={22} />}
+              title="登录后才能同步设备列表"
+              hint="没有账号也能直接连——让被控端把「识别码 + 验证码」发给你，点右上角「发起连接」。"
+            />
+          ) : list.length === 0 ? (
+            <Empty
+              icon={<Wifi size={22} />}
+              title="没有匹配的设备"
+              hint={devices.length ? '换个筛选条件或关键词试试' : '先到目标设备上打开 VANTA 并登录同一账号'}
+            />
+          ) : (
+            list.map((d) => (
+              <ListRow
+                key={d.id}
+                icon={osIcon(d.os)}
+                iconTone={d.online ? 'accent' : 'neutral'}
+                title={d.name}
+                subtitle={`${d.os || '未知'} · ${d.lanIps || '——'} · 延时 ${
+                  pings[d.id] != null ? `${pings[d.id]} ms` : '——'
+                }`}
+                trailing={
+                  <>
+                    <Badge tone={d.online ? 'ok' : 'neutral'}>
+                      <span className="flex items-center gap-1">
+                        <Dot tone={d.online ? 'ok' : 'idle'} />
+                        {d.online ? '在线' : '离线'}
+                      </span>
+                    </Badge>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="重命名"
+                      aria-label="重命名设备"
+                      onClick={() => {
+                        setRenaming(d);
+                        setNewName(d.name);
+                      }}
+                    >
+                      <Pencil size={13} />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="glass"
+                      disabled={!d.online}
+                      onClick={() => void doConnect(d)}
+                    >
+                      连接 <ArrowUpRight size={13} />
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      title="删除"
+                      aria-label="删除设备"
+                      onClick={() => setConfirmDel(d)}
+                    >
+                      <Trash2 size={14} />
+                    </Button>
+                  </>
+                }
+              />
+            ))
+          )}
+        </ListGroup>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-footnote text-label3">
         <span>提示：连接时优先走局域网直连（约 1ms 内建连），失败自动切换中继。</span>
         {!acct?.loggedIn ? (
-          <button className="text-brand hover:underline" onClick={() => setAcctModal(true)}>
+          <button
+            type="button"
+            className="no-drag shrink-0 text-accentText hover:underline"
+            onClick={() => setAcctModal(true)}
+          >
             去登录
           </button>
         ) : null}
@@ -179,7 +225,7 @@ export function Devices() {
         subtitle={renaming ? `识别码 ${renaming.id}` : undefined}
         width={380}
       >
-        <input
+        <TextInput
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
           autoFocus
@@ -190,7 +236,6 @@ export function Devices() {
               setRenaming(null);
             }
           }}
-          className="h-[38px] w-full rounded-xl border border-line bg-raised px-3 text-[13px] text-ink focus:border-brand/60 focus:outline-none"
         />
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setRenaming(null)}>

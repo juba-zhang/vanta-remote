@@ -1,15 +1,19 @@
-/* 无边框窗口的标题栏：左上角三色圆点 + 当前页标题 + 账号胶囊 + 快捷动作 */
+/* 无边框窗口的标题栏：Windows 标准窗口控制（右上角）+ 当前页标题 + 账号 + 快捷动作
+   窗口控制按普通 Windows 做（最小化 / 最大化-还原 / 关闭），不仿 macOS 三色圆点。 */
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronsUpDown,
   Copy,
   LogOut,
+  Minus,
   Moon,
   Plus,
   RefreshCw,
   Search,
+  Square,
   Sun,
   UserRound,
+  X,
 } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { currentWindow, isMaximized } from '../lib/tauri';
@@ -26,8 +30,8 @@ const TITLES: Record<PageKey, { title: string; sub: string }> = {
   settings: { title: '设置', sub: '被控服务 · 网络与中继 · 体验' },
 };
 
-/* ---------------- 三色圆点 ---------------- */
-function TrafficLights() {
+/* ---------------- Windows 标准窗口控制（右上角贴边） ---------------- */
+function WindowsControls() {
   const [maxed, setMaxed] = useState(false);
 
   useEffect(() => {
@@ -39,7 +43,7 @@ function TrafficLights() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const max = async () => {
+  const toggleMax = async () => {
     const w = currentWindowOrNull();
     if (!w) return;
     try {
@@ -55,31 +59,35 @@ function TrafficLights() {
     }
   };
 
-  const btn = (color: string, glyph: string, onClick: () => void, label: string) => (
+  const btn = (
+    label: string,
+    glyph: React.ReactNode,
+    onClick: () => void,
+    kind: 'min' | 'max' | 'close',
+  ) => (
     <button
       aria-label={label}
+      title={label}
       onClick={onClick}
       className={cls(
-        'group grid h-[12px] w-[12px] place-items-center rounded-full transition-transform active:scale-90 no-drag',
-        color,
+        'no-drag grid h-full w-[46px] place-items-center text-label transition-colors duration-fast',
+        kind === 'close' ? 'hover:bg-winclose hover:text-onaccent' : 'hover:bg-fill2',
       )}
     >
-      <span className="text-[8px] font-bold leading-none text-black/55 opacity-0 group-hover:opacity-100">
-        {glyph}
-      </span>
+      {glyph}
     </button>
   );
 
   return (
-    <div className="flex items-center gap-[8px] pl-1 pr-1">
+    <div className="absolute right-0 top-0 flex h-full items-stretch">
+      {btn('最小化', <Minus size={12} strokeWidth={1.5} />, () => void currentWindowOrNull()?.minimize(), 'min')}
       {btn(
-        'bg-[#ff5f57]',
-        '✕',
-        () => void currentWindowOrNull()?.close(),
-        '关闭窗口',
+        maxed ? '还原' : '最大化',
+        maxed ? <Copy size={11} strokeWidth={1.5} /> : <Square size={11} strokeWidth={1.5} />,
+        () => void toggleMax(),
+        'max',
       )}
-      {btn('bg-[#febc2e]', '—', () => void currentWindowOrNull()?.minimize(), '最小化')}
-      {btn('bg-[#28c840]', maxed ? '❐' : '＋', () => void max(), maxed ? '还原' : '最大化')}
+      {btn('关闭', <X size={12} strokeWidth={1.5} />, () => void currentWindowOrNull()?.close(), 'close')}
     </div>
   );
 }
@@ -127,29 +135,29 @@ function AccountChip() {
       <button
         onClick={() => (acct?.loggedIn ? setOpen((v) => !v) : setAcctModal(true))}
         data-testid="account-chip"
-        className="flex h-9 items-center gap-2.5 rounded-full border border-line bg-raised pl-1 pr-3 transition-colors hover:bg-hover"
+        className="flex h-8 items-center gap-2 rounded-full bg-fill1 pl-1 pr-2.5 transition-colors duration-fast hover:bg-fill2"
       >
-        <span className="grid h-[28px] w-[28px] place-items-center rounded-full bg-[#8e8e93] text-white">
-          <UserRound size={15} />
+        <span className="grid h-6 w-6 place-items-center rounded-full bg-fill3 text-label2">
+          <UserRound size={13} />
         </span>
-        <span className="max-w-[132px] truncate text-[12.5px] font-medium text-ink">
+        <span className="max-w-[128px] truncate text-body font-medium text-label">
           {acct?.loggedIn ? acct.username || '已登录' : '登录账号'}
         </span>
-        {acct?.loggedIn ? <ChevronsUpDown size={13} className="text-ink3" /> : null}
+        {acct?.loggedIn ? <ChevronsUpDown size={12} className="text-label3" /> : null}
       </button>
 
       {open && acct?.loggedIn ? (
-        <div className="absolute right-0 top-[42px] z-40 w-[268px] animate-page-in rounded-xl2 border border-line bg-surface shadow-2xl p-2">
-          <div className="flex items-center gap-3 rounded-xl px-3 py-2.5">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-[#8e8e93] text-white">
-              <UserRound size={17} />
+        <div className="absolute right-0 top-[38px] z-40 w-[272px] animate-palette-in rounded-xl bg-matPopover p-1.5 shadow-pop backdrop-blur-mat">
+          <div className="flex items-center gap-3 px-2 py-2">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-fill2 text-label2">
+              <UserRound size={16} />
             </span>
             <div className="min-w-0">
-              <div className="truncate text-[13px] font-semibold text-ink">{acct.username}</div>
-              <div className="truncate font-mono text-[11px] text-ink3">{acct.uid || '未分配 UID'}</div>
+              <div className="truncate text-body font-medium text-label">{acct.username}</div>
+              <div className="truncate font-mono text-footnote text-label3">{acct.uid || '未分配 UID'}</div>
             </div>
           </div>
-          <div className="my-1 h-px bg-line" />
+          <div className="mx-1 my-1 h-px bg-sep" />
           <MenuItem icon={<Copy size={14} />} label="复制 UID" onClick={() => void copyUid()} />
           <MenuItem
             icon={<RefreshCw size={14} />}
@@ -160,7 +168,7 @@ function AccountChip() {
             }}
           />
           <MenuItem icon={<UserRound size={14} />} label="切换账号" onClick={() => setAcctModal(true)} />
-          <div className="my-1 h-px bg-line" />
+          <div className="mx-1 my-1 h-px bg-sep" />
           <MenuItem
             icon={<LogOut size={14} />}
             label="退出登录"
@@ -191,8 +199,8 @@ function MenuItem({
     <button
       onClick={onClick}
       className={cls(
-        'flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[12.5px] transition-colors',
-        danger ? 'text-[#ff6961] hover:bg-[#ff453a]/10' : 'text-ink2 hover:bg-raised hover:text-ink',
+        'flex h-8 w-full items-center gap-2.5 rounded-sm px-2 text-left text-body transition-colors duration-fast',
+        danger ? 'text-danger hover:bg-dangersoft' : 'text-label2 hover:bg-fill1 hover:text-label',
       )}
     >
       {icon}
@@ -218,27 +226,22 @@ export function WindowChrome() {
   };
 
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-4 px-4 border-b border-line bg-side">
-      <div className="flex items-center gap-3" onMouseDown={startDrag}>
-        <TrafficLights />
-        <div className="ml-1 hidden min-w-0 sm:block">
-          <div className="flex items-baseline gap-2">
-            <span className="text-[13.5px] font-semibold tracking-wide text-ink">{t.title}</span>
-            <span className="truncate text-[11.5px] text-ink3">{t.sub}</span>
-          </div>
-        </div>
+    <header className="relative flex h-[52px] shrink-0 items-center gap-3 border-b border-sep bg-matBar pl-4 backdrop-blur-mat">
+      {/* 左侧标题（原生 Windows：标题靠左、普通字重） */}
+      <div className="min-w-0 shrink-0 select-none" onMouseDown={startDrag}>
+        <span className="truncate text-body text-label2">{t.title}</span>
       </div>
 
-      <div className="flex-1" onMouseDown={startDrag} />
+      <div className="min-w-0 flex-1" onMouseDown={startDrag} />
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 pr-[146px]">
         <button
           onClick={() => setPalette(true)}
           data-testid="open-command-palette"
-          className="no-drag flex h-9 items-center gap-2 rounded-lg border border-line bg-raised px-3 text-[12px] text-ink3 transition-colors hover:bg-hover hover:text-ink2"
+          className="no-drag flex h-[30px] items-center gap-2 rounded-md bg-fill1 pl-2.5 pr-1.5 text-body text-label3 transition-colors duration-fast hover:bg-fill2 hover:text-label2"
         >
           <Search size={13} />
-          <span>搜索命令</span>
+          <span className="pr-1">搜索命令</span>
           <Kbd>⌘K</Kbd>
         </button>
 
@@ -247,7 +250,6 @@ export function WindowChrome() {
           size="md"
           onClick={() => setConnectModal(true)}
           data-testid="header-new-connect"
-          className="!rounded-lg"
         >
           <Plus size={15} />
           {connected ? '新会话' : '发起连接'}
@@ -259,6 +261,9 @@ export function WindowChrome() {
 
         <AccountChip />
       </div>
+
+      {/* Windows 标准窗口控制：最小化 / 最大化-还原 / 关闭 */}
+      <WindowsControls />
     </header>
   );
 }

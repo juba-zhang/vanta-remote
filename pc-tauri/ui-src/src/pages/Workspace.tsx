@@ -1,4 +1,12 @@
-/* 远程桌面：会话标签 + 实时画面 + 键鼠注入 + 画质/隐私/截屏工具栏 */
+/* 远程桌面：PageHeader（会话切换放 actions）+ 内容面画面区 + 底部悬浮工具栏 + 统计浮层
+ *
+ * v0.14 重构要点：
+ * 1. 画面是一块「内容面」：纯黑 bg-black + rounded-xl + shadow-card，不再描边 + 半透明假玻璃。
+ * 2. 工具条只有一条，浮在画面底部居中（bg-matPopover + shadow-pop + backdrop-blur-mat），
+ *    按钮 28×28 rounded-full，只留图标，语义靠 aria-label / title。
+ * 3. 统计不再满屏小灰字，改成右上角浮层里的 <Stat>（帧率 / 码率 / 时长），可切换显隐。
+ * 4. 逻辑层（帧轮询、坐标换算、键盘注入、截屏、隐私、音频、全屏）逐字保留。
+ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
@@ -17,7 +25,7 @@ import {
 import { useStore } from '../lib/store';
 import { invoke } from '../lib/tauri';
 import { cls } from '../lib/utils';
-import { Button, Empty, Segmented } from '../components/ui';
+import { Button, Dot, Empty, PageHeader, Segmented, Stat } from '../components/ui';
 
 const KEYMAP: Record<string, number> = {
   Enter: 66,
@@ -87,7 +95,8 @@ export function Workspace() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#0c0e14';
+    /* 信箱边（letterbox）用纯黑：与内容面的纯黑底一致，不引入第二档暗色 */
+    ctx.fillStyle = 'black';
     ctx.fillRect(0, 0, cw, ch);
 
     const scale = Math.min(cw / bmp.width, ch / bmp.height);
@@ -245,49 +254,63 @@ export function Workspace() {
   };
 
   const empty = sessions.length === 0;
+  const mmss = `${String(Math.floor(sessionSecs / 60)).padStart(2, '0')}:${String(sessionSecs % 60).padStart(2, '0')}`;
 
   return (
-    <div className="flex h-full flex-col gap-3">
-      {/* 会话标签 */}
-      <div className="flex items-center gap-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {sessions.map((s) => (
-            <div
-              key={s.id}
-              className={cls(
-                'group flex h-[32px] shrink-0 items-center gap-2 rounded-lg border px-2.5 text-[12px] transition-colors',
-                s.id === wsId
-                  ? 'border-line bg-raised font-medium text-ink'
-                  : 'border-transparent text-ink3 hover:bg-raised/60 hover:text-ink2',
-              )}
-            >
-              <button
-                className="flex max-w-[180px] items-center gap-2"
-                onClick={() => {
-                  if (s.id !== wsId) void connectToDevice(s.name, s.id, s.verify, s.relayCode);
-                }}
-                title={s.name}
-              >
-                <Monitor size={13} className={s.id === wsId ? 'text-brand' : ''} />
-                <span className="truncate">{s.name}</span>
-              </button>
-              <button
-                className="text-ink3 opacity-60 transition-opacity hover:text-danger group-hover:opacity-100"
-                onClick={() => void closeSessionTab(s.id)}
-                aria-label="关闭会话"
-              >
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-        </div>
-        <Button size="sm" variant="ghost" onClick={() => setConnectModal(true)}>
-          <Plus size={13} /> 新会话
-        </Button>
-      </div>
+    <div className="flex min-h-0 flex-col">
+      <PageHeader
+        title="远程桌面"
+        subtitle={
+          connected
+            ? `正在操作「${wsName || '远端设备'}」· 画面是本机解码的实时帧，键鼠事件直接注入远端。`
+            : '还没有进行中的会话：从「设备」或「远程协助」发起连接，连上后画面与工具条会出现在这里。'
+        }
+        actions={
+          <>
+            {/* 会话切换器：胶囊分段，选中态用 fill-3 而不是描边 */}
+            {sessions.length > 0 ? (
+              <div className="flex max-w-96 items-center gap-1 overflow-x-auto rounded-full bg-fill1 p-1 no-drag">
+                {sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={cls(
+                      'flex h-7 shrink-0 items-center rounded-full pl-3 pr-1 transition-colors duration-fast',
+                      s.id === wsId ? 'bg-fill3 text-label' : 'text-label2 hover:bg-fill2',
+                    )}
+                  >
+                    <button
+                      type="button"
+                      className="flex max-w-40 items-center gap-1.5"
+                      onClick={() => {
+                        if (s.id !== wsId) void connectToDevice(s.name, s.id, s.verify, s.relayCode);
+                      }}
+                      title={s.name}
+                    >
+                      <Monitor size={13} className={s.id === wsId ? 'text-accentText' : 'text-label3'} />
+                      <span className="truncate text-callout">{s.name}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ml-1 grid h-5 w-5 place-items-center rounded-full text-label3 transition-colors duration-fast hover:bg-fill2 hover:text-danger"
+                      onClick={() => void closeSessionTab(s.id)}
+                      aria-label="关闭会话"
+                      title="关闭会话"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <Button size="sm" variant="glass" onClick={() => setConnectModal(true)}>
+              <Plus size={13} /> 新会话
+            </Button>
+          </>
+        }
+      />
 
-      {/* 画面 */}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl2 border border-line bg-[#0b0d12]">
+      {/* ---------- 画面：内容面（纯黑），浮层都在这一块里面 ---------- */}
+      <section className="relative aspect-video min-h-96 w-full overflow-hidden rounded-xl bg-black shadow-card">
         <div
           ref={wrapRef}
           className="absolute inset-0"
@@ -319,11 +342,14 @@ export function Workspace() {
           }}
           onContextMenu={(e) => e.preventDefault()}
         >
-          <canvas ref={canvasRef} className={cls('absolute inset-0 h-full w-full', connected ? 'cursor-default' : 'opacity-0')} />
+          <canvas
+            ref={canvasRef}
+            className={cls('absolute inset-0 h-full w-full', connected ? 'cursor-default' : 'opacity-0')}
+          />
 
           {!connected ? (
             <div className="absolute inset-0 flex items-center justify-center">
-              <div className="max-w-[420px] px-6 text-center">
+              <div className="max-w-96 px-6 text-center">
                 <Empty
                   icon={<Monitor size={30} />}
                   title={empty ? '还没有进行中的远程会话' : `正在连接「${wsName}」…`}
@@ -349,83 +375,87 @@ export function Workspace() {
 
           {/* 隐私遮罩 */}
           {connected && privacy ? (
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-[#0c0e14]">
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black">
               <div className="text-center">
-                <Lock size={26} className="mx-auto text-ink3" />
-                <div className="mt-2 text-[14px] font-medium text-ink2">隐私模式已开启</div>
-                <p className="mt-1 text-[11.5px] text-ink3">远端看到的是黑屏，点击工具栏的「隐私」可关闭</p>
+                <Lock size={26} className="mx-auto text-label3" />
+                <div className="mt-2 text-headline text-label2">隐私模式已开启</div>
+                <p className="mt-1 text-callout text-label3">远端看到的是黑屏，点击工具栏的「隐私」可关闭</p>
               </div>
             </div>
           ) : null}
 
-          {/* 顶部悬浮工具条 */}
+          {/* 快捷键提示：左上角一枚薄胶囊，不再是一条满宽小灰字 */}
           {connected ? (
-            <div className="absolute left-3 right-3 top-3 z-20 flex items-center gap-2">
-              <div className="flex items-center gap-1.5 rounded-xl border border-line bg-surface/95 px-2 py-1.5 shadow-xl backdrop-blur">
-                <Segmented
-                  value={quality ? 'hd' : 'smooth'}
-                  options={[
-                    { value: 'hd', label: '高清' },
-                    { value: 'smooth', label: '流畅' },
-                  ]}
-                  onChange={(v) => setQualityHigh(v === 'hd')}
-                />
-                <span className="mx-1 h-4 w-px bg-line" />
-                <IconAction active={!privacy} onClick={togglePrivacy} title={privacy ? '关闭隐私模式' : '开启隐私模式'}>
-                  {privacy ? <EyeOff size={15} /> : <Eye size={15} />}
-                </IconAction>
-                <IconAction active={audio} onClick={toggleAudio} title={audio ? '静音远端声音' : '开启远端声音'}>
-                  {audio ? <Volume2 size={15} /> : <VolumeX size={15} />}
-                </IconAction>
-                <IconAction onClick={() => void screenshot()} title="截取当前画面">
-                  <Camera size={15} />
-                </IconAction>
-                <IconAction onClick={fullscreen} title="全屏">
-                  <Maximize2 size={15} />
-                </IconAction>
-                <span className="mx-1 h-4 w-px bg-line" />
-                <button
-                  onClick={() => void disconnectSession()}
-                  className="flex h-[28px] items-center gap-1.5 rounded-lg bg-danger/15 px-2.5 text-[11.5px] font-medium text-[#ff6961] transition-colors hover:bg-danger/25"
-                >
-                  <Power size={12} /> 断开
-                </button>
-              </div>
-
-              <div className="ml-auto flex items-center gap-2 rounded-xl border border-line bg-surface/95 px-3 py-1.5 shadow-xl backdrop-blur">
-                {statsVisible ? (
-                  <>
-                    <span className="flex items-center gap-1.5 text-[11px] text-ink2">
-                      <Gauge size={12} className="text-ok" />
-                      <span className="tnum">{fps || '—'}</span> fps
-                    </span>
-                    <span className="h-3 w-px bg-line" />
-                    <span className="tnum text-[11px] text-ink3">{kbps ? `${kbps} kbps` : '——'}</span>
-                    <span className="h-3 w-px bg-line" />
-                  </>
-                ) : null}
-                <span className="tnum text-[11px] text-ink3">
-                  {String(Math.floor(sessionSecs / 60)).padStart(2, '0')}:{String(sessionSecs % 60).padStart(2, '0')}
-                </span>
-                <button className="text-ink3 hover:text-ink" onClick={() => setStatsVisible((v) => !v)} title="切换统计">
-                  <Gauge size={12} />
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {connected ? (
-            <div className="pointer-events-none absolute bottom-2.5 left-1/2 z-20 -translate-x-1/2 rounded-full border border-line bg-surface/80 px-3 py-1 text-[10.5px] text-ink3 backdrop-blur">
+            <div className="pointer-events-none absolute left-4 top-4 z-20 rounded-full bg-matPopover px-3 py-1.5 text-footnote text-label3 backdrop-blur-mat">
               Ctrl+Alt+Del 发送三键 · Ctrl+Alt+1/2 切画质 · Ctrl+Alt+D 断开
             </div>
           ) : null}
-        </div>
-      </div>
 
-      {/* 底部状态条 */}
-      <div className="flex items-center gap-3 px-1 text-[11px] text-ink3">
-        <span className={cls('flex items-center gap-1.5', connected ? 'text-ok' : '')}>
-          <span className={cls('h-[6px] w-[6px] rounded-full', connected ? 'bg-ok' : 'bg-ink3')} />
+          {/* 统计浮层：右上角，数值用 Stat（大标题档），不再铺一行小灰字 */}
+          {connected && statsVisible ? (
+            <div className="absolute right-4 top-4 z-20 flex items-start gap-5 rounded-xl bg-matPopover px-4 py-3 shadow-pop backdrop-blur-mat">
+              <Stat label="帧率" value={fps || '—'} unit="fps" tone="ok" />
+              <Stat label="码率" value={kbps || '——'} unit={kbps ? 'kbps' : undefined} />
+              <Stat label="时长" value={mmss} />
+            </div>
+          ) : null}
+
+          {/* 工具条：浮在画面底部居中 */}
+          {connected ? (
+            <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-matPopover px-1.5 py-1.5 shadow-pop backdrop-blur-mat">
+              <Segmented
+                value={quality ? 'hd' : 'smooth'}
+                options={[
+                  { value: 'hd', label: '高清' },
+                  { value: 'smooth', label: '流畅' },
+                ]}
+                onChange={(v) => setQualityHigh(v === 'hd')}
+              />
+              <span className="mx-1 h-4 border-l border-sepstrong" aria-hidden="true" />
+
+              <IconAction
+                label={privacy ? '关闭隐私模式' : '开启隐私模式'}
+                active={!privacy}
+                onClick={togglePrivacy}
+              >
+                {privacy ? <EyeOff size={15} /> : <Eye size={15} />}
+              </IconAction>
+              <IconAction
+                label={audio ? '静音远端声音' : '开启远端声音'}
+                active={audio}
+                onClick={toggleAudio}
+              >
+                {audio ? <Volume2 size={15} /> : <VolumeX size={15} />}
+              </IconAction>
+              <IconAction label="截取当前画面" onClick={() => void screenshot()}>
+                <Camera size={15} />
+              </IconAction>
+              <IconAction label="全屏" onClick={fullscreen}>
+                <Maximize2 size={15} />
+              </IconAction>
+              <IconAction label="切换统计" active={statsVisible} onClick={() => setStatsVisible((v) => !v)}>
+                <Gauge size={15} />
+              </IconAction>
+
+              <span className="mx-1 h-4 border-l border-sepstrong" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => void disconnectSession()}
+                aria-label="断开"
+                title="断开"
+                className="flex h-7 items-center gap-1.5 rounded-full bg-dangersoft px-3 text-callout font-medium text-danger transition-colors duration-fast hover:bg-fill2 no-drag"
+              >
+                <Power size={12} /> 断开
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {/* ---------- 会话状态条：一行，不用一排小灰字 ---------- */}
+      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-callout text-label3">
+        <span className={cls('flex items-center gap-2', connected ? 'text-ok' : 'text-label3')}>
+          <Dot tone={connected ? 'ok' : 'idle'} pulse={connected} />
           {connected ? `已连接 · ${wsName}` : '未连接'}
         </span>
         <span>画质 {quality ? '高清 24 Mbps' : '流畅 8 Mbps'}</span>
@@ -435,24 +465,27 @@ export function Workspace() {
   );
 }
 
+/* 工具按钮：28×28 胶囊，只留图标，语义交给 aria-label / title */
 function IconAction({
   children,
   onClick,
-  title,
+  label,
   active,
 }: {
   children: React.ReactNode;
   onClick: () => void;
-  title: string;
+  label: string;
   active?: boolean;
 }) {
   return (
     <button
-      title={title}
+      type="button"
+      title={label}
+      aria-label={label}
       onClick={onClick}
       className={cls(
-        'grid h-[28px] w-[28px] place-items-center rounded-lg transition-colors',
-        active ? 'text-ink2 hover:bg-hover hover:text-ink' : 'text-ink3 hover:bg-hover hover:text-ink2',
+        'grid h-7 w-7 shrink-0 place-items-center rounded-full transition-colors duration-fast no-drag',
+        active ? 'text-label hover:bg-fill2' : 'text-label2 hover:bg-fill2 hover:text-label',
       )}
     >
       {children}

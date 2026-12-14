@@ -1,11 +1,18 @@
-/* 设置：被控服务 / 启动与休眠 / 网络与中继 / 体验 / 关于 */
+/* 设置 —— macOS 系统设置范式（v0.14）
+ *
+ * 结构：一个大标题 + 若干分组列表。每组一块内容面（ListGroup），
+ * 组内每行是 ListRow：左侧标题 + 说明，右侧直接给控件（Switch / 输入 / 分段）。
+ * 不再用「卡片网格 + 两栏表单」，也不在行里手写按钮/输入框样式。
+ *
+ * 行为约定（勿改）：所有受控输入、校验、patch 动作、testid 与可见文案保持原样。
+ */
 import { useEffect, useState } from 'react';
 import {
   Activity,
   Clipboard,
   ExternalLink,
+  FileText,
   Globe,
-  Info,
   Keyboard,
   Lock,
   MonitorPlay,
@@ -20,60 +27,16 @@ import { useStore } from '../lib/store';
 import { invoke } from '../lib/tauri';
 import { cls } from '../lib/utils';
 import type { Settings as S } from '../lib/types';
-import { Button, Card, FieldLabel, SectionTitle, Switch } from '../components/ui';
-
-function Row({
-  icon,
-  title,
-  desc,
-  right,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  desc: string;
-  right: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3 border-b border-line/60 py-3 first:pt-0 last:border-0 last:pb-0">
-      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-raised text-ink2">{icon}</span>
-      <div className="min-w-0 flex-1">
-        <div className="text-[12.5px] font-medium text-ink">{title}</div>
-        <div className="mt-0.5 text-[11px] leading-relaxed text-ink3">{desc}</div>
-      </div>
-      <div className="shrink-0">{right}</div>
-    </div>
-  );
-}
-
-function TextInput({
-  value,
-  onChange,
-  placeholder,
-  mono,
-  type = 'text',
-  width,
-}: {
-  value: string | number;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  mono?: boolean;
-  type?: string;
-  width?: number;
-}) {
-  return (
-    <input
-      value={value}
-      type={type}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      style={width ? { width } : undefined}
-      className={cls(
-        'h-[32px] rounded-lg border border-line bg-raised px-2.5 text-[12px] text-ink placeholder:text-ink3 focus:border-brand/60 focus:outline-none',
-        mono && 'font-mono',
-      )}
-    />
-  );
-}
+import {
+  Button,
+  Dot,
+  ListGroup,
+  ListRow,
+  PageHeader,
+  Segmented,
+  Switch,
+  TextInput,
+} from '../components/ui';
 
 export function SettingsPage() {
   const settings = useStore((s) => s.settings);
@@ -102,273 +65,345 @@ export function SettingsPage() {
 
   if (!settings) {
     return (
-      <div className="grid place-items-center py-24 text-[12.5px] text-ink3">
-        <Activity size={20} className="mb-2 animate-pulse text-ink3" />
-        正在读取设置…
+      <div className="grid place-items-center py-24">
+        <div className="flex flex-col items-center text-label3">
+          <Activity size={20} className="mb-2 animate-pulse" />
+          <span className="text-body">正在读取设置…</span>
+        </div>
       </div>
     );
   }
 
   const patch = (p: Partial<S>) => void save(p as Partial<S>);
   const on = (k: keyof S) => !!settings[k];
+  const quality = settings.quality === 'hd' ? 'hd' : 'smooth';
 
   return (
-    <div className="grid grid-cols-12 gap-4">
-      <div className="col-span-8 space-y-4">
-        {/* 被控服务 */}
-        <Card>
-          <SectionTitle
-            title="被控服务"
-            hint="允许其他设备远程控制这台电脑"
-            right={
-              <span className={cls('flex items-center gap-1.5 text-[11.5px]', host?.running ? 'text-ok' : 'text-ink3')}>
-                <span className={cls('h-[6px] w-[6px] rounded-full', host?.running ? 'bg-ok' : 'bg-ink3')} />
+    <div className="mx-auto w-full max-w-3xl space-y-7">
+      <PageHeader title="设置" subtitle="被控服务 · 网络与中继 · 体验" />
+
+      {/* ---------- 被控服务 ---------- */}
+      <ListGroup title="被控服务" footer="允许其他设备远程控制这台电脑">
+        <ListRow
+          icon={<Power size={15} />}
+          title="开启被控服务"
+          subtitle="开启后本机可被远程控制，验证码会显示在总览页"
+          trailing={
+            <>
+              <span
+                className={cls(
+                  'flex items-center gap-1.5 text-callout',
+                  host?.running ? 'text-ok' : 'text-label3',
+                )}
+              >
+                <Dot tone={host?.running ? 'ok' : 'idle'} pulse={!!host?.running} />
                 {host?.running ? '运行中' : '未运行'}
               </span>
-            }
-          />
-          <div className="mt-3">
-            <Row
-              icon={<Power size={15} />}
-              title="开启被控服务"
-              desc="开启后本机可被远程控制，验证码会显示在总览页"
-              right={<Switch checked={!!host?.running} onChange={() => void toggleHostService()} testId="settings-host-switch" />}
-            />
-            <Row
-              icon={<Lock size={15} />}
-              title="固定验证码"
-              desc="关闭时每次启动服务随机生成 6 位验证码，更安全"
-              right={
-                <div className="flex items-center gap-2">
-                  {on('fixedPin') ? (
-                    <TextInput
-                      value={draftPin}
-                      onChange={setDraftPin}
-                      placeholder="6 位数字"
-                      mono
-                      width={110}
-                    />
-                  ) : null}
-                  <Switch
-                    checked={on('fixedPin')}
-                    onChange={(v) => {
-                      patch({ fixedPin: v, customPin: v ? draftPin : '' });
-                    }}
-                  />
-                </div>
-              }
-            />
-            <Row
-              icon={<Clipboard size={15} />}
-              title="允许剪贴板同步"
-              desc="被控时远端复制的内容会同步到本机剪贴板"
-              right={<Switch checked={on('allowClipboard')} onChange={(v) => patch({ allowClipboard: v })} />}
-            />
-            <Row
-              icon={<Keyboard size={15} />}
-              title="允许键盘与鼠标注入"
-              desc="关闭后只读画面，不接受远端输入"
-              right={<Switch checked={on('allowInput')} onChange={(v) => patch({ allowInput: v })} />}
-            />
-            <Row
-              icon={<ShieldCheck size={15} />}
-              title="单字符直接输入"
-              desc="输入法场景下逐字符发送，长文本可改用整段粘贴"
-              right={<Switch checked={on('textWhole')} onChange={(v) => patch({ textWhole: v })} />}
-            />
-            <Row
-              icon={<Server size={15} />}
-              title="被控端口"
-              desc="局域网直连时使用，需与对方网络互通"
-              right={
-                <div className="flex items-center gap-2">
-                  <TextInput
-                    value={settings.hostPort}
-                    type="number"
-                    mono
-                    width={90}
-                    onChange={(v) => setDraftPort(v)}
-                  />
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      const n = Number(draftPort) || 9200;
-                      patch({ hostPort: n });
-                    }}
-                  >
-                    应用
-                  </Button>
-                </div>
-              }
-            />
-          </div>
-        </Card>
+              <Switch
+                checked={!!host?.running}
+                onChange={() => void toggleHostService()}
+                testId="settings-host-switch"
+                label="被控服务开关"
+              />
+            </>
+          }
+        />
 
-        {/* 网络与中继 */}
-        <Card>
-          <SectionTitle
-            title="网络与中继"
-            hint="局域网不可达时，通过中继服务器建立连接"
-            right={<Globe size={15} className="text-ink3" />}
-          />
-          <div className="mt-3 space-y-3">
-            <div className="grid grid-cols-[1fr_120px] gap-3">
-              <div>
-                <FieldLabel>中继服务器地址</FieldLabel>
+        <ListRow
+          icon={<Lock size={15} />}
+          title="固定验证码"
+          subtitle="关闭时每次启动服务随机生成 6 位验证码，更安全"
+          trailing={
+            <>
+              {on('fixedPin') ? (
+                <div className="w-24">
+                  <TextInput
+                    value={draftPin}
+                    onChange={(e) => setDraftPin(e.target.value)}
+                    placeholder="6 位数字"
+                    aria-label="固定验证码"
+                    className="font-mono"
+                  />
+                </div>
+              ) : null}
+              <Switch
+                checked={on('fixedPin')}
+                onChange={(v) => {
+                  patch({ fixedPin: v, customPin: v ? draftPin : '' });
+                }}
+                label="固定验证码"
+              />
+            </>
+          }
+        />
+
+        <ListRow
+          icon={<Clipboard size={15} />}
+          title="允许剪贴板同步"
+          subtitle="被控时远端复制的内容会同步到本机剪贴板"
+          trailing={
+            <Switch
+              checked={on('allowClipboard')}
+              onChange={(v) => patch({ allowClipboard: v })}
+              label="允许剪贴板同步"
+            />
+          }
+        />
+
+        <ListRow
+          icon={<Keyboard size={15} />}
+          title="允许键盘与鼠标注入"
+          subtitle="关闭后只读画面，不接受远端输入"
+          trailing={
+            <Switch
+              checked={on('allowInput')}
+              onChange={(v) => patch({ allowInput: v })}
+              label="允许键盘与鼠标注入"
+            />
+          }
+        />
+
+        <ListRow
+          icon={<ShieldCheck size={15} />}
+          title="单字符直接输入"
+          subtitle="输入法场景下逐字符发送，长文本可改用整段粘贴"
+          trailing={
+            <Switch
+              checked={on('textWhole')}
+              onChange={(v) => patch({ textWhole: v })}
+              label="单字符直接输入"
+            />
+          }
+        />
+
+        <ListRow
+          icon={<Server size={15} />}
+          title="被控端口"
+          subtitle="局域网直连时使用，需与对方网络互通"
+          trailing={
+            <>
+              <div className="w-24">
                 <TextInput
-                  value={draftRelay}
-                  onChange={setDraftRelay}
-                  placeholder="relay.example.com 或 IP"
-                  mono
+                  value={settings.hostPort}
+                  type="number"
+                  aria-label="被控端口"
+                  className="font-mono"
+                  onChange={(e) => setDraftPort(e.target.value)}
                 />
               </div>
-              <div>
-                <FieldLabel>端口</FieldLabel>
-                <TextInput value={draftPort} onChange={setDraftPort} mono type="number" />
-              </div>
-            </div>
-            <div className="flex items-center justify-between rounded-xl border border-line bg-raised/50 px-3.5 py-2.5">
-              <div>
-                <div className="text-[12.5px] font-medium text-ink">TLS 加密中继</div>
-                <div className="mt-0.5 text-[11px] text-ink3">中继链路使用 TLS；局域网直连不受影响</div>
-              </div>
-              <Switch checked={on('relayTls')} onChange={(v) => patch({ relayTls: v })} />
-            </div>
-            <div className="flex items-center justify-between">
-              <p className="text-[11px] text-ink3">修改后立即生效，下一次连接会使用新配置。</p>
               <Button
                 size="sm"
                 variant="glass"
                 onClick={() => {
-                  patch({ relayHost: draftRelay.trim(), relayPort: Number(draftPort) || 9000 });
+                  const n = Number(draftPort) || 9200;
+                  patch({ hostPort: n });
                 }}
               >
-                保存中继配置
+                应用
               </Button>
-            </div>
-          </div>
-        </Card>
+            </>
+          }
+        />
+      </ListGroup>
 
-        {/* 体验 */}
-        <Card>
-          <SectionTitle title="体验" hint="默认画质与全局快捷键" />
-          <div className="mt-3">
-            <Row
-              icon={<MonitorPlay size={15} />}
-              title="默认画质"
-              desc="连接时优先使用高清；网络差时可切到流畅"
-              right={
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-raised p-1">
-                  {[
-                    { v: 'hd', label: '高清' },
-                    { v: 'smooth', label: '流畅' },
-                  ].map((o) => (
-                    <button
-                      key={o.v}
-                      onClick={() => patch({ quality: o.v })}
-                      className={cls(
-                        'h-[26px] rounded-md px-3 text-[11.5px] transition-colors',
-                        (settings.quality === 'hd' ? 'hd' : 'smooth') === o.v
-                          ? 'bg-surface font-medium text-ink shadow'
-                          : 'text-ink3 hover:text-ink2',
-                      )}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-              }
-            />
-            <Row
-              icon={<Keyboard size={15} />}
-              title="远程会话快捷键"
-              desc="Ctrl+Alt+1/2 切换画质、Ctrl+Alt+D 断开；关闭后完全交给远端"
-              right={<Switch checked={on('hotkeys')} onChange={(v) => patch({ hotkeys: v })} />}
-            />
-            <Row
-              icon={<Zap size={15} />}
-              title="防止系统休眠"
-              desc="被控服务运行期间保持系统唤醒，避免中途断线"
-              right={<Switch checked={on('preventSleep')} onChange={(v) => patch({ preventSleep: v })} />}
-            />
-          </div>
-        </Card>
+      {/* ---------- 网络与中继 ---------- */}
+      <div className="space-y-3">
+        <ListGroup
+          title="网络与中继"
+          footer="修改后立即生效，下一次连接会使用新配置。"
+        >
+          <ListRow
+            icon={<Globe size={15} />}
+            title="中继服务器地址"
+            subtitle="局域网不可达时，通过中继服务器建立连接"
+            trailing={
+              <div className="w-56">
+                <TextInput
+                  value={draftRelay}
+                  onChange={(e) => setDraftRelay(e.target.value)}
+                  placeholder="relay.example.com 或 IP"
+                  aria-label="中继服务器地址"
+                  className="font-mono"
+                />
+              </div>
+            }
+          />
+
+          <ListRow
+            icon={<Server size={15} />}
+            title="端口"
+            trailing={
+              <div className="w-24">
+                <TextInput
+                  value={draftPort}
+                  type="number"
+                  aria-label="中继端口"
+                  className="font-mono"
+                  onChange={(e) => setDraftPort(e.target.value)}
+                />
+              </div>
+            }
+          />
+
+          <ListRow
+            icon={<ShieldCheck size={15} />}
+            iconTone="accent"
+            title="TLS 加密中继"
+            subtitle="中继链路使用 TLS；局域网直连不受影响"
+            trailing={
+              <Switch
+                checked={on('relayTls')}
+                onChange={(v) => patch({ relayTls: v })}
+                label="TLS 加密中继"
+              />
+            }
+          />
+        </ListGroup>
+
+        <div className="flex justify-end">
+          <Button
+            variant="primary"
+            onClick={() => {
+              patch({ relayHost: draftRelay.trim(), relayPort: Number(draftPort) || 9000 });
+            }}
+          >
+            保存中继配置
+          </Button>
+        </div>
       </div>
 
-      <div className="col-span-4 space-y-4">
-        {/* 启动 */}
-        <Card>
-          <SectionTitle title="启动与登录" />
-          <div className="mt-2">
-            <Row
-              icon={<Power size={15} />}
-              title="开机自启"
-              desc="登录 Windows 后自动启动 VANTA"
-              right={<Switch checked={on('autoStart')} onChange={(v) => patch({ autoStart: v })} />}
-            />
-            <Row
-              icon={<Sun size={15} />}
-              title="启动时自动开启被控"
-              desc="方便随时被家人连接，注意验证码安全"
-              right={<Switch checked={on('autoHost')} onChange={(v) => patch({ autoHost: v })} />}
-            />
-            <div className="mt-3 flex items-start gap-2 rounded-lg bg-raised/60 px-3 py-2 text-[10.5px] text-ink3">
-              <Info size={12} className="mt-[1px] shrink-0" />
-              {settings.autoStartReal ? '已写入系统启动项' : '开机自启尚未写入系统（可能被安全软件拦截）'}
+      {/* ---------- 体验 ---------- */}
+      <ListGroup title="体验" footer="默认画质与全局快捷键">
+        <ListRow
+          icon={<MonitorPlay size={15} />}
+          title="默认画质"
+          subtitle="连接时优先使用高清；网络差时可切到流畅"
+          trailing={
+            <div className="w-32">
+              <Segmented<'hd' | 'smooth'>
+                value={quality}
+                options={[
+                  { value: 'hd', label: '高清' },
+                  { value: 'smooth', label: '流畅' },
+                ]}
+                onChange={(v) => patch({ quality: v })}
+              />
             </div>
-          </div>
-        </Card>
+          }
+        />
 
-        {/* 关于 */}
-        <Card>
-          <SectionTitle title="关于 VANTA" right={<Info size={15} className="text-ink3" />} />
-          <div className="mt-3 space-y-2.5 text-[12px]">
-            <div className="flex items-center justify-between">
-              <span className="text-ink3">版本</span>
-              <span className="font-mono text-ink2">{ver || '0.12.0'}</span>
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="shrink-0 text-ink3">配置文件</span>
-              <span className="truncate font-mono text-[10.5px] text-ink3" title={settings.settingsPath}>
-                {settings.settingsPath || '——'}
-              </span>
-            </div>
-            <div className="my-1 h-px bg-line" />
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                variant="glass"
-                className="flex-1 justify-center"
-                onClick={() => void invoke('open_url', { url: 'https://github.com/juba-zhang/vanta-remote' }).catch(() => toast('打开失败', 'error'))}
-              >
-                <ExternalLink size={12} /> 项目主页
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => void load().then(() => toast('已重新读取配置', 'ok'))}
-              >
-                <RotateCcw size={12} /> 重读
-              </Button>
-            </div>
-          </div>
-        </Card>
+        <ListRow
+          icon={<Keyboard size={15} />}
+          title="远程会话快捷键"
+          subtitle="Ctrl+Alt+1/2 切换画质、Ctrl+Alt+D 断开；关闭后完全交给远端"
+          trailing={
+            <Switch
+              checked={on('hotkeys')}
+              onChange={(v) => patch({ hotkeys: v })}
+              label="远程会话快捷键"
+            />
+          }
+        />
 
-        <Card className="bg-gradient-to-b from-brand/10 to-transparent">
-          <div className="flex items-start gap-2.5">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand/15 text-brand">
-              <ShieldCheck size={17} />
+        <ListRow
+          icon={<Zap size={15} />}
+          title="防止系统休眠"
+          subtitle="被控服务运行期间保持系统唤醒，避免中途断线"
+          trailing={
+            <Switch
+              checked={on('preventSleep')}
+              onChange={(v) => patch({ preventSleep: v })}
+              label="防止系统休眠"
+            />
+          }
+        />
+      </ListGroup>
+
+      {/* ---------- 启动与登录 ---------- */}
+      <ListGroup
+        title="启动与登录"
+        footer={
+          settings.autoStartReal
+            ? '已写入系统启动项'
+            : '开机自启尚未写入系统（可能被安全软件拦截）'
+        }
+      >
+        <ListRow
+          icon={<Power size={15} />}
+          title="开机自启"
+          subtitle="登录 Windows 后自动启动 VANTA"
+          trailing={
+            <Switch
+              checked={on('autoStart')}
+              onChange={(v) => patch({ autoStart: v })}
+              label="开机自启"
+            />
+          }
+        />
+
+        <ListRow
+          icon={<Sun size={15} />}
+          title="启动时自动开启被控"
+          subtitle="方便随时被家人连接，注意验证码安全"
+          trailing={
+            <Switch
+              checked={on('autoHost')}
+              onChange={(v) => patch({ autoHost: v })}
+              label="启动时自动开启被控"
+            />
+          }
+        />
+      </ListGroup>
+
+      {/* ---------- 关于 VANTA ---------- */}
+      <ListGroup title="关于 VANTA">
+        <ListRow
+          icon={<Activity size={15} />}
+          title="版本"
+          trailing={<span className="font-mono text-callout text-label2">{ver || '0.12.0'}</span>}
+        />
+
+        <ListRow
+          icon={<FileText size={15} />}
+          title="配置文件"
+          trailing={
+            <span
+              className="w-64 truncate text-right font-mono text-footnote text-label3"
+              title={settings.settingsPath}
+            >
+              {settings.settingsPath || '——'}
             </span>
-            <div>
-              <div className="text-[12.5px] font-semibold text-ink">隐私与安全</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-ink3">
-                画面与文件默认点对点直传；验证码只保存在本机。离开电脑时记得关闭被控服务。
-              </p>
-            </div>
-          </div>
-        </Card>
-      </div>
+          }
+        />
+
+        <ListRow
+          icon={<ExternalLink size={15} />}
+          title="项目主页"
+          onClick={() =>
+            void invoke('open_url', { url: 'https://github.com/juba-zhang/vanta-remote' }).catch(() =>
+              toast('打开失败', 'error'),
+            )
+          }
+        />
+
+        <ListRow
+          icon={<RotateCcw size={15} />}
+          title="重读"
+          onClick={() => void load().then(() => toast('已重新读取配置', 'ok'))}
+        />
+      </ListGroup>
+
+      {/* ---------- 隐私与安全 ---------- */}
+      <ListGroup title="隐私与安全">
+        <div className="flex items-start gap-3 px-4 py-4">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-accentSoft text-accentText">
+            <ShieldCheck size={16} />
+          </span>
+          <p className="min-w-0 flex-1 text-callout leading-relaxed text-label2">
+            画面与文件默认点对点直传；验证码只保存在本机。离开电脑时记得关闭被控服务。
+          </p>
+        </div>
+      </ListGroup>
     </div>
   );
 }

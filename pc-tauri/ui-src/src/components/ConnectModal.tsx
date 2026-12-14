@@ -1,10 +1,11 @@
-/* 发起连接弹窗：从在线设备挑选，或输入识别码来一次协助 */
+/* 发起连接弹窗：从在线设备挑选，或输入识别码来一次协助
+ *
+ * v0.14：材质面 <Modal> + 设备列表走 ListGroup/ListRow（52 行高），
+ * 分段切换用 Button 拼装（保留未登录时禁用「我的在线设备」），按钮区右对齐。 */
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Hash, Monitor, RefreshCw, Smartphone } from 'lucide-react';
 import { useStore } from '../lib/store';
-import { cls } from '../lib/utils';
-import { Button, FieldLabel, Modal } from './ui';
-import { Dot } from './ui';
+import { Button, Dot, FieldLabel, ListGroup, ListRow, Modal, TextInput } from './ui';
 
 export function ConnectModal() {
   const open = useStore((s) => s.connectModalOpen);
@@ -70,84 +71,85 @@ export function ConnectModal() {
       testId="connect-modal"
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-1 rounded-xl bg-raised p-1">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-fill2 p-1">
           {(['devices', 'hand'] as const).map((k) => (
-            <button
+            <Button
               key={k}
-              onClick={() => setTab(k)}
+              size="sm"
+              variant={tab === k ? 'plain' : 'ghost'}
+              className={tab === k ? 'bg-fill1 text-label shadow-card' : undefined}
               disabled={k === 'devices' && !acct?.loggedIn}
-              className={cls(
-                'h-[32px] rounded-lg text-[12.5px] transition-colors disabled:opacity-40',
-                tab === k ? 'bg-surface font-medium text-ink shadow' : 'text-ink3 hover:text-ink2',
-              )}
+              onClick={() => setTab(k)}
             >
               {k === 'devices' ? '我的在线设备' : target ? '输入验证码' : '按识别码协助'}
-            </button>
+            </Button>
           ))}
         </div>
 
         {tab === 'devices' ? (
-          <div className="space-y-1.5">
-            {!acct?.loggedIn ? (
-              <div className="rounded-xl border border-line bg-raised px-4 py-6 text-center text-[12.5px] text-ink3">
-                登录账号后可看到设备列表
-              </div>
-            ) : online.length === 0 ? (
-              <div className="rounded-xl border border-line bg-raised px-4 py-8 text-center">
-                <p className="text-[12.5px] text-ink2">没有在线设备</p>
-                <p className="mt-1 text-[11.5px] text-ink3">请先在该设备上打开 VANTA 并登录同一账号</p>
-                <Button size="sm" variant="glass" className="mt-3" onClick={() => void refreshDevices()}>
+          !acct?.loggedIn ? (
+            <div className="rounded-xl bg-fill1 px-4 py-6 text-center text-callout text-label3">
+              登录账号后可看到设备列表
+            </div>
+          ) : online.length === 0 ? (
+            <div className="rounded-xl bg-fill1 px-4 py-8 text-center">
+              <p className="text-body text-label2">没有在线设备</p>
+              <p className="mt-1 text-footnote text-label3">请先在该设备上打开 VANTA 并登录同一账号</p>
+              <div className="mt-3 flex justify-center">
+                <Button size="sm" variant="glass" onClick={() => void refreshDevices()}>
                   <RefreshCw size={13} /> 刷新
                 </Button>
               </div>
-            ) : (
-              online.map((d) => (
-                <button
+            </div>
+          ) : (
+            <ListGroup>
+              {online.map((d) => (
+                <ListRow
                   key={d.id}
-                  onClick={() => void go(d.id, d.name, d.verify)}
-                  className="flex w-full items-center gap-3 rounded-xl border border-line bg-raised px-3.5 py-2.5 text-left transition-colors hover:bg-hover"
-                >
-                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-surface text-ink2">
-                    {d.os?.toLowerCase().includes('mac') ? <Monitor size={16} /> : <Smartphone size={16} />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                  icon={d.os?.toLowerCase().includes('mac') ? <Monitor size={15} /> : <Smartphone size={15} />}
+                  title={
+                    <span className="flex items-center gap-2">
                       {d.name}
                       <Dot tone="ok" />
                     </span>
-                    <span className="mt-0.5 block truncate font-mono text-[10.5px] text-ink3">
+                  }
+                  subtitle={
+                    <span className="font-mono">
                       {d.lanIps || '无局域网地址'} · {pings[d.id] != null ? `${pings[d.id]} ms` : '——'}
                     </span>
-                  </span>
-                  {busyId === d.id ? (
-                    <RefreshCw size={14} className="animate-spin text-ink3" />
-                  ) : (
-                    <ArrowRight size={15} className="text-ink3" />
-                  )}
-                </button>
-              ))
-            )}
-          </div>
+                  }
+                  trailing={
+                    busyId === d.id ? (
+                      <RefreshCw size={14} className="animate-spin" />
+                    ) : (
+                      <ArrowRight size={15} />
+                    )
+                  }
+                  onClick={() => void go(d.id, d.name, d.verify)}
+                />
+              ))}
+            </ListGroup>
+          )
         ) : (
           <div className="space-y-4">
             {target?.deviceId ? (
-              <div className="flex items-center justify-between rounded-xl border border-line bg-raised px-3.5 py-2.5">
-                <div>
-                  <div className="text-[11px] text-ink3">目标设备</div>
-                  <div className="mt-0.5 text-[13px] font-medium text-ink">{target.name}</div>
+              <div className="flex items-center justify-between gap-4 rounded-xl bg-fill1 px-4 py-3">
+                <div className="min-w-0">
+                  <div className="text-footnote text-label3">目标设备</div>
+                  <div className="mt-0.5 truncate text-body font-medium text-label">{target.name}</div>
                 </div>
-                <span className="font-mono text-[10.5px] text-ink3">{target.deviceId}</span>
+                <span className="shrink-0 font-mono text-footnote text-label3">{target.deviceId}</span>
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-line bg-raised/40 px-4 py-5 text-center text-[12px] text-ink3">
+              <div className="rounded-xl border border-dashed border-sep px-4 py-5 text-center text-callout text-label3">
                 请在上方「我的在线设备」里选择目标；好友的邀请请在「远程协助」页发起。
               </div>
             )}
             <div>
               <FieldLabel>6 位验证码</FieldLabel>
               <div className="relative">
-                <Hash size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink3" />
-                <input
+                <Hash size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-label3" />
+                <TextInput
                   value={code}
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   onKeyDown={(e) => e.key === 'Enter' && submitCode()}
@@ -155,21 +157,16 @@ export function ConnectModal() {
                   placeholder="000000"
                   autoFocus
                   data-testid="connect-pin"
-                  className="tnum h-[42px] w-full rounded-xl border border-line bg-raised pl-9 pr-3 font-mono text-[17px] tracking-[0.4em] text-ink placeholder:tracking-[0.3em] placeholder:text-ink3/60 focus:border-brand/60 focus:outline-none"
+                  className="tnum pl-9 font-mono tracking-[0.3em] placeholder:tracking-[0.3em]"
                 />
               </div>
-              <p className="mt-1.5 text-[11px] text-ink3">验证码显示在被控端「本机被控服务」卡片上。</p>
+              <p className="mt-1.5 text-footnote text-label3">验证码显示在被控端「本机被控服务」卡片上。</p>
             </div>
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full justify-center"
-              disabled={!!busyId}
-              onClick={submitCode}
-              data-testid="connect-submit"
-            >
-              {busyId ? '连接中…' : '建立连接'}
-            </Button>
+            <div className="flex justify-end gap-2">
+              <Button variant="primary" disabled={!!busyId} onClick={submitCode} data-testid="connect-submit">
+                {busyId ? '连接中…' : '建立连接'}
+              </Button>
+            </div>
           </div>
         )}
       </div>
