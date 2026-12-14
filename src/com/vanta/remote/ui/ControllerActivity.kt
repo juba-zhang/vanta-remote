@@ -1877,6 +1877,8 @@ class ControllerActivity : Activity() {
             virtualDisplay = null
             try { recorderProj?.stop() } catch (_: Exception) { }
             recorderProj = null
+            // 录屏用的一次性前台服务（媒体投射类型）要一起停掉，否则通知会一直挂着
+            try { stopService(Intent(this, HostService::class.java)) } catch (_: Exception) { }
             toastOnUi("已保存：" + (recordFile?.absolutePath ?: "?"))
             return
         }
