@@ -36,6 +36,7 @@ class Session(
     private val micQueue = ArrayBlockingQueue<ByteArray>(64)
     private var micPlayer: android.media.AudioTrack? = null
     private var micThread: Thread? = null
+    private var playbackAudio: PlaybackAudio? = null
 
     /** 画面是否走根代理的虚拟屏（否则是 screenrecord 兜底） */
     @Volatile
@@ -419,11 +420,16 @@ class Session(
                         audioOn = Link.R(f.data).i() != 0
                         if (!audioOn) {
                             if (injector != null) injector!!.stopAudio()
+                            stopPlaybackAudio()
                         } else if (!HostCore.audioEnabled) {
                             sendLog("被控端关闭了音频转发（可在被控端界面打开）")
                             audioOn = false
-                        } else if (injector != null && !injector!!.startAudio(AUDIO_RATE, AUDIO_CHANNELS)) {
-                            sendLog("根代理不可用，无法转发音频")
+                        } else if (injector != null) {
+                            if (!injector!!.startAudio(AUDIO_RATE, AUDIO_CHANNELS)) {
+                                sendLog("根代理音频启动失败")
+                                audioOn = false
+                            }
+                        } else if (!startPlaybackAudio()) {
                             audioOn = false
                         }
                     }
@@ -766,6 +772,7 @@ class Session(
     }
 
     fun close(reason: String?) {
+        stopPlaybackAudio()
         if (!alive) {
             cleanup()
             return
@@ -822,4 +829,37 @@ class Session(
         private const val AUDIO_RATE = 44100
         private const val AUDIO_CHANNELS = 2
     }
+    /* ---------------- 免 root 系统声音（PlaybackCapture） ---------------- */
+
+    private fun startPlaybackAudio(): Boolean {
+        val proj = HostCore.projection
+        if (proj == null) {
+            sendLog("转发声音需要投屏授权：请在被控端点开「允许控制端收听本机声音」")
+            return false
+        }
+        stopPlaybackAudio()
+        val a = PlaybackAudio(proj, object : PlaybackAudio.Sink {
+            override fun onConfig(sampleRate: Int, channels: Int, asc: ByteArray) {
+                onAgentAudioConfig(sampleRate, channels, asc)
+            }
+
+            override fun onFrame(frame: ByteArray, ptsUs: Long) {
+                onAgentAudioFrame(frame, ptsUs)
+            }
+
+            override fun onLog(msg: String) {
+                sendLog(msg)
+            }
+        })
+        playbackAudio = a
+        a.start()
+        return true
+    }
+
+    private fun stopPlaybackAudio() {
+        val a = playbackAudio ?: return
+        playbackAudio = null
+        a.stop()
+    }
+
 }

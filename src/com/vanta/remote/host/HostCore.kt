@@ -1,5 +1,7 @@
 package com.vanta.remote.host
 
+import android.media.projection.MediaProjection
+
 import android.content.Context
 import com.vanta.remote.net.Proto
 import com.vanta.remote.util.Util
@@ -78,6 +80,9 @@ object HostCore {
     @JvmField
     @Volatile
     var audioEnabled: Boolean = true
+
+    /** 投屏授权（免 root 转发系统声音用），由被控端界面申请 */
+    var projection: MediaProjection? = null
 
     /** 一上来就用 JPEG 帧模式（给 PC 客户端用，可在会话中被对端切换） */
     @JvmField

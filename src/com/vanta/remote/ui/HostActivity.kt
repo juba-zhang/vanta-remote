@@ -28,6 +28,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 import com.vanta.remote.host.HostCore
+import com.vanta.remote.host.PlaybackAudio
 import com.vanta.remote.host.HostService
 import com.vanta.remote.host.RelayHost
 import com.vanta.remote.host.RootShell
@@ -72,6 +73,8 @@ class HostActivity : Activity() {
     private lateinit var oneTimeCheck: CheckBox
     private lateinit var hevcCheck: CheckBox
     private var audioEnabled = true
+    private val REQ_PROJECTION = 0x5A11
+    private val REQ_MIC = 0x5A12
     private var pinRemain: TextView? = null
     private var modeText: TextView? = null
     private var rootStateText: TextView? = null
@@ -197,11 +200,12 @@ class HostActivity : Activity() {
 
         infoCard.addView(Ui.divider(this))
         infoCard.addView(Ui.switchRow(this, "允许控制端收听本机声音",
-                "采集 REMOTE_SUBMIX，需要 root", getPrefs().getBoolean("audio_enabled", true),
+                "免 root：捕获系统播放声音，首次需要授权投屏", getPrefs().getBoolean("audio_enabled", true),
                 object : Ui.OnSwitchChange {
                     override fun onChanged(on: Boolean) {
                         audioEnabled = on
                         getPrefs().edit().putBoolean("audio_enabled", on).apply()
+                        if (on) ensureMicThenProjection()
                     }
                 }))
         body.addView(infoCard)
@@ -963,5 +967,89 @@ class HostActivity : Activity() {
                 arrayOf("1 小时", "60"),
                 arrayOf("8 小时", "480"),
                 arrayOf("24 小时", "1440"))
+    }
+    /* ---------------- 投屏授权（免 root 系统声音） ---------------- */
+
+    /** 免 root 声音同时需要录音权限（PlaybackCapture 走 AudioRecord）与投屏授权。 */
+    private fun ensureMicThenProjection() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQ_MIC)
+            return
+        }
+        ensureProjection()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>,
+                                            grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_MIC) return
+        if (grantResults.isNotEmpty()
+                && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            ensureProjection()
+        } else {
+            toastMsg("未授予录音权限，系统声音无法转发")
+            audioEnabled = false
+        }
+    }
+
+    private fun ensureProjection() {
+        if (HostCore.projection != null) return
+        try {
+            val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+            if (mgr == null) {
+                toastMsg("本机不支持投屏授权")
+                return
+            }
+            startActivityForResult(mgr.createScreenCaptureIntent(), REQ_PROJECTION)
+        } catch (t: Throwable) {
+            toastMsg("请求投屏授权失败: " + t.message)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PROJECTION) return
+        if (resultCode == RESULT_OK && data != null) {
+            // Android 14+：必须先有 mediaProjection 类型前台服务，getMediaProjection 才不抛 SecurityException
+            try {
+                val svc = android.content.Intent(this, com.vanta.remote.host.HostService::class.java)
+                        .putExtra(com.vanta.remote.host.HostService.EXTRA_PROJECTION_ONLY, true)
+                startForegroundService(svc)
+            } catch (t: Throwable) {
+                HostCore.log("启动前台服务失败: " + t.message)
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(Runnable {
+            try {
+                val mgr = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                val proj = mgr?.getMediaProjection(resultCode, data)
+                HostCore.projection = proj
+                if (proj != null) {
+                    proj.registerCallback(object : android.media.projection.MediaProjection.Callback() {
+                        override fun onStop() {
+                            HostCore.projection = null
+                            HostCore.log("投屏授权已失效")
+                        }
+                    }, null)
+                    HostCore.log("已获得投屏授权，可免 root 转发系统声音")
+                } else {
+                    toastMsg("获取投屏授权失败")
+                }
+            } catch (t: Throwable) {
+                HostCore.log("获取投屏授权失败: " + t.javaClass.simpleName + ": " + t.message)
+                toastMsg("获取投屏授权失败: " + t.message)
+            }
+            }, 800L)
+        } else {
+            toastMsg("未授权投屏，系统声音无法转发")
+            audioEnabled = false
+        }
+    }
+
+    private fun toastMsg(msg: String) {
+        try {
+            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+        }
     }
 }

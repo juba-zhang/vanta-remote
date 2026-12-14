@@ -67,6 +67,10 @@ class HostService : Service(), PinGate {
             stopSelf()
             return Service.START_NOT_STICKY
         }
+        if (intent != null && intent.getBooleanExtra(EXTRA_PROJECTION_ONLY, false)) {
+            startForegroundProjection()
+            return Service.START_NOT_STICKY
+        }
         if (intent != null) {
             val p = intent.getStringExtra(EXTRA_PIN)
             if (p != null && p.length > 0) pin = p
@@ -421,6 +425,7 @@ class HostService : Service(), PinGate {
         const val ACTION_START = "com.vanta.remote.HOST_START"
         const val ACTION_STOP = "com.vanta.remote.HOST_STOP"
         const val EXTRA_PIN = "pin"
+    const val EXTRA_PROJECTION_ONLY = "projection_only"
         const val EXTRA_PORT = "port"
         const val EXTRA_MODE = "mode"                          // lan | relay
         const val EXTRA_RELAY_HOST = "relay_host"
@@ -470,4 +475,15 @@ class HostService : Service(), PinGate {
             }
         }
     }
+    /** Android 14+ 要求：调用 getMediaProjection 前必须有 mediaProjection 类型的前台服务在跑。 */
+    private fun startForegroundProjection() {
+        val n = buildNotification("准备转发系统声音…")
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, n,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(NOTIFICATION_ID, n)
+        }
+    }
+
 }
