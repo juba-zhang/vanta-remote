@@ -261,3 +261,15 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
 
 验证：`npx tsc --noEmit` 无输出 exit 0；`npm run build` 成功（`assets/index.css` 42.76 kB、`assets/app.js` 279.53 kB）；`node design/tools/lint-tokens.mjs` 0 违规、`node design/tools/contrast.mjs` 全通过。WebView2 < 111 无该 API 时自动退回瞬时切换。
 
+## 0.12.4 主题切换按钮移到顶栏右上角
+
+与安卓端对齐：主题切换从侧栏底部账号菜单挪到顶部工具栏右侧（通知铃铛与「发起连接」之间），图标按钮 32×32（太阳=当前深色、月亮=当前浅色），点击仍用 0.12.3 的 `toggleThemeAt(e.clientX, e.clientY)` 做圆形扩散。
+
+| 文件 | 改动 |
+| --- | --- |
+| `pc-tauri/ui-src/src/components/Toolbar.tsx` | 引入 `Moon`/`Sun`，取 `theme`/`toggleThemeAt`，在通知按钮后、分隔线前加主题按钮（`title`/`aria-label` 为「切换到浅色/深色外观」，`vanta-theme-toggle` 类） |
+| `pc-tauri/ui-src/src/components/Sidebar.tsx` | 账号菜单里的「切换到浅色/深色外观」整项删除；去掉 `Moon`/`Sun` 导入与 `theme`/`toggleThemeAt` 取值 |
+| 版本 | `pc-tauri/package.json`、`ui-src/package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` → 0.12.4 |
+
+验证：`npx tsc --noEmit` 无输出、`npm run build` 成功（`assets/app.js` 279.61 kB、`assets/index.css` 42.76 kB）；`node design/tools/lint-tokens.mjs` 0 违规；发版后 `tools/publish.ps1 -Target tauri` 自动静默安装，本机 `D:\1ruanjian\VANTA\vanta-desktop.exe` ProductVersion 变为 0.12.4。
+

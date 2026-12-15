@@ -9,9 +9,7 @@ import {
   LogOut,
   Monitor,
   MonitorPlay,
-  Moon,
   Settings2,
-  Sun,
   UserRound,
 } from 'lucide-react';
 import { useStore } from '../lib/store';
@@ -95,8 +93,6 @@ export function Sidebar() {
   const host = useStore((s) => s.host);
   const devices = useStore((s) => s.devices);
   const acct = useStore((s) => s.acct);
-  const theme = useStore((s) => s.theme);
-  const toggleThemeAt = useStore((s) => s.toggleThemeAt);
   const logout = useStore((s) => s.logout);
   const setAcctModal = useStore((s) => s.setAcctModal);
   const [menu, setMenu] = useState(false);
@@ -188,17 +184,6 @@ export function Sidebar() {
             <>
               <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} aria-hidden="true" />
               <div className="absolute bottom-full left-0 right-0 z-50 mb-1.5 overflow-hidden rounded-pop bg-matPopover p-1 shadow-pop backdrop-blur-mat">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    void toggleThemeAt(e.clientX, e.clientY);
-                    setMenu(false);
-                  }}
-                  className="vanta-theme-toggle flex h-[34px] w-full items-center gap-2 rounded-sm px-2.5 text-body text-label hover:bg-fill2"
-                >
-                  {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
-                  切换到{theme === 'light' ? '深色' : '浅色'}外观
-                </button>
                 {acct?.loggedIn ? (
                   <button
                     type="button"
