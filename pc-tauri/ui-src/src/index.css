@@ -108,20 +108,14 @@ html.window-max .app-frame {
   -webkit-app-region: no-drag;
 }
 
-/* 键盘焦点环 */
-:focus-visible {
-  outline: 2px solid var(--sys-accent);
-  outline-offset: 2px;
-  border-radius: var(--sys-r-sm);
-}
-html.light-theme :focus-visible {
-  outline-color: var(--sys-accent);
+/* 焦点环只给键盘导航；鼠标点击不留框 */
+:focus {
+  outline: none;
 }
 
-input:focus,
-select:focus,
-textarea:focus {
-  outline: none;
+html.kbd-nav :focus-visible {
+  outline: 2px solid var(--sys-accent);
+  outline-offset: 2px;
 }
 
 /* 数字等宽 */

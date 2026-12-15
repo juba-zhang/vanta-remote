@@ -184,7 +184,7 @@ export function Devices() {
           {/* 在线会话 Hero */}
           {heroDevice ? (
             <section className="flex h-[340px] gap-5 rounded-xl bg-content p-4 shadow-panel">
-              <div className="w-[492px] shrink-0">
+              <div className="w-[320px] shrink-0 lg:w-[380px] xl:w-[492px]">
                 <RemotePreview
                   label={`${heroDevice.name} · ${heroLive ? '实时' : heroDevice.online ? '可连接' : '离线'}`}
                   fps={heroLive ? fps : undefined}
@@ -249,7 +249,7 @@ export function Devices() {
                   </div>
                 </div>
 
-                <div className="mt-auto flex items-center gap-2">
+                <div className="mt-auto flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={!heroDevice.online}
@@ -276,7 +276,7 @@ export function Devices() {
                   >
                     <MoreHorizontal size={17} />
                   </button>
-                  <span className="tnum ml-auto text-footnote tracking-[0.01em] text-label3">
+                  <span className="tnum ml-auto hidden text-footnote tracking-[0.01em] text-label3 lg:inline">
                     {heroLive ? (privacy ? '仅观看中' : '已连接') : heroDevice.online ? `延时 ${heroPing != null ? heroPing + ' ms' : '—'}` : '等待上线'}
                   </span>
                 </div>

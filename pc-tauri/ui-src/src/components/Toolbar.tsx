@@ -1,6 +1,6 @@
-/* 顶部工具栏（54px 毛玻璃）：页名 + 面包屑 + 主题 + 刷新 + 通知 + 发起连接
+/* 顶部工具栏（54px 毛玻璃）：页名 + 面包屑 + 刷新 + 通知 + 发起连接
    设计稿：design/apple/pc.html（.toolbar） */
-import { Bell, Link2, Moon, RefreshCw, Sun } from 'lucide-react';
+import { Bell, Link2, RefreshCw } from 'lucide-react';
 import { useStore } from '../lib/store';
 import type { PageKey } from '../lib/types';
 
@@ -21,8 +21,6 @@ export function Toolbar() {
   const switchPage = useStore((s) => s.switchPage);
   const setConnectModal = useStore((s) => s.setConnectModal);
   const logs = useStore((s) => s.logs);
-  const theme = useStore((s) => s.theme);
-  const toggleThemeAt = useStore((s) => s.toggleThemeAt);
   const meta = META[page] ?? META.devices;
 
   return (
@@ -31,16 +29,6 @@ export function Toolbar() {
       <span className="mx-1 h-[18px] w-px bg-hairline" aria-hidden="true" />
       <span className="ml-0.5 text-callout text-label2">{meta.crumb}</span>
       <span className="flex-1" />
-
-      <button
-        type="button"
-        title={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
-        aria-label={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
-        onClick={(e) => void toggleThemeAt(e.clientX, e.clientY)}
-        className="vanta-theme-toggle grid h-[32px] w-[32px] place-items-center rounded-[8px] text-label2 transition-colors duration-fast hover:bg-fill1 hover:text-label"
-      >
-        {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
-      </button>
 
       <button
         type="button"

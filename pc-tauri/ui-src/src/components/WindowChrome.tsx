@@ -1,7 +1,7 @@
-/* 标题栏（46px）：居中窗口名 + 右侧 ⌘K 提示 + Windows 标准窗口控制
+/* 标题栏（46px）：居中窗口名 + 右侧主题切换 + Windows 标准窗口控制
    设计稿（design/apple/pc.html）：不使用 macOS 红黄绿窗控点。 */
 import { useEffect, useState } from 'react';
-import { Copy, Minus, Square, X } from 'lucide-react';
+import { Copy, Minus, Moon, Square, Sun, X } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { currentWindow, isMaximized } from '../lib/tauri';
 
@@ -77,7 +77,8 @@ function currentWindowOrNull() {
 
 /* ---------------- 标题栏 ---------------- */
 export function WindowChrome() {
-  const setPalette = useStore((s) => s.setPalette);
+  const theme = useStore((s) => s.theme);
+  const toggleThemeAt = useStore((s) => s.toggleThemeAt);
 
   const startDrag = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -94,15 +95,20 @@ export function WindowChrome() {
         <span className="select-none text-callout font-semibold text-label2">VANTA Remote</span>
       </div>
 
-      <div className="no-drag relative z-10 ml-auto flex items-center gap-2 pr-[146px]">
+      {/* onMouseDown 阻止冒泡：点按钮不触发 header 的 startDragging */}
+      <div
+        className="no-drag relative z-10 ml-auto flex items-center gap-2 pr-[146px]"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
-          onClick={() => setPalette(true)}
-          data-testid="open-command-palette"
-          title="搜索设备与命令"
-          className="flex h-[22px] items-center rounded-xs border-[0.5px] border-hairline px-1.5 text-tiny font-medium tracking-[0.04em] text-label3 transition-colors duration-fast hover:bg-fill1 hover:text-label2"
+          data-testid="titlebar-theme-toggle"
+          title={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
+          aria-label={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
+          onClick={(e) => void toggleThemeAt(e.clientX, e.clientY)}
+          className="vanta-theme-toggle grid h-[28px] w-[28px] place-items-center rounded-[8px] text-label2 transition-colors duration-fast hover:bg-fill1 hover:text-label"
         >
-          ⌘ K
+          {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
         </button>
       </div>
 

@@ -284,3 +284,16 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
 
 验证：`npx tsc --noEmit` 无输出、`npm run build` 成功（`assets/app.js` 279.09 kB、`assets/index.css` 42.68 kB）；`lint-tokens` 0 违规。
 
+## 0.12.6 标题栏主题按钮、去鼠标焦点框、窄窗口 Hero 不溢出
+
+按 `D:\deepseek\VANTA\VANTA-UI\交接文档.md` 一次改三项：
+
+| 编号 | 问题 | 文件 | 改动 |
+| --- | --- | --- | --- |
+| A | 主题按钮在工具栏，标题栏留着 ⌘ K | `components/WindowChrome.tsx`、`components/Toolbar.tsx` | 标题栏删掉 ⌘ K 按钮（连同 `setPalette` 引用），原 `pr-[146px]` 容器内放主题按钮（28×28、`rounded-[8px]`、`hover:bg-fill1`、`vanta-theme-toggle`、`data-testid="titlebar-theme-toggle"`、`toggleThemeAt(e.clientX,e.clientY)`、浅色 Moon 深色 Sun 16px）；容器加 `onMouseDown` 阻止冒泡（点按钮不拖窗口）。Toolbar 删掉主题按钮及 theme/toggleThemeAt 取值、Moon/Sun import，右侧变为 刷新 → 活动记录 → 分隔线 → 发起连接。命令面板、Ctrl/Cmd+K、Dashboard「命令面板」行保留 |
+| B | 鼠标点过按钮后留一圈蓝色焦点框 | `index.css`、`main.tsx` | 原 `:focus-visible` + light-theme 规则替换为 `:focus { outline:none }` + `html.kbd-nav :focus-visible { outline:2px solid var(--sys-accent); outline-offset:2px }`；`main.tsx` 增加全局捕获监听：keydown Tab 时给 `html` 加 `kbd-nav`，pointerdown 时移除 |
+| C | 设备页选中设备大卡底部按钮在窄窗口被挤出卡片 | `pages/Devices.tsx` | 左侧预览 `w-[492px]` → `w-[320px] shrink-0 lg:w-[380px] xl:w-[492px]`；底部动作行加 `flex-wrap`；状态文字加 `hidden lg:inline` |
+| 版本 | 四处版本号 0.12.6 | `pc-tauri/package.json`、`ui-src/package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` | `Read-VersionFrom` 取自 `tauri.conf.json` |
+
+验证：`npx tsc --noEmit` exit 0 无输出；`npm run build` 成功（`assets/app.js` 279.08 kB、`assets/index.css` 42.67 kB、`assets/app.js` gzip 83.94 kB）；`lint-tokens` 0 违规；`contrast` 全部通过。
+
