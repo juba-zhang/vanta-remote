@@ -14,9 +14,10 @@ import 'motion/route_motion.dart';
 import 'motion/tab_cross_fade.dart';
 import 'account_screen.dart';
 import 'ui/adaptive.dart';
+import 'theme_reveal.dart';
 
 /// 客户端版本号（与 pubspec / build.gradle 同步维护）。
-const String kVantaVersion = '2.5.6';
+const String kVantaVersion = '2.5.7';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -381,6 +382,8 @@ class _VantaAppState extends State<VantaApp> {
               ),
               useMaterial3: true,
             ),
+            builder: (context, child) =>
+                RepaintBoundary(key: vantaRevealKey, child: child!),
             home: VantaShell(themeCtrl: _themeCtrl, ctrl: _ctrl),
           ),
         );
@@ -1954,6 +1957,9 @@ class _SettingsTabState extends State<_SettingsTab> {
   late TextEditingController _hostCtrl;
   late TextEditingController _portCtrl;
 
+  // 主题开关的按下位置（onChanged 触发时手指已抬起，圆心靠 onPointerDown 记）
+  Offset? _themeTapAt;
+
   @override
   void initState() {
     super.initState();
@@ -2098,10 +2104,21 @@ class _SettingsTabState extends State<_SettingsTab> {
                       ],
                     ),
                   ),
-                  CupertinoSwitch(
-                    value: widget.themeCtrl.isDark,
-                    activeColor: p.accent,
-                    onChanged: (_) => widget.themeCtrl.toggle(),
+                  Listener(
+                    onPointerDown: (event) => _themeTapAt = event.position,
+                    child: CupertinoSwitch(
+                      value: widget.themeCtrl.isDark,
+                      activeColor: p.accent,
+                      onChanged: (_) {
+                        final pos = _themeTapAt ??
+                            MediaQuery.of(context).size.center(Offset.zero);
+                        ThemeReveal.run(
+                          context: context,
+                          globalPosition: pos,
+                          applyTheme: widget.themeCtrl.toggle,
+                        );
+                      },
+                    ),
                   ),
                 ],
               ),

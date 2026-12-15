@@ -3,6 +3,7 @@
  */
 import { create } from 'zustand';
 import { invoke, listen } from './tauri';
+import { revealAtOrigin } from './theme-transition';
 import type {
   Account,
   Device,
@@ -60,6 +61,7 @@ interface AppState {
   boot: () => Promise<void>;
   applyTheme: (t: ThemeMode) => void;
   toggleTheme: () => void;
+  toggleThemeAt: (x: number, y: number) => Promise<void>;
   switchPage: (p: PageKey) => void;
   toast: (text: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: number) => void;
@@ -179,6 +181,17 @@ export const useStore = create<AppState>()((set, get) => ({
     const next: ThemeMode = get().theme === 'light' ? 'dark' : 'light';
     localStorage.setItem('vanta.theme', next);
     get().applyTheme(next);
+    get().toast(next === 'light' ? '已切换至柔和冷白外观' : '已切换至高级石墨黑外观');
+  },
+  toggleThemeAt: async (x, y) => {
+    const next: ThemeMode = get().theme === 'light' ? 'dark' : 'light';
+    localStorage.setItem('vanta.theme', next);
+
+    await revealAtOrigin(x, y, () => {
+      document.documentElement.classList.toggle('light-theme', next === 'light');
+      set({ theme: next });
+    });
+
     get().toast(next === 'light' ? '已切换至柔和冷白外观' : '已切换至高级石墨黑外观');
   },
 

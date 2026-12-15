@@ -202,3 +202,25 @@ textarea:focus {
 .hairline-l {
   border-left: 0.5px solid var(--sys-hairline);
 }
+
+/* 主题切换圆形扩散（View Transitions）：关掉默认交叉淡入，把整页快照交给 JS 的 clip-path 驱动 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 2;
+  will-change: clip-path;
+}
+
+/* 开关本体的按下反馈，让手和动画咬合在同一拍（90ms） */
+.vanta-theme-toggle:active {
+  transform: scale(0.965);
+  transition: transform 90ms cubic-bezier(0.32, 0.72, 0, 1);
+}

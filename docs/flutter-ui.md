@@ -754,3 +754,17 @@ Dock 物理位置 y 2103–2273，取栏体空白处 x 300–780 的行平均亮
 
 验证（MuMu 127.0.0.1:16384，1600x900）：`flutter analyze --no-pub lib` 无问题；`lint-tokens` 全部通过；release APK 47.3MB 安装后，「我的」页 OCR 只剩 `我的 / 未登录 / 中继服务器节点 / 视频解码与交互`，无「高级被控」字样。
 
+## 2.5.7 主题切换圆形扩散动效
+
+点主题开关时，新主题从开关位置向外扩散成一个圆，800ms 铺满全屏（旧界面先拍快照盖在最上层，在快照上按进度挖洞，露出下面的新主题）。
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/theme_reveal.dart`（新增） | `vantaRevealKey` GlobalKey + `ThemeReveal.run({context, globalPosition, applyTheme, duration 800ms, startRadius 14, overshoot 1.08})`：`MediaQuery.disableAnimations` / 锚点缺失 / `toImage` 失败时瞬时切换；`_running` 互斥防叠层；快照 `toImage(pixelRatio: min(dpr, 2.0))`，`OverlayEntry` 盖满屏，`await endOfFrame` → `applyTheme()`，动画结束 remove + 下一帧 dispose 图片；曲线 `Cubic(0.25, 1, 0.4, 1)`，`_HoleClipper` 用 `Path.combine(difference, 全屏, 圆)` 挖洞 |
+| `flutter_app/lib/main.dart` | 加 `import 'theme_reveal.dart'`；`MaterialApp.builder` 挂 `RepaintBoundary(key: vantaRevealKey, child: child!)`；`_SettingsTabState` 加 `Offset? _themeTapAt`，主题开关包 `Listener(onPointerDown: (e) => _themeTapAt = e.position)`，`onChanged` 调 `ThemeReveal.run(globalPosition: _themeTapAt ?? 屏幕中心, applyTheme: widget.themeCtrl.toggle)` |
+| 版本 | `pubspec.yaml` `version: 2.5.7+60`、`build.gradle` versionCode 60 / versionName "2.5.7"、`main.dart` `kVantaVersion = '2.5.7'` |
+
+实现坑（交付稿里就有）：`_RevealLayerState.build` 里半径若在 `AnimatedBuilder` 外部按 `_progress.value` 计算，只有外层 `build` 的那一次值（14px），动画期间洞不会变大，800ms 内一直是旧快照、结束瞬间跳新主题。半径必须在 `AnimatedBuilder.builder` 内按当前进度重算（已修）。
+
+验证（MuMu 127.0.0.1:16384，1600x900）：`flutter analyze --no-pub lib` 无问题；`lint-tokens` 通过；release APK 安装后从「我的 → 外观主题模式」开关切换，中途截图采样 `(900,550)/(500,250)/(20,880)` 已变浅色 `(242,242,247)`、`(50,50)` 仍是旧深色 `(0,0,0)`，下一张全屏浅色 → 圆形扩散生效。
+

@@ -96,7 +96,7 @@ export function Sidebar() {
   const devices = useStore((s) => s.devices);
   const acct = useStore((s) => s.acct);
   const theme = useStore((s) => s.theme);
-  const toggleTheme = useStore((s) => s.toggleTheme);
+  const toggleThemeAt = useStore((s) => s.toggleThemeAt);
   const logout = useStore((s) => s.logout);
   const setAcctModal = useStore((s) => s.setAcctModal);
   const [menu, setMenu] = useState(false);
@@ -190,11 +190,11 @@ export function Sidebar() {
               <div className="absolute bottom-full left-0 right-0 z-50 mb-1.5 overflow-hidden rounded-pop bg-matPopover p-1 shadow-pop backdrop-blur-mat">
                 <button
                   type="button"
-                  onClick={() => {
-                    toggleTheme();
+                  onClick={(e) => {
+                    void toggleThemeAt(e.clientX, e.clientY);
                     setMenu(false);
                   }}
-                  className="flex h-[34px] w-full items-center gap-2 rounded-sm px-2.5 text-body text-label hover:bg-fill2"
+                  className="vanta-theme-toggle flex h-[34px] w-full items-center gap-2 rounded-sm px-2.5 text-body text-label hover:bg-fill2"
                 >
                   {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
                   切换到{theme === 'light' ? '深色' : '浅色'}外观

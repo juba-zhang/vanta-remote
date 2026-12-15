@@ -246,3 +246,18 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
    `$env:PATH='D:\1ruanjian\vanta-dev\cargo\bin;'+$env:PATH`，并设 `RUSTUP_HOME`/`CARGO_HOME`。
 3. **本机火绒仍按目录拦 unsigned exe**（同 0.11.0 第 5 节）：验证必须安装/复制进
    `D:\1ruanjian\VANTA` 再跑。
+
+## 0.12.3 主题切换圆形扩散动效
+
+点侧栏账号菜单里的「切换到浅色/深色外观」时，新主题从鼠标位置向外扩散成一个圆，800ms 铺满全屏。
+
+| 文件 | 改动 |
+| --- | --- |
+| `pc-tauri/ui-src/src/lib/theme-transition.ts`（新增） | 零依赖；`supportsViewTransition()`、`prefersReducedMotion()`、`revealAtOrigin(x, y, applyTheme, options)`：不支持 `startViewTransition` 或 `prefers-reduced-motion: reduce` 时直接 `applyTheme()`；否则 `document.startViewTransition(applyTheme)` → `await transition.ready` → `document.documentElement.animate` 设 `clipPath` 从 `circle(14px at x y)` 到 `circle(radius at x y)`（`radius = hypot(max(x, innerWidth-x), max(y, innerHeight-y)) * 1.08`），800ms、`cubic-bezier(0.25,1,0.4,1)`、`fill: 'both'`、`pseudoElement: '::view-transition-new(root)'` |
+| `pc-tauri/ui-src/src/index.css` | 末尾追加 `::view-transition-old/new(root)` 关掉默认交叉淡入（animation none / mix-blend-mode normal）、old z-index 1、new z-index 2 + will-change clip-path，以及 `.vanta-theme-toggle:active` 90ms scale(0.965) 按下反馈 |
+| `pc-tauri/ui-src/src/lib/store.ts` | import `revealAtOrigin`；`Store` 接口加 `toggleThemeAt: (x, y) => Promise<void>`；实现里写 localStorage、`await revealAtOrigin(x, y, () => { classList.toggle('light-theme', ...); set({theme: next}) })`、结束后 toast；原 `toggleTheme` 保留给命令面板 |
+| `pc-tauri/ui-src/src/components/Sidebar.tsx` | 账号菜单主题项改用 `toggleThemeAt(e.clientX, e.clientY)` 并加 `vanta-theme-toggle` 类名 |
+| 版本 | `pc-tauri/package.json` / `ui-src/package.json` / `src-tauri/tauri.conf.json` / `src-tauri/Cargo.toml` → 0.12.3 |
+
+验证：`npx tsc --noEmit` 无输出 exit 0；`npm run build` 成功（`assets/index.css` 42.76 kB、`assets/app.js` 279.53 kB）；`node design/tools/lint-tokens.mjs` 0 违规、`node design/tools/contrast.mjs` 全通过。WebView2 < 111 无该 API 时自动退回瞬时切换。
+
