@@ -22,10 +22,13 @@
     [switch]$NoBackup,
 
     # 跳过 UI 代码备份（默认每次发版都会把界面代码备份到 D:\deepseek\VANTA\VANTA-UI）
-    [switch]$NoUiBackup
+    [switch]$NoUiBackup,
+
+    # 桌面端发版后不自动把新版本装到本机（默认静默安装到注册表里已安装的 VANTA 目录）
+    [switch]$NoLocalInstall
 )
 
-# VANTA 一条命令发版：构建 -> 归档 -> 提交 -> 打 tag -> 推送 -> 建 Release -> 上传资产
+# VANTA 一条命令发版：构建 -> 归档 -> 提交 -> 打 tag -> 推送 -> 建 Release -> 上传资产 -> 本机安装桌面端
 #
 #   .\tools\publish.ps1                       # 发两端（桌面 Tauri + 安卓 Flutter，版本号各自从各自文件读）
 #   .\tools\publish.ps1 -Target tauri         # 只发桌面端
@@ -216,6 +219,33 @@ function Invoke-PcBuild {
         $out += (Save-Archive -Source $src -Dir 'Windows 7' -ArchiveName "VANTA-PC-$Version-win7-$flavor.zip")
     }
     return $out
+}
+
+function Install-LocalDesktop {
+    # 每次桌面端发新版，把新版本静默安装到本机已安装的 VANTA 目录（保持本机与发布版本一致）。
+    param([string]$Setup)
+
+    if (-not (Test-Path -LiteralPath $Setup)) { Write-Host "   跳过本机安装（找不到安装包）: $Setup"; return }
+    $app = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -eq 'VANTA' } | Select-Object -First 1
+    if (-not $app -or -not $app.InstallLocation) {
+        Write-Host '   跳过本机安装（注册表里没有已安装的 VANTA）'
+        return
+    }
+    $dir = $app.InstallLocation.Trim('"')
+    Get-Process vanta-desktop* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 600
+    Write-Host "   静默安装到本机: $dir"
+    # NSIS 要求 /D= 是最后一个参数且不加引号；安装路径固定为 D:\1ruanjian\VANTA（无空格）
+    $p = Start-Process -FilePath $Setup -ArgumentList '/S', "/D=$dir" -PassThru -Wait
+    if ($p.ExitCode -ne 0) {
+        Write-Host "   !! 本机安装失败（exit $($p.ExitCode)）" -ForegroundColor Red
+        return
+    }
+    $exe = Join-Path $dir 'vanta-desktop.exe'
+    if (Test-Path -LiteralPath $exe) {
+        Write-Host "   本机已安装: VANTA $((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)"
+    }
 }
 
 function Get-AutoNotes {
@@ -437,6 +467,16 @@ foreach ($s in $specs) {
         Send-VantaAsset -Release $rel -File $a -Token $token | Out-Null
     }
     Write-Host "   $($rel.html_url)"
+}
+
+# ------------------------------------------------------------------ 本机安装桌面端
+# 用户要求：桌面端每次出新版本，本机也装上最新版（静默覆盖安装到原目录）。
+$desktopSpec = @($specs | Where-Object { $_.Key -eq 'tauri' }) | Select-Object -First 1
+if ($desktopSpec -and -not $NoLocalInstall) {
+    Write-Host ''
+    Write-Host '== 安装桌面端到本机'
+    $setup = @(Get-AssetsFor $desktopSpec) | Where-Object { $_ -match 'Setup\.exe$' } | Select-Object -First 1
+    Install-LocalDesktop -Setup $setup
 }
 
 Write-Host ''

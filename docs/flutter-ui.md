@@ -768,3 +768,15 @@ Dock 物理位置 y 2103–2273，取栏体空白处 x 300–780 的行平均亮
 
 验证（MuMu 127.0.0.1:16384，1600x900）：`flutter analyze --no-pub lib` 无问题；`lint-tokens` 通过；release APK 安装后从「我的 → 外观主题模式」开关切换，中途截图采样 `(900,550)/(500,250)/(20,880)` 已变浅色 `(242,242,247)`、`(50,50)` 仍是旧深色 `(0,0,0)`，下一张全屏浅色 → 圆形扩散生效。
 
+## 2.5.8 主题切换按钮移到「我的」右上角
+
+与桌面端一致：主题切换是单按钮操作，不再占设置区一整行。「我的」右上角加太阳/月亮圆形按钮（40dp，`p.card` 底 + 描边），点它触发 2.5.7 的圆形扩散，圆心取按下位置；设置区「视频解码与交互」卡里的「外观主题模式」整行（标题 + 当前主题文案 + CupertinoSwitch）连同 `_themeTapAt` 字段一起删掉。
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/main.dart` | 新增 `_ThemeToggleButton`（`Semantics(container: true, button: true, label: '切换到浅色/深色外观')` + `GestureDetector(onTapDown)` 调 `ThemeReveal.run(context, globalPosition, applyTheme: themeCtrl.toggle)`，图标 `CupertinoIcons.sun_max` / `CupertinoIcons.moon`）；`_ProfileTab` 标题行改 `Row(Expanded(Text('我的')), _ThemeToggleButton(...))`；`_SettingsTab` 删除主题开关那一行（`Divider` 保留到编码器与自动锁屏之间）与 `_themeTapAt` 字段 |
+| 版本 | `pubspec.yaml` `version: 2.5.8+61`、`build.gradle` versionCode 61 / versionName "2.5.8"、`main.dart` `kVantaVersion = '2.5.8'` |
+| `tools/publish.ps1` | 新增 `-NoLocalInstall` 开关；桌面端发版后自动静默安装到注册表里已安装的 VANTA 目录（`Install-LocalDesktop`：查 HKCU Uninstall 的 `DisplayName -eq 'VANTA'` → `InstallLocation` → `/S /D=<dir>`，安装后打印 ProductVersion） |
+
+验证（MuMu 127.0.0.1:16384，1600x900）：`flutter analyze --no-pub lib` 无问题；release APK 安装后「我的」页 OCR 已无「外观主题模式」「当前：高级石墨黑」两行，右上角按钮语义节点为 `切换到浅色外观`（点击点以按下位置为圆心，圆形扩散沿用 2.5.7 实现）。
+

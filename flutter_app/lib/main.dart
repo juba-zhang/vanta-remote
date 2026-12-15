@@ -17,7 +17,7 @@ import 'ui/adaptive.dart';
 import 'theme_reveal.dart';
 
 /// 客户端版本号（与 pubspec / build.gradle 同步维护）。
-const String kVantaVersion = '2.5.7';
+const String kVantaVersion = '2.5.8';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1957,9 +1957,6 @@ class _SettingsTabState extends State<_SettingsTab> {
   late TextEditingController _hostCtrl;
   late TextEditingController _portCtrl;
 
-  // 主题开关的按下位置（onChanged 触发时手指已抬起，圆心靠 onPointerDown 记）
-  Offset? _themeTapAt;
-
   @override
   void initState() {
     super.initState();
@@ -2098,38 +2095,6 @@ class _SettingsTabState extends State<_SettingsTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('外观主题模式', style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary)),
-                        Text(widget.themeCtrl.isDark ? '当前：高级石墨黑' : '当前：柔和冷白',
-                            style: TextStyle(fontSize: VantaType.caption2, color: p.textSecondary)),
-                      ],
-                    ),
-                  ),
-                  Listener(
-                    onPointerDown: (event) => _themeTapAt = event.position,
-                    child: CupertinoSwitch(
-                      value: widget.themeCtrl.isDark,
-                      activeColor: p.accent,
-                      onChanged: (_) {
-                        final pos = _themeTapAt ??
-                            MediaQuery.of(context).size.center(Offset.zero);
-                        ThemeReveal.run(
-                          context: context,
-                          globalPosition: pos,
-                          applyTheme: widget.themeCtrl.toggle,
-                        );
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              Divider(height: 24, color: p.border),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
                         Text('会话结束后自动锁屏', style: TextStyle(fontSize: VantaType.footnote, color: p.textPrimary)),
                         Text('被控端断开连接时自动保护屏幕隐私',
                             style: TextStyle(fontSize: VantaType.caption2, color: p.textSecondary)),
@@ -2182,9 +2147,17 @@ class _ProfileTab extends StatelessWidget {
         bottom: 44,
       ),
       children: [
-        Text(
-          '我的',
-          style: VantaType.pageTitle.copyWith(color: p.textPrimary),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Text(
+                '我的',
+                style: VantaType.pageTitle.copyWith(color: p.textPrimary),
+              ),
+            ),
+            _ThemeToggleButton(palette: p, themeCtrl: themeCtrl),
+          ],
         ),
         const SizedBox(height: 16),
 
@@ -2327,6 +2300,53 @@ class _ProfileTab extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 「我的」页右上角的主题切换按钮（与桌面端侧栏账号菜单里的太阳/月亮一致）。
+class _ThemeToggleButton extends StatelessWidget {
+  final VantaPalette palette;
+  final VantaThemeController themeCtrl;
+
+  const _ThemeToggleButton({
+    required this.palette,
+    required this.themeCtrl,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    final dark = themeCtrl.isDark;
+    return Semantics(
+      container: true,
+      button: true,
+      label: dark ? '切换到浅色外观' : '切换到深色外观',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (details) {
+          ThemeReveal.run(
+            context: context,
+            globalPosition: details.globalPosition,
+            applyTheme: themeCtrl.toggle,
+          );
+        },
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: p.card,
+            shape: BoxShape.circle,
+            border: Border.all(color: p.border),
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            dark ? CupertinoIcons.sun_max : CupertinoIcons.moon,
+            size: 18,
+            color: p.textSecondary,
+          ),
+        ),
+      ),
     );
   }
 }

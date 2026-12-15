@@ -96,3 +96,8 @@
 - `tools/release.ps1` — 只建 release / 补传资产
 - `tools/archive-*.ps1` — 各端单独归档（构建脚本里也会调用）
 - `tools/check-ps1-bom.ps1` — 检查所有 ps1 的 BOM 与语法
+
+## 发版后自动安装桌面端到本机（0.12.3 后）
+
+`tools/publish.ps1` 在 Release 上传完成、打印「发版完成」之前新增一步「安装桌面端到本机」：从 HKCU 卸载列表找 `DisplayName -eq 'VANTA'` 的 `InstallLocation`（当前是 `D:\1ruanjian\VANTA`），停掉 `vanta-desktop*` 进程，然后静默执行 `Setup.exe /S /D=<目录>`（NSIS 的 `/D=` 必须是最后一个参数、路径不引号）。找不到安装记录或安装包时跳过并打印原因，不报错；加 `-NoLocalInstall` 可跳过。已验证：对已安装的 0.12.3 静默重装 exit 0，注册表版本仍为 0.12.3。
+
