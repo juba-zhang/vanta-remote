@@ -840,7 +840,11 @@ class _AccountScreenState extends State<AccountScreen> {
   void _deviceMenu(Map<String, dynamic> d, bool self) {
     showCupertinoModalPopup<void>(
       context: context,
-      builder: (ctx) => CupertinoActionSheet(
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: VantaAdaptive.sheetSideInset(ctx, maxWidth: 460),
+        ),
+        child: CupertinoActionSheet(
         title: Text((d['name'] ?? '').toString().isEmpty
             ? (d['deviceId'] ?? '').toString()
             : d['name'].toString()),
@@ -865,6 +869,7 @@ class _AccountScreenState extends State<AccountScreen> {
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(ctx),
           child: const Text('取消'),
+        ),
         ),
       ),
     );

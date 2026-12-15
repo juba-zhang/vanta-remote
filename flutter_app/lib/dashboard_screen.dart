@@ -90,6 +90,216 @@ class _VantaDashboardTabState extends State<VantaDashboardTab> {
   Widget build(BuildContext context) {
     final ctrl = widget.ctrl;
     final online = ctrl.devices.where((d) => d.online).length;
+    final twoPane = VantaAdaptive.isWide(context);
+
+    /* ---------------- 发起连接 ---------------- */
+    final connectBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        VantaSectionHeader(
+          title: '发起连接',
+          action: _showPinField ? '收起验证码' : '填 6 位验证码',
+          onAction: () => setState(() => _showPinField = !_showPinField),
+        ),
+        VantaGroup(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(VantaSpace.s3),
+              child: VantaInputField(
+                trailing: CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  minSize: 0,
+                  onPressed: _paste,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: VantaSpace.s2),
+                    child: Icon(CupertinoIcons.doc_on_clipboard,
+                        size: 19, color: t.label2),
+                  ),
+                ),
+                child: TextField(
+                  controller: _idCtrl,
+                  autocorrect: false,
+                  textInputAction:
+                      _showPinField ? TextInputAction.next : TextInputAction.done,
+                  onSubmitted: (_) => _connect(),
+                  style: vantaMono(t.label, size: VantaType.callout),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: '对方设备识别码',
+                    hintStyle: VantaType.secondary.copyWith(color: t.label3),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
+                ),
+              ),
+            ),
+            if (_showPinField)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    VantaSpace.s3, 0, VantaSpace.s3, VantaSpace.s3),
+                child: VantaInputField(
+                  child: TextField(
+                    controller: _pinCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    onSubmitted: (_) => _connect(),
+                    style: vantaMono(t.label,
+                        size: VantaType.cardTitle.fontSize!, spacing: 4),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      counterText: '',
+                      border: InputBorder.none,
+                      hintText: '6 位动态验证码（同账号可留空）',
+                      hintStyle:
+                          VantaType.footnoteText.copyWith(color: t.label3),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: VantaSpace.s3),
+        VantaButton(
+          label: '立即发起连接',
+          icon: CupertinoIcons.arrow_right_circle_fill,
+          onPressed: _connect,
+        ),
+      ],
+    );
+
+    /* ---------------- 本机被控 + 运行状态 + 最近连接 ---------------- */
+    final hostBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const VantaSectionHeader(title: '本机被控'),
+        VantaGroup(
+          children: [
+            VantaSwitchRow(
+              title: '允许远程控制本机',
+              subtitle: ctrl.hostRunning ? '守护进程运行中，等待接入' : '服务未启动',
+              subtitleColor: ctrl.hostRunning ? t.ok : t.label2,
+              value: ctrl.hostRunning,
+              onChanged: (_) async {
+                HapticFeedback.lightImpact();
+                await ctrl.toggleHostService();
+              },
+            ),
+            VantaInfoRow(
+              label: '本机识别码',
+              value: ctrl.localDeviceId,
+              mono: true,
+              valueColor: t.label,
+              onTap: () => _copy(ctrl.localDeviceId, '已复制本机识别码'),
+              trailing: Icon(CupertinoIcons.doc_on_doc, size: 17, color: t.accentText),
+            ),
+            VantaInfoRow(
+              label: '安全验证码',
+              value: ctrl.hostRunning ? ctrl.verifyCode : '未启动',
+              mono: true,
+              valueColor: ctrl.hostRunning ? t.accentText : t.label3,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _iconAction(
+                    CupertinoIcons.refresh,
+                    t.label2,
+                    () {
+                      HapticFeedback.lightImpact();
+                      ctrl.refreshVerifyCode();
+                      widget.onToast('已生成新的动态验证码');
+                    },
+                  ),
+                  const SizedBox(width: VantaSpace.s2),
+                  _iconAction(
+                    CupertinoIcons.share,
+                    t.accentText,
+                    () {
+                      if (ctrl.localDeviceId == '—') {
+                        widget.onToast('请先登录账号获取本机识别码');
+                        return;
+                      }
+                      _copy(
+                        'VANTA 远程协助邀请\n设备识别码：${ctrl.localDeviceId}\n验证码：${ctrl.verifyCode}',
+                        '已复制识别码与验证码',
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            _ModeRow(
+              tokens: t,
+              mode: ctrl.hostMode,
+              onChanged: (v) {
+                HapticFeedback.selectionClick();
+                ctrl.setHostMode(v);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: VantaSpace.s7),
+
+        /* ---------------- 运行状态 ---------------- */
+        const VantaSectionHeader(title: '运行状态'),
+        VantaGroup(
+          children: [
+            VantaInfoRow(
+              label: '在线设备',
+              value: '$online / ${ctrl.devices.length} 台',
+              valueColor: t.label,
+            ),
+            VantaInfoRow(
+              label: '硬件解码',
+              value: ctrl.codecIndex == 1 ? 'H.265 · 零拷贝' : 'H.264 · 零拷贝',
+            ),
+            VantaInfoRow(
+              label: '账号',
+              value: ctrl.loggedIn ? '已登录' : '未登录',
+              valueColor: ctrl.loggedIn ? t.ok : t.label3,
+              trailing: Icon(CupertinoIcons.chevron_right, size: 15, color: t.label3),
+              onTap: () => widget.onSwitchTab(2),
+            ),
+          ],
+        ),
+
+        /* ---------------- 最近连接 ---------------- */
+        if (ctrl.recents.isNotEmpty) ...[
+          const SizedBox(height: VantaSpace.s7),
+          VantaSectionHeader(
+            title: '最近连接',
+            action: '全部设备',
+            onAction: () => widget.onSwitchTab(1),
+          ),
+          VantaGroup(
+            children: [
+              for (final rec in ctrl.recents.take(3))
+                VantaRow(
+                  minHeight: 58,
+                  title: rec.name,
+                  subtitle:
+                      '${rec.id.substring(0, math.min(12, rec.id.length))}…  ·  ${rec.timeLabel}',
+                  leading: _glyphTile(CupertinoIcons.desktopcomputer),
+                  onTap: () => ctrl.connectToTarget(
+                    deviceId: rec.id,
+                    deviceName: rec.name,
+                  ),
+                  trailing: VantaButton(
+                    label: '重连',
+                    size: VantaButtonSize.small,
+                    variant: VantaButtonVariant.secondary,
+                    expand: false,
+                    onPressed: () => ctrl.connectToTarget(
+                      deviceId: rec.id,
+                      deviceName: rec.name,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
 
     return RefreshIndicator(
       onRefresh: ctrl.syncNativeState,
@@ -100,6 +310,7 @@ class _VantaDashboardTabState extends State<VantaDashboardTab> {
           context,
           top: MediaQuery.of(context).padding.top + VantaControl.appBar + 8,
           bottom: 120,
+          twoPane: twoPane,
         ),
         children: [
           /* ---------------- 页头 ---------------- */
@@ -112,204 +323,21 @@ class _VantaDashboardTabState extends State<VantaDashboardTab> {
             ),
           ),
 
-          /* ---------------- 发起连接 ---------------- */
-          VantaSectionHeader(
-            title: '发起连接',
-            action: _showPinField ? '收起验证码' : '填 6 位验证码',
-            onAction: () => setState(() => _showPinField = !_showPinField),
-          ),
-          VantaGroup(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(VantaSpace.s3),
-                child: VantaInputField(
-                  trailing: CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    minSize: 0,
-                    onPressed: _paste,
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: VantaSpace.s2),
-                      child: Icon(CupertinoIcons.doc_on_clipboard,
-                          size: 19, color: t.label2),
-                    ),
-                  ),
-                  child: TextField(
-                    controller: _idCtrl,
-                    autocorrect: false,
-                    textInputAction:
-                        _showPinField ? TextInputAction.next : TextInputAction.done,
-                    onSubmitted: (_) => _connect(),
-                    style: vantaMono(t.label, size: VantaType.callout),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      hintText: '对方设备识别码',
-                      hintStyle: VantaType.secondary.copyWith(color: t.label3),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 13),
-                    ),
-                  ),
-                ),
-              ),
-              if (_showPinField)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                      VantaSpace.s3, 0, VantaSpace.s3, VantaSpace.s3),
-                  child: VantaInputField(
-                    child: TextField(
-                      controller: _pinCtrl,
-                      keyboardType: TextInputType.number,
-                      maxLength: 6,
-                      onSubmitted: (_) => _connect(),
-                      style: vantaMono(t.label,
-                          size: VantaType.cardTitle.fontSize!, spacing: 4),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        counterText: '',
-                        border: InputBorder.none,
-                        hintText: '6 位动态验证码（同账号可留空）',
-                        hintStyle:
-                            VantaType.footnoteText.copyWith(color: t.label3),
-                        contentPadding: const EdgeInsets.symmetric(vertical: 13),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: VantaSpace.s3),
-          VantaButton(
-            label: '立即发起连接',
-            icon: CupertinoIcons.arrow_right_circle_fill,
-            onPressed: _connect,
-          ),
-          const SizedBox(height: VantaSpace.s7),
-
-          /* ---------------- 本机被控 ---------------- */
-          const VantaSectionHeader(title: '本机被控'),
-          VantaGroup(
-            children: [
-              VantaSwitchRow(
-                title: '允许远程控制本机',
-                subtitle: ctrl.hostRunning ? '守护进程运行中，等待接入' : '服务未启动',
-                subtitleColor: ctrl.hostRunning ? t.ok : t.label2,
-                value: ctrl.hostRunning,
-                onChanged: (_) async {
-                  HapticFeedback.lightImpact();
-                  await ctrl.toggleHostService();
-                },
-              ),
-              VantaInfoRow(
-                label: '本机识别码',
-                value: ctrl.localDeviceId,
-                mono: true,
-                valueColor: t.label,
-                onTap: () => _copy(ctrl.localDeviceId, '已复制本机识别码'),
-                trailing: Icon(CupertinoIcons.doc_on_doc, size: 17, color: t.accentText),
-              ),
-              VantaInfoRow(
-                label: '安全验证码',
-                value: ctrl.hostRunning ? ctrl.verifyCode : '未启动',
-                mono: true,
-                valueColor: ctrl.hostRunning ? t.accentText : t.label3,
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _iconAction(
-                      CupertinoIcons.refresh,
-                      t.label2,
-                      () {
-                        HapticFeedback.lightImpact();
-                        ctrl.refreshVerifyCode();
-                        widget.onToast('已生成新的动态验证码');
-                      },
-                    ),
-                    const SizedBox(width: VantaSpace.s2),
-                    _iconAction(
-                      CupertinoIcons.share,
-                      t.accentText,
-                      () {
-                        if (ctrl.localDeviceId == '—') {
-                          widget.onToast('请先登录账号获取本机识别码');
-                          return;
-                        }
-                        _copy(
-                          'VANTA 远程协助邀请\n设备识别码：${ctrl.localDeviceId}\n验证码：${ctrl.verifyCode}',
-                          '已复制识别码与验证码',
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              _ModeRow(
-                tokens: t,
-                mode: ctrl.hostMode,
-                onChanged: (v) {
-                  HapticFeedback.selectionClick();
-                  ctrl.setHostMode(v);
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: VantaSpace.s7),
-
-          /* ---------------- 运行状态 ---------------- */
-          const VantaSectionHeader(title: '运行状态'),
-          VantaGroup(
-            children: [
-              VantaInfoRow(
-                label: '在线设备',
-                value: '$online / ${ctrl.devices.length} 台',
-                valueColor: t.label,
-              ),
-              VantaInfoRow(
-                label: '硬件解码',
-                value: ctrl.codecIndex == 1 ? 'H.265 · 零拷贝' : 'H.264 · 零拷贝',
-              ),
-              VantaInfoRow(
-                label: '账号',
-                value: ctrl.loggedIn ? '已登录' : '未登录',
-                valueColor: ctrl.loggedIn ? t.ok : t.label3,
-                trailing: Icon(CupertinoIcons.chevron_right, size: 15, color: t.label3),
-                onTap: () => widget.onSwitchTab(2),
-              ),
-            ],
-          ),
-
-          /* ---------------- 最近连接 ---------------- */
-          if (ctrl.recents.isNotEmpty) ...[
-            const SizedBox(height: VantaSpace.s7),
-            VantaSectionHeader(
-              title: '最近连接',
-              action: '全部设备',
-              onAction: () => widget.onSwitchTab(1),
-            ),
-            VantaGroup(
+          // 宽屏（≥900dp）左右两栏：左发起连接，右本机被控 + 运行状态 + 最近连接；
+          // 手机 / 窄屏保持原单栏顺序。
+          if (twoPane)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final rec in ctrl.recents.take(3))
-                  VantaRow(
-                    minHeight: 58,
-                    title: rec.name,
-                    subtitle:
-                        '${rec.id.substring(0, math.min(12, rec.id.length))}…  ·  ${rec.timeLabel}',
-                    leading: _glyphTile(CupertinoIcons.desktopcomputer),
-                    onTap: () => ctrl.connectToTarget(
-                      deviceId: rec.id,
-                      deviceName: rec.name,
-                    ),
-                    trailing: VantaButton(
-                      label: '重连',
-                      size: VantaButtonSize.small,
-                      variant: VantaButtonVariant.secondary,
-                      expand: false,
-                      onPressed: () => ctrl.connectToTarget(
-                        deviceId: rec.id,
-                        deviceName: rec.name,
-                      ),
-                    ),
-                  ),
+                Expanded(child: connectBlock),
+                const SizedBox(width: 20),
+                Expanded(child: hostBlock),
               ],
-            ),
+            )
+          else ...[
+            connectBlock,
+            const SizedBox(height: VantaSpace.s7),
+            hostBlock,
           ],
         ],
       ),

@@ -657,7 +657,11 @@ class _HostScreenState extends State<HostScreen> {
     HapticFeedback.selectionClick();
     final picked = await showCupertinoModalPopup<int>(
       context: context,
-      builder: (ctx) => CupertinoActionSheet(
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: VantaAdaptive.sheetSideInset(ctx, maxWidth: 460),
+        ),
+        child: CupertinoActionSheet(
         title: const Text('PIN 有效期', style: TextStyle(fontSize: 15)),
         message: Text(
           '到期后 PIN 自动失效，需要点一下 PIN 重新生效',
@@ -680,6 +684,7 @@ class _HostScreenState extends State<HostScreen> {
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(ctx),
           child: const Text('取消'),
+        ),
         ),
       ),
     );

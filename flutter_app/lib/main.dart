@@ -18,7 +18,7 @@ import 'host_screen.dart';
 import 'ui/adaptive.dart';
 
 /// 客户端版本号（与 pubspec / build.gradle 同步维护）。
-const String kVantaVersion = '2.5.2';
+const String kVantaVersion = '2.5.3';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -480,7 +480,11 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
     HapticFeedback.selectionClick();
     await showCupertinoModalPopup<void>(
       context: context,
-      builder: (ctx) => CupertinoActionSheet(
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: VantaAdaptive.sheetSideInset(ctx, maxWidth: 460),
+        ),
+        child: CupertinoActionSheet(
         actions: [
           CupertinoActionSheetAction(
             onPressed: () {
@@ -516,6 +520,7 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
           onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('取消'),
         ),
+        ),
       ),
     );
   }
@@ -526,19 +531,26 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _DeviceSearchSheet(ctrl: widget.ctrl),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: VantaAdaptive.sheetSideInset(ctx, maxWidth: 520),
+        ),
+        child: _DeviceSearchSheet(ctrl: widget.ctrl),
+      ),
     );
   }
 
   void _showToast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
+    final toastSide = 20.0 +
+        VantaAdaptive.sheetSideInset(context, maxWidth: 720);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
-        margin: const EdgeInsets.fromLTRB(20, 0, 20, 88),
+        margin: EdgeInsets.fromLTRB(toastSide, 0, toastSide, 88),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     );
@@ -597,12 +609,20 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
               ],
             ),
 
-            // 底部液态玻璃导航（保留 glass/liquid_dock.dart 的 VantaLiquidDock）
+            // 底部液态玻璃导航（保留 glass/liquid_dock.dart 的 2.4.14 版本；
+            // 平板 / 横屏只收窄并居中，栏体样式不变）
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: VantaLiquidDock(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: VantaAdaptive.isCompact(context)
+                        ? double.infinity
+                        : VantaAdaptive.dockMaxWidth,
+                  ),
+                  child: VantaLiquidDock(
                 index: _tabIndex,
                 onChanged: (i) {
                   HapticFeedback.selectionClick();
@@ -627,6 +647,8 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                     badge: widget.ctrl.loggedIn ? null : 1,
                   ),
                 ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -693,8 +715,14 @@ class _VantaAppBar extends StatelessWidget {
                   bottom: BorderSide(color: t.hairline, width: 0.5),
                 ),
               ),
-              child: Row(
-                children: [
+              // 平板 / 宽屏：把栏内元素夹在内容列里，避免菜单与头像被甩到屏幕两端。
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: VantaAdaptive.wideMaxWidth,
+                  ),
+                  child: Row(
+                    children: [
                   roundBtn(CupertinoIcons.line_horizontal_3, onMenu, '菜单'),
                   const SizedBox(width: 2),
                   Container(
@@ -757,7 +785,9 @@ class _VantaAppBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -1029,7 +1059,11 @@ class _DevicesTabState extends State<_DevicesTab> {
     HapticFeedback.selectionClick();
     await showCupertinoModalPopup<void>(
       context: context,
-      builder: (ctx) => CupertinoActionSheet(
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: VantaAdaptive.sheetSideInset(ctx, maxWidth: 460),
+        ),
+        child: CupertinoActionSheet(
         title: Text(d.name),
         actions: [
           if (d.online)
@@ -1061,6 +1095,7 @@ class _DevicesTabState extends State<_DevicesTab> {
           isDefaultAction: true,
           onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('取消'),
+        ),
         ),
       ),
     );
@@ -1120,6 +1155,60 @@ class _DevicesTabState extends State<_DevicesTab> {
         VantaControl.appBar +
         VantaSpace.s3;
     final bottomInset = MediaQuery.of(context).viewPadding.bottom;
+    final twoPane = VantaAdaptive.isWide(context);
+
+    final Widget? heroCard = hero == null
+        ? null
+        : _DeviceHeroCard(
+            tokens: t,
+            device: hero,
+            recent: heroRecent,
+            onConnect: () => _connect(hero!),
+            onLongPress: () => _deviceActions(hero!),
+          );
+
+    final Widget? othersContent = others.isEmpty
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text('其他设备',
+                      style: VantaType.sectionHeading.copyWith(color: t.label)),
+                  const SizedBox(width: 6),
+                  Text('${others.length} 台',
+                      style: VantaType.caption.copyWith(color: t.label3)),
+                  const Spacer(),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      widget.onOpenAccount();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text('管理',
+                          style: VantaType.link.copyWith(color: t.accentText)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              for (final dev in others)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 9),
+                  child: _DeviceCard(
+                    tokens: t,
+                    device: dev,
+                    onTap: () => _connect(dev),
+                    onLongPress: () => _deviceActions(dev),
+                  ),
+                ),
+            ],
+          );
 
     return Stack(
       children: [
@@ -1133,6 +1222,7 @@ class _DevicesTabState extends State<_DevicesTab> {
               top: top,
               bottom: 120,
               phoneGutter: VantaSpace.gutter,
+              twoPane: twoPane,
             ),
             children: [
               /* ---------------- 大标题 + 分段 ---------------- */
@@ -1176,63 +1266,35 @@ class _DevicesTabState extends State<_DevicesTab> {
                   onAction: ctrl.syncNativeState,
                 ),
               ] else ...[
-                if (hero != null) ...[
-                  const SizedBox(height: 14),
-                  _DeviceHeroCard(
-                    tokens: t,
-                    device: hero,
-                    recent: heroRecent,
-                    onConnect: () => _connect(hero!),
-                    onLongPress: () => _deviceActions(hero!),
-                  ),
-                ],
-                if (others.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      Text('其他设备',
-                          style: VantaType.sectionHeading
-                              .copyWith(color: t.label)),
-                      const SizedBox(width: 6),
-                      Text('${others.length} 台',
-                          style: VantaType.caption.copyWith(color: t.label3)),
-                      const Spacer(),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          widget.onOpenAccount();
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text('管理',
-                              style: VantaType.link
-                                  .copyWith(color: t.accentText)),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 7),
-                  for (final dev in others)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 9),
-                      child: _DeviceCard(
-                        tokens: t,
-                        device: dev,
-                        onTap: () => _connect(dev),
-                        onLongPress: () => _deviceActions(dev),
-                      ),
+                if (twoPane && heroCard != null && othersContent != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 5, child: heroCard),
+                        const SizedBox(width: 18),
+                        Expanded(flex: 4, child: othersContent),
+                      ],
                     ),
+                  )
+                else ...[
+                  if (heroCard != null) ...[
+                    const SizedBox(height: 14),
+                    heroCard,
+                  ],
+                  if (othersContent != null) ...[
+                    const SizedBox(height: 14),
+                    othersContent,
+                  ],
                 ],
               ],
             ],
           ),
         ),
-        // 右下角悬浮「+」：跳到控制页发起连接
+        // 右下角悬浮「+」：跳到控制页发起连接（贴着内容列右缘）
         Positioned(
-          right: 18,
+          right: 18 + VantaAdaptive.contentSide(context, twoPane: true),
           bottom: bottomInset +
               GlassMetrics.barHeight +
               GlassMetrics.bottomGap +
@@ -1670,8 +1732,16 @@ class _RemotePreview extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(VantaRadius.md),
-      child: Container(
-        height: 142,
+      // 固定设计尺寸 326x142，按容器宽度等比缩放：手机上 1:1，平板上不横向拉伸。
+      child: AspectRatio(
+        aspectRatio: 326 / 142,
+        child: FittedBox(
+          fit: BoxFit.contain,
+          clipBehavior: Clip.hardEdge,
+          child: SizedBox(
+            width: 326,
+            height: 142,
+            child: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -2012,6 +2082,9 @@ class _RemotePreview extends StatelessWidget {
               ),
             ),
           ],
+        ),
+            ),
+          ),
         ),
       ),
     );
