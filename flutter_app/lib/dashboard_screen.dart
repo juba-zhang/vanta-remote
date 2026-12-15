@@ -308,7 +308,7 @@ class _VantaDashboardTabState extends State<VantaDashboardTab> {
       child: ListView(
         padding: VantaAdaptive.pageInsets(
           context,
-          top: MediaQuery.of(context).padding.top + VantaControl.appBar + 8,
+          top: MediaQuery.of(context).padding.top + 8,
           bottom: 120,
           twoPane: twoPane,
         ),

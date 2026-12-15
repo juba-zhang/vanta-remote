@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -18,7 +17,7 @@ import 'host_screen.dart';
 import 'ui/adaptive.dart';
 
 /// 客户端版本号（与 pubspec / build.gradle 同步维护）。
-const String kVantaVersion = '2.5.3';
+const String kVantaVersion = '2.5.4';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -476,70 +475,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showMenu() async {
-    HapticFeedback.selectionClick();
-    await showCupertinoModalPopup<void>(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: VantaAdaptive.sheetSideInset(ctx, maxWidth: 460),
-        ),
-        child: CupertinoActionSheet(
-        actions: [
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _openHost();
-            },
-            child: const Text('被控端'),
-          ),
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _openSettings();
-            },
-            child: const Text('设置'),
-          ),
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              widget.themeCtrl.toggle();
-            },
-            child: Text(widget.themeCtrl.isDark ? '切换到浅色外观' : '切换到深色外观'),
-          ),
-          CupertinoActionSheetAction(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              _openAccount();
-            },
-            child: const Text('账号与设备管理'),
-          ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          isDefaultAction: true,
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('取消'),
-        ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _openSearch() async {
-    HapticFeedback.selectionClick();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: VantaAdaptive.sheetSideInset(ctx, maxWidth: 520),
-        ),
-        child: _DeviceSearchSheet(ctrl: widget.ctrl),
-      ),
-    );
-  }
-
   void _showToast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -568,19 +503,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
         body: Stack(
           fit: StackFit.expand,
           children: [
-            // 顶部毛玻璃 AppBar（设计稿：菜单 / 品牌 / 搜索 / 头像）
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: _VantaAppBar(
-                palette: p,
-                ctrl: widget.ctrl,
-                onMenu: _showMenu,
-                onSearch: _openSearch,
-                onAccount: _openAccount,
-              ),
-            ),
             TabCrossFade(
               index: _tabIndex,
               children: [
@@ -658,335 +580,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
   }
 
 }
-
-/// 顶部毛玻璃 AppBar：菜单 / 品牌 / 搜索 / 头像（设计稿 android.html）。
-class _VantaAppBar extends StatelessWidget {
-  final VantaPalette palette;
-  final VantaController ctrl;
-  final VoidCallback onMenu;
-  final VoidCallback onSearch;
-  final VoidCallback onAccount;
-
-  const _VantaAppBar({
-    required this.palette,
-    required this.ctrl,
-    required this.onMenu,
-    required this.onSearch,
-    required this.onAccount,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = palette.t;
-    final top = MediaQuery.of(context).padding.top;
-    final initial = ctrl.loggedIn && ctrl.username.isNotEmpty
-        ? ctrl.username.substring(0, 1).toUpperCase()
-        : 'V';
-
-    Widget roundBtn(IconData icon, VoidCallback onTap, String label) => Semantics(
-          button: true,
-          label: label,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onTap();
-            },
-            child: SizedBox(
-              width: 38,
-              height: 38,
-              child: Icon(icon, size: 20, color: t.label),
-            ),
-          ),
-        );
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ClipRect(
-          child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-            child: Container(
-              height: top + VantaControl.appBar,
-              padding: EdgeInsets.only(top: top, left: 6, right: 8),
-              decoration: BoxDecoration(
-                color: t.matBar,
-                border: Border(
-                  bottom: BorderSide(color: t.hairline, width: 0.5),
-                ),
-              ),
-              // 平板 / 宽屏：把栏内元素夹在内容列里，避免菜单与头像被甩到屏幕两端。
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: VantaAdaptive.wideMaxWidth,
-                  ),
-                  child: Row(
-                    children: [
-                  roundBtn(CupertinoIcons.line_horizontal_3, onMenu, '菜单'),
-                  const SizedBox(width: 2),
-                  Container(
-                    width: 21,
-                    height: 21,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(VantaRadius.xs),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          VantaBrand.markTop,
-                          VantaBrand.markMid,
-                          VantaBrand.markBottom,
-                        ],
-                        stops: [0, 0.58, 1],
-                      ),
-                    ),
-                    child: CustomPaint(painter: _MarkPainter()),
-                  ),
-                  const SizedBox(width: 7),
-                  Text('VANTA', style: VantaType.wordmark.copyWith(color: t.label)),
-                  const Spacer(),
-                  roundBtn(CupertinoIcons.search, onSearch, '搜索设备'),
-                  const SizedBox(width: 2),
-                  Semantics(
-                    button: true,
-                    label: '账号',
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        onAccount();
-                      },
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              VantaBrand.avatarTop,
-                              VantaBrand.avatarMid,
-                              VantaBrand.avatarBottom,
-                            ],
-                            stops: [0, 0.52, 1],
-                          ),
-                        ),
-                        child: Text(
-                          initial,
-                          style: const TextStyle(
-                            color: VantaPreview.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        // AppBar 下方的 12dp 淡出，内容从下面滑过时不会硬切
-        IgnorePointer(
-          child: Container(
-            height: 12,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [t.bg.withOpacity(0.92), t.bg.withOpacity(0)],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 品牌标里的「V」字形（设计稿的 stroke path）。
-class _MarkPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = VantaPreview.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final path = Path()
-      ..moveTo(size.width * 0.25, size.height * 0.27)
-      ..lineTo(size.width * 0.5, size.height * 0.75)
-      ..lineTo(size.width * 0.75, size.height * 0.27);
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// 顶部搜索按钮打开的设备搜索面板。
-class _DeviceSearchSheet extends StatefulWidget {
-  final VantaController ctrl;
-  const _DeviceSearchSheet({required this.ctrl});
-
-  @override
-  State<_DeviceSearchSheet> createState() => _DeviceSearchSheetState();
-}
-
-class _DeviceSearchSheetState extends State<_DeviceSearchSheet> {
-  final TextEditingController _query = TextEditingController();
-
-  @override
-  void dispose() {
-    _query.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final t = VantaTokens.of(Theme.of(context).brightness == Brightness.dark);
-    final q = _query.text.trim().toLowerCase();
-    final results = widget.ctrl.devices
-        .where((d) =>
-            q.isEmpty ||
-            d.name.toLowerCase().contains(q) ||
-            d.id.toLowerCase().contains(q))
-        .toList();
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-        ),
-        decoration: BoxDecoration(
-          color: t.matPopover,
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(VantaRadius.xl),
-          ),
-          border: Border.all(color: t.hairline, width: 0.5),
-        ),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: t.label3.withOpacity(0.4),
-                  borderRadius: BorderRadius.circular(VantaRadius.pill),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                child: CupertinoSearchTextField(
-                  controller: _query,
-                  onChanged: (_) => setState(() {}),
-                  placeholder: '搜索设备名 / 识别码',
-                  style: TextStyle(color: t.label, fontSize: 15),
-                  borderRadius: BorderRadius.circular(VantaRadius.sm),
-                  backgroundColor: t.fill1,
-                  prefixIcon: Icon(CupertinoIcons.search, size: 18, color: t.label3),
-                ),
-              ),
-              if (widget.ctrl.devices.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
-                  child: Text(
-                    '账号下暂无设备',
-                    style: VantaType.footnoteText.copyWith(color: t.label3),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-                    itemCount: results.length,
-                    separatorBuilder: (_, __) => SizedBox(
-                      height: 1,
-                      child: ColoredBox(color: t.separator),
-                    ),
-                    itemBuilder: (_, i) {
-                      final d = results[i];
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: d.online
-                            ? () {
-                                Navigator.of(context).pop();
-                                widget.ctrl.connectToTarget(
-                                  deviceId: d.id,
-                                  deviceName: d.name,
-                                  pin: d.verifyCode,
-                                );
-                              }
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 12),
-                          child: Row(
-                            children: [
-                              Icon(
-                                d.os.toLowerCase().contains('android')
-                                    ? CupertinoIcons.device_phone_portrait
-                                    : CupertinoIcons.desktopcomputer,
-                                size: 18,
-                                color: d.online ? t.accentText : t.label3,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(d.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: VantaType.footnoteText.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: t.label)),
-                                    Text(
-                                      d.online
-                                          ? '${d.os} · ${d.pingMs} ms'
-                                          : '${d.os} · 离线',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: VantaType.caption
-                                          .copyWith(color: t.label2),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (!d.online)
-                                Text('离线',
-                                    style: VantaType.caption
-                                        .copyWith(color: t.label3)),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ==================== TAB 1: 控制中心 ====================
 
 class _DashboardTab extends StatefulWidget {
   final VantaPalette palette;
@@ -1151,9 +744,7 @@ class _DevicesTabState extends State<_DevicesTab> {
     final others =
         filtered.where((d) => d.id != hero?.id).toList(growable: false);
 
-    final top = MediaQuery.of(context).padding.top +
-        VantaControl.appBar +
-        VantaSpace.s3;
+    final top = MediaQuery.of(context).padding.top + VantaSpace.s3;
     final bottomInset = MediaQuery.of(context).viewPadding.bottom;
     final twoPane = VantaAdaptive.isWide(context);
 
@@ -2752,7 +2343,7 @@ class _ProfileTab extends StatelessWidget {
     return ListView(
       padding: VantaAdaptive.pageInsets(
         context,
-        top: MediaQuery.of(context).padding.top + VantaControl.appBar + 14,
+        top: MediaQuery.of(context).padding.top + 14,
         bottom: 44,
       ),
       children: [
