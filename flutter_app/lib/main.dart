@@ -13,11 +13,10 @@ import 'dashboard_screen.dart';
 import 'motion/route_motion.dart';
 import 'motion/tab_cross_fade.dart';
 import 'account_screen.dart';
-import 'host_screen.dart';
 import 'ui/adaptive.dart';
 
 /// 客户端版本号（与 pubspec / build.gradle 同步维护）。
-const String kVantaVersion = '2.5.5';
+const String kVantaVersion = '2.5.6';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -181,7 +180,7 @@ class VantaController extends ChangeNotifier {
   }
 
   /// 切换被控传输方式（auto / lan / relay）；只写 host_mode 这一个键，
-  /// 端口、中继地址等仍归「高级被控」页管。
+  /// 端口、中继地址等仍由原生被控端设置管理。
   Future<void> setHostMode(String mode) async {
     final m = (mode == 'lan' || mode == 'relay') ? mode : 'auto';
     try {
@@ -445,22 +444,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
     await widget.ctrl.syncNativeState();
   }
 
-  /// 被控端页（2.4.4 起也是 Flutter 页面）
-  Future<void> _openHost() async {
-    HapticFeedback.selectionClick();
-    await Navigator.of(context).push(
-      vantaSlideRoute<void>(
-        (_) => HostScreen(
-          themeCtrl: widget.themeCtrl,
-          ctrl: widget.ctrl,
-          onToast: _showToast,
-        ),
-      ),
-    );
-    // 回来后同步：可能刚启动/停止过被控服务
-    await widget.ctrl.syncNativeState();
-  }
-
   void _showToast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -512,7 +495,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                   ctrl: widget.ctrl,
                   onToast: _showToast,
                   onOpenAccount: _openAccount,
-                  onOpenHost: _openHost,
                 ),
               ],
             ),
@@ -1957,15 +1939,11 @@ class _SettingsTab extends StatefulWidget {
   final VantaController ctrl;
   final ValueChanged<String> onToast;
 
-  /// 打开被控端页（2.4.9 起「高级被控」入口从首页挪到这里）
-  final VoidCallback onOpenHost;
-
   const _SettingsTab({
     required this.palette,
     required this.themeCtrl,
     required this.ctrl,
     required this.onToast,
-    required this.onOpenHost,
   });
 
   @override
@@ -1998,57 +1976,6 @@ class _SettingsTabState extends State<_SettingsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 高级被控入口（2.4.9 起从首页快捷指标条挪进来）
-        GestureDetector(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            widget.onOpenHost();
-          },
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(VantaRadius.md),
-              border: Border.all(color: p.border),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: p.accentSoft,
-                    borderRadius: BorderRadius.circular(VantaRadius.sm),
-                  ),
-                  child: Icon(CupertinoIcons.bolt_horizontal_circle_fill, size: 20, color: p.accent),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '高级被控',
-                        style: TextStyle(fontSize: VantaType.subhead, fontWeight: FontWeight.w700, color: p.textPrimary),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        ctrl.hostRunning
-                            ? '被控服务运行中 · 验证码 ${ctrl.verifyCode}'
-                            : 'Root 注入、权限与网络端口等被控端设置',
-                        style: TextStyle(fontSize: VantaType.caption2, color: p.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(CupertinoIcons.chevron_forward, size: 18, color: p.textMuted),
-              ],
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 14),
-
         // 中继网络设置卡片
         Container(
           padding: const EdgeInsets.all(16),
@@ -2214,7 +2141,6 @@ class _ProfileTab extends StatelessWidget {
   final VantaThemeController themeCtrl;
   final VantaController ctrl;
   final ValueChanged<String> onToast;
-  final VoidCallback onOpenHost;
   final VoidCallback onOpenAccount;
 
   const _ProfileTab({
@@ -2222,7 +2148,6 @@ class _ProfileTab extends StatelessWidget {
     required this.themeCtrl,
     required this.ctrl,
     required this.onToast,
-    required this.onOpenHost,
     required this.onOpenAccount,
   });
 
@@ -2360,7 +2285,6 @@ class _ProfileTab extends StatelessWidget {
           themeCtrl: themeCtrl,
           ctrl: ctrl,
           onToast: onToast,
-          onOpenHost: onOpenHost,
         ),
 
         const SizedBox(height: 14),

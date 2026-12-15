@@ -741,3 +741,16 @@ Dock 物理位置 y 2103–2273，取栏体空白处 x 300–780 的行平均亮
 
 验证（MuMu 127.0.0.1:16384，1600x900）：`flutter analyze --no-pub lib` 无问题；`lint-tokens` 全部通过；release APK 47.5MB 安装后启动，「我的」页 OCR 依次可见 `我的 / 未登录 / 高级被控 / 中继服务器节点 / 视频解码与交互`，页面顶部无 VANTA 栏、右上角无齿轮按钮。
 
+## 2.5.6 移除「高级被控」入口
+
+2.4.9 挪进设置页顶部的「高级被控」入口卡（点了跳 `HostScreen`）整块删除，设置区（现平铺在「我的」页）只剩「中继服务器节点」与「视频解码与交互」两张卡。
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/main.dart` | 删 `_SettingsTab` 里的高级被控入口卡及其后的间距；删 `_openHost()`、`_ProfileTab`/`_SettingsTab` 的 `onOpenHost` 参数与传递；删 `import 'host_screen.dart'`；`setHostMode` 注释「仍归高级被控页管」→「仍由原生被控端设置管理」 |
+| 版本 | `pubspec.yaml` `version: 2.5.6+59`、`build.gradle` versionCode 59 / versionName "2.5.6"、`main.dart` `kVantaVersion = '2.5.6'` |
+
+`host_screen.dart` 文件保留但当前已无 Flutter 入口（`VantaController.toggleHostService` 失败时仍会走原生 `openHost` 兜底）。
+
+验证（MuMu 127.0.0.1:16384，1600x900）：`flutter analyze --no-pub lib` 无问题；`lint-tokens` 全部通过；release APK 47.3MB 安装后，「我的」页 OCR 只剩 `我的 / 未登录 / 中继服务器节点 / 视频解码与交互`，无「高级被控」字样。
+
