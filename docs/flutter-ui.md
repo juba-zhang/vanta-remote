@@ -718,3 +718,26 @@ Dock 物理位置 y 2103–2273，取栏体空白处 x 300–780 的行平均亮
 | 平板竖屏 1600x2560 / 320dpi（800dp 宽） | 单列、内容贴 18dp 边距（860dp 列宽大于屏宽，不再额外留白） |
 | 平板横屏 2560x1600 / 320dpi（1080dp 宽） | 内容列左右各留 220px≈110dp、内容宽 1720px≈860dp 居中；首页两张主卡片中间出现 28px≈14dp 的竖向缝隙（左右并排生效）；Dock 宽 1062px≈531dp 居中（`out/tab_dash_wide.png`） |
 | 溢出/异常 | 三种尺寸下 logcat 均无 `RenderFlex overflowed` / `FATAL` / `E/flutter` |
+
+## 2.5.4 删除安卓顶部栏
+
+截图里的「VANTA 品牌 + 汉堡菜单 + 搜索 + 头像」那条 48dp 毛玻璃顶部栏整条删除：
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/main.dart` | 删 `_VantaAppBar`、`_MarkPainter`、`_DeviceSearchSheet`、`_showMenu`、`_openSearch`，shell Stack 里去掉顶部 `Positioned`；控制/设备/我的三页的顶距各自改用 `MediaQuery.padding.top` 加原来的间距 |
+| `flutter_app/lib/dashboard_screen.dart` | 「远程控制」大标题的顶距同理改为 `padding.top + 8` |
+
+行为变化：搜索设备入口随栏一起消失（设备页仍可直接点行连接）；被控入口在「控制」页与设置里，账号/设置在「我的」页。
+
+## 2.5.5 设置平铺进「我的」页
+
+「我的」右上角的齿轮按钮和它推出来的独立设置页（`_SettingsScreen`，返回条 + `_SettingsTab(embedded: true)`）都删了，三块设置内容按原顺序直接排在「我的」账号卡下面：
+
+| 文件 | 改动 |
+| --- | --- |
+| `flutter_app/lib/main.dart` | 删 `_openSettings`、`_SettingsScreen`、`_SettingsTab.embedded`；`_SettingsTab.build` 由 `ListView` 改为 `Column`（不再自带页面留白与标题）；`_ProfileTab` 去掉右上角齿轮，在账号卡与关于卡之间插入 `_SettingsTab(...)`，参数改为 `onOpenHost` |
+| 版本 | `pubspec.yaml` `version: 2.5.5+58`、`build.gradle` versionCode 58 / versionName "2.5.5"、`main.dart` `kVantaVersion = '2.5.5'` |
+
+验证（MuMu 127.0.0.1:16384，1600x900）：`flutter analyze --no-pub lib` 无问题；`lint-tokens` 全部通过；release APK 47.5MB 安装后启动，「我的」页 OCR 依次可见 `我的 / 未登录 / 高级被控 / 中继服务器节点 / 视频解码与交互`，页面顶部无 VANTA 栏、右上角无齿轮按钮。
+

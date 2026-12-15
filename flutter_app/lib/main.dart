@@ -17,7 +17,7 @@ import 'host_screen.dart';
 import 'ui/adaptive.dart';
 
 /// 客户端版本号（与 pubspec / build.gradle 同步维护）。
-const String kVantaVersion = '2.5.4';
+const String kVantaVersion = '2.5.5';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -461,20 +461,6 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
     await widget.ctrl.syncNativeState();
   }
 
-  Future<void> _openSettings() async {
-    HapticFeedback.selectionClick();
-    await Navigator.of(context).push(
-      vantaSlideRoute<void>(
-        (_) => _SettingsScreen(
-          themeCtrl: widget.themeCtrl,
-          ctrl: widget.ctrl,
-          onToast: _showToast,
-          onOpenHost: _openHost,
-        ),
-      ),
-    );
-  }
-
   void _showToast(String msg) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -526,7 +512,7 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                   ctrl: widget.ctrl,
                   onToast: _showToast,
                   onOpenAccount: _openAccount,
-                  onOpenSettings: _openSettings,
+                  onOpenHost: _openHost,
                 ),
               ],
             ),
@@ -1963,79 +1949,7 @@ class _EmptyStateCard extends StatelessWidget {
   }
 }
 
-// ==================== 设置页（从「我的」右上角进入） ====================
-
-class _SettingsScreen extends StatelessWidget {
-  final VantaThemeController themeCtrl;
-  final VantaController ctrl;
-  final ValueChanged<String> onToast;
-  final VoidCallback onOpenHost;
-
-  const _SettingsScreen({
-    required this.themeCtrl,
-    required this.ctrl,
-    required this.onToast,
-    required this.onOpenHost,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    // 设置页里能改主题、改编码器，两个 Notifier 都要监听才会原地重绘
-    return AnimatedBuilder(
-      animation: Listenable.merge([themeCtrl, ctrl]),
-      builder: (context, _) {
-        final p = VantaPalette(themeCtrl.isDark);
-        return Scaffold(
-          backgroundColor: p.bg,
-          body: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 48,
-                  child: Row(
-                    children: [
-                      IconButton(
-                        icon: Icon(CupertinoIcons.chevron_back,
-                            size: 20, color: p.textPrimary),
-                        onPressed: () => Navigator.of(context).maybePop(),
-                      ),
-                      Expanded(
-                        child: Text(
-                          '设置',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
-                            color: p.textPrimary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 48),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: _SettingsTab(
-                    palette: p,
-                    themeCtrl: themeCtrl,
-                    ctrl: ctrl,
-                    onToast: onToast,
-                    onOpenHost: onOpenHost,
-                    embedded: true,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-// ==================== TAB 3: 偏好设置 ====================
+// ==================== 设置区块（内嵌在「我的」页） ====================
 
 class _SettingsTab extends StatefulWidget {
   final VantaPalette palette;
@@ -2046,16 +1960,12 @@ class _SettingsTab extends StatefulWidget {
   /// 打开被控端页（2.4.9 起「高级被控」入口从首页挪到这里）
   final VoidCallback onOpenHost;
 
-  /// 作为独立页面（从「我的」右上角推进来）时不再画自己的标题与安全区留白。
-  final bool embedded;
-
   const _SettingsTab({
     required this.palette,
     required this.themeCtrl,
     required this.ctrl,
     required this.onToast,
     required this.onOpenHost,
-    this.embedded = false,
   });
 
   @override
@@ -2085,26 +1995,9 @@ class _SettingsTabState extends State<_SettingsTab> {
     final p = widget.palette;
     final ctrl = widget.ctrl;
 
-    return ListView(
-      padding: VantaAdaptive.pageInsets(
-        context,
-        top: widget.embedded ? 8 : MediaQuery.of(context).padding.top + 14,
-        bottom: 44,
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!widget.embedded) ...[
-          Text(
-            '偏好设置',
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
-              color: p.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 16),
-        ],
-
         // 高级被控入口（2.4.9 起从首页快捷指标条挪进来）
         GestureDetector(
           onTap: () {
@@ -2321,7 +2214,7 @@ class _ProfileTab extends StatelessWidget {
   final VantaThemeController themeCtrl;
   final VantaController ctrl;
   final ValueChanged<String> onToast;
-  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenHost;
   final VoidCallback onOpenAccount;
 
   const _ProfileTab({
@@ -2329,7 +2222,7 @@ class _ProfileTab extends StatelessWidget {
     required this.themeCtrl,
     required this.ctrl,
     required this.onToast,
-    required this.onOpenSettings,
+    required this.onOpenHost,
     required this.onOpenAccount,
   });
 
@@ -2347,33 +2240,9 @@ class _ProfileTab extends StatelessWidget {
         bottom: 44,
       ),
       children: [
-        Row(
-          children: [
-            Text(
-              '我的',
-              style: VantaType.pageTitle.copyWith(color: p.textPrimary),
-            ),
-            const Spacer(),
-            // 设置入口搬到「我的」右上角
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onOpenSettings,
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: p.card,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: p.border),
-                ),
-                child: Icon(
-                  CupertinoIcons.settings,
-                  size: 18,
-                  color: p.textPrimary,
-                ),
-              ),
-            ),
-          ],
+        Text(
+          '我的',
+          style: VantaType.pageTitle.copyWith(color: p.textPrimary),
         ),
         const SizedBox(height: 16),
 
@@ -2484,6 +2353,17 @@ class _ProfileTab extends StatelessWidget {
 
         const SizedBox(height: 14),
 
+
+        // 设置（2.5.5 起平铺在「我的」页，不再有单独的设置页 / 设置按钮）
+        _SettingsTab(
+          palette: p,
+          themeCtrl: themeCtrl,
+          ctrl: ctrl,
+          onToast: onToast,
+          onOpenHost: onOpenHost,
+        ),
+
+        const SizedBox(height: 14),
 
         // 关于卡
         Container(
