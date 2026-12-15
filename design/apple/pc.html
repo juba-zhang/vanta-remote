@@ -1,0 +1,848 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>VANTA Remote · PC</title>
+<script>
+  document.documentElement.dataset.theme =
+    new URLSearchParams(location.search).get("theme") || "light";
+</script>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body { background: #E7EBF5; }
+
+  /* ───────── Desktop wallpaper (the source of every glass blur) ───────── */
+  .desktop {
+    position: relative; width: 100%; height: 100%; overflow: hidden;
+    background:
+      radial-gradient(900px 620px at 8% -12%, #C8D8FF 0%, rgba(200,216,255,0) 62%),
+      radial-gradient(820px 680px at 102% -4%, #F4D6E8 0%, rgba(244,214,232,0) 58%),
+      radial-gradient(920px 720px at 86% 112%, #CDEFE4 0%, rgba(205,239,228,0) 62%),
+      linear-gradient(158deg, #E9EDF8 0%, #E6E9F3 46%, #EEEAF3 100%);
+  }
+  html[data-theme="dark"] .desktop {
+    background:
+      radial-gradient(900px 620px at 8% -12%, #16306E 0%, rgba(22,48,110,0) 62%),
+      radial-gradient(820px 680px at 102% -4%, #4A1A44 0%, rgba(74,26,68,0) 58%),
+      radial-gradient(920px 720px at 86% 112%, #0C3E3C 0%, rgba(12,62,60,0) 62%),
+      linear-gradient(158deg, #090C15 0%, #0B0E17 46%, #0D0A14 100%);
+  }
+
+  /* ───────── Window ───────── */
+  .window {
+    position: absolute; left: 32px; top: 32px; right: 32px; bottom: 32px;
+    border-radius: 16px; overflow: hidden; display: flex; flex-direction: column;
+    box-shadow: var(--shadow-window);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+  }
+  html[data-theme="dark"] .window { border-color: rgba(255, 255, 255, 0.10); }
+  .window-bg {
+    position: absolute; inset: 0; z-index: 0;
+    background: rgba(244, 245, 249, 0.74);
+    backdrop-filter: blur(50px) saturate(180%);
+    -webkit-backdrop-filter: blur(50px) saturate(180%);
+  }
+  html[data-theme="dark"] .window-bg { background: rgba(20, 20, 23, 0.70); }
+  .window-bg::after {
+    content: ""; position: absolute; inset: 0;
+    background:
+      radial-gradient(760px 420px at 12% 0%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0) 70%),
+      radial-gradient(700px 500px at 96% 100%, rgba(190, 214, 255, 0.22), rgba(190, 214, 255, 0) 70%);
+  }
+  html[data-theme="dark"] .window-bg::after {
+    background:
+      radial-gradient(760px 420px at 12% 0%, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 70%),
+      radial-gradient(700px 500px at 96% 100%, rgba(70, 120, 255, 0.10), rgba(70, 120, 255, 0) 70%);
+  }
+
+  .titlebar {
+    position: relative; z-index: 4; height: 46px; flex: none;
+    display: flex; align-items: center; padding: 0 16px 0 18px;
+  }
+  .win-title {
+    position: absolute; left: 0; right: 0; text-align: center;
+    font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em;
+    color: rgba(0, 0, 0, 0.52); pointer-events: none;
+  }
+  html[data-theme="dark"] .win-title { color: rgba(255, 255, 255, 0.58); }
+  .win-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .win-key {
+    font-size: 10.5px; color: var(--text-3); letter-spacing: 0.04em;
+    border: 0.5px solid var(--hairline); border-radius: 5px; padding: 1px 5px;
+  }
+
+  .shell { position: relative; z-index: 2; flex: 1; min-height: 0; display: flex; }
+
+  /* ───────── Sidebar ───────── */
+  .sidebar {
+    width: 220px; flex: none; display: flex; flex-direction: column;
+    padding: 6px 12px 14px;
+    background: rgba(255, 255, 255, 0.40);
+    backdrop-filter: blur(30px) saturate(180%);
+    -webkit-backdrop-filter: blur(30px) saturate(180%);
+    border-right: 0.5px solid var(--hairline);
+  }
+  html[data-theme="dark"] .sidebar { background: rgba(255, 255, 255, 0.035); }
+
+  .brand { display: flex; align-items: center; gap: 10px; padding: 6px 6px 15px; }
+  .mark {
+    width: 27px; height: 27px; border-radius: 8px; flex: none;
+    background: linear-gradient(145deg, #45B0FF 0%, #0066F5 58%, #00C4D6 100%);
+    display: grid; place-items: center;
+    box-shadow: 0 2px 6px rgba(0, 102, 245, 0.30), inset 0 0.5px 0 rgba(255, 255, 255, 0.45);
+  }
+  .mark svg { width: 15px; height: 15px; }
+  .brand-text .name {
+    font-size: 12.5px; font-weight: 700; letter-spacing: 0.17em; line-height: 1;
+    color: var(--text);
+  }
+  .brand-text .sub {
+    margin-top: 4px; font-size: 8.5px; font-weight: 600; letter-spacing: 0.22em;
+    color: var(--text-3);
+  }
+
+  .nav-label {
+    font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em;
+    color: var(--text-3); padding: 13px 8px 6px;
+  }
+  .nav-item {
+    height: 36px; border-radius: 9px; display: flex; align-items: center; gap: 10px;
+    padding: 0 9px; margin-bottom: 2px; cursor: default;
+    font-size: 13.5px; font-weight: 500; color: var(--text);
+    letter-spacing: 0.005em;
+  }
+  .nav-item svg { font-size: 17px; color: var(--text-2); }
+  .nav-item.active {
+    background: var(--accent-soft); color: var(--accent-text); font-weight: 600;
+  }
+  .nav-item.active svg { color: var(--accent-text); }
+  .nav-badge {
+    margin-left: auto; font-size: 10.5px; font-weight: 600; color: var(--text-2);
+    background: var(--fill-2); border-radius: 999px; padding: 1px 6px;
+  }
+  .nav-item.active .nav-badge { background: var(--accent-soft-2); color: var(--accent-text); }
+
+  .side-bottom { margin-top: auto; }
+  .service {
+    padding: 11px 8px 12px; border-top: 0.5px solid var(--hairline);
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .service-line { display: flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 500; color: var(--text-2); }
+  .service-sub { font-size: 10.5px; color: var(--text-3); padding-left: 13px; letter-spacing: 0.005em; }
+  .account { display: flex; align-items: center; gap: 9px; padding: 7px 6px 2px; }
+  .avatar {
+    width: 29px; height: 29px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    font-size: 12px; font-weight: 600; color: #fff;
+    background: linear-gradient(150deg, #58B5FF 0%, #0A7CFF 52%, #3E63DD 100%);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
+  }
+  .account-text .n { font-size: 12.5px; font-weight: 600; line-height: 1.2; }
+  .account-text .s { font-size: 10.5px; color: var(--text-3); margin-top: 3px; }
+  .account .chev { margin-left: auto; color: var(--text-3); font-size: 11px; }
+
+  /* ───────── Right column ───────── */
+  .right { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  .toolbar {
+    height: 54px; flex: none; display: flex; align-items: center; gap: 8px;
+    padding: 0 16px 0 20px;
+    background: var(--material);
+    backdrop-filter: blur(26px) saturate(180%);
+    -webkit-backdrop-filter: blur(26px) saturate(180%);
+    border-bottom: 0.5px solid var(--hairline);
+    position: relative; z-index: 3;
+  }
+  .tb-title { font-size: 14px; font-weight: 600; letter-spacing: 0.005em; }
+  .tb-crumb { font-size: 12.5px; color: var(--text-2); margin-left: 2px; }
+  .tb-sep { width: 1px; height: 18px; background: var(--hairline); margin: 0 4px; }
+  .tb-spacer { flex: 1; }
+  .tb-search {
+    width: 232px; height: 32px; border-radius: 8px; background: var(--fill-1);
+    display: flex; align-items: center; gap: 6px; padding: 0 6px 0 9px;
+    color: var(--text-3);
+  }
+  .tb-search svg { font-size: 14px; }
+  .tb-search .ph { flex: 1; font-size: 12.5px; color: var(--text-3); letter-spacing: 0.01em; }
+  .tb-search kbd {
+    font-family: inherit; font-size: 10.5px; color: var(--text-3);
+    border: 0.5px solid var(--hairline); border-radius: 5px; padding: 1px 5px;
+    background: var(--material-thin);
+  }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center;
+    color: var(--text-2); position: relative; flex: none;
+  }
+  .icon-btn svg { font-size: 17px; }
+  .icon-btn .dot-red {
+    position: absolute; top: 6px; right: 7px; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--red); box-shadow: 0 0 0 1.5px var(--card);
+  }
+  .btn-primary {
+    height: 32px; border-radius: 8px; padding: 0 13px; display: flex; align-items: center; gap: 6px;
+    background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.16);
+    white-space: nowrap;
+  }
+  .btn-primary svg { font-size: 15px; }
+
+  .workspace { flex: 1; min-height: 0; display: flex; }
+
+  /* ───────── Main content ───────── */
+  .content { flex: 1; min-width: 0; padding: 24px 28px; overflow: hidden; position: relative; }
+
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 16px; }
+  .page-head h1 {
+    margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.12;
+  }
+  .page-sub { margin-top: 5px; font-size: 12.5px; color: var(--text-2); letter-spacing: 0.005em; }
+  .segmented {
+    height: 32px; background: var(--fill-1); border-radius: 9px; padding: 3px;
+    display: flex; gap: 2px; flex: none;
+  }
+  .segmented .seg {
+    display: flex; align-items: center; gap: 5px; padding: 0 11px; border-radius: 7px;
+    font-size: 12.5px; font-weight: 500; color: var(--text-2); letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+  .segmented .seg b { font-weight: 600; color: var(--text-3); font-size: 11.5px; }
+  .segmented .seg.on {
+    background: var(--card); color: var(--text); font-weight: 600;
+    box-shadow: 0 0.5px 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.10);
+  }
+  .segmented .seg.on b { color: var(--text-2); }
+  html[data-theme="dark"] .segmented .seg.on { background: rgba(255, 255, 255, 0.14); }
+
+  /* Hero card */
+  .hero {
+    display: flex; gap: 20px; height: 340px; padding: 16px;
+    background: var(--card); border-radius: var(--r-xl);
+    box-shadow: inset 0 0 0 0.5px var(--card-ring), var(--shadow-card);
+  }
+  .preview {
+    position: relative; flex: 0 0 492px; height: 100%; border-radius: 12px; overflow: hidden;
+    background: linear-gradient(160deg, #27336E 0%, #1B1F4C 42%, #120F2A 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+    isolation: isolate;
+  }
+  .preview::before {
+    content: ""; position: absolute; inset: 0;
+    background:
+      radial-gradient(60% 55% at 18% 8%, rgba(92, 128, 255, 0.55) 0%, rgba(92, 128, 255, 0) 70%),
+      radial-gradient(50% 45% at 88% 85%, rgba(255, 146, 84, 0.38) 0%, rgba(255, 146, 84, 0) 70%),
+      radial-gradient(42% 40% at 75% 18%, rgba(170, 92, 255, 0.30) 0%, rgba(170, 92, 255, 0) 70%);
+  }
+  .rv-menubar {
+    position: absolute; top: 0; left: 0; right: 0; height: 20px; z-index: 3;
+    display: flex; align-items: center; gap: 7px; padding: 0 10px;
+    font-size: 7.5px; font-weight: 500; color: rgba(255, 255, 255, 0.82);
+    background: rgba(255, 255, 255, 0.10);
+    backdrop-filter: blur(10px);
+  }
+  .rv-menubar b { font-weight: 600; color: rgba(255, 255, 255, 0.96); }
+  .rv-menubar .apple {
+    width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.18);
+  }
+  .rv-menubar .right { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: 7px; }
+  .rv-menubar .right svg { font-size: 8px; }
+
+  .rv-window {
+    position: absolute; left: 50%; top: 42px; transform: translateX(-50%);
+    width: 312px; height: 194px; border-radius: 9px; overflow: hidden; z-index: 2;
+    background: #F6F7FB; color: #1C1C1E;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.50), 0 2px 6px rgba(0, 0, 0, 0.30),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.5);
+  }
+  .rv-titlebar {
+    height: 22px; display: flex; align-items: center; gap: 4px; padding: 0 8px;
+    background: #E9ECF3; border-bottom: 0.5px solid rgba(0, 0, 0, 0.08); position: relative;
+  }
+  .rv-titlebar .d { width: 5px; height: 5px; border-radius: 50%; }
+  .rv-titlebar .d:nth-child(1) { background: #FF5F57; }
+  .rv-titlebar .d:nth-child(2) { background: #FEBC2E; }
+  .rv-titlebar .d:nth-child(3) { background: #28C840; }
+  .rv-titlebar .t {
+    position: absolute; left: 0; right: 0; text-align: center;
+    font-size: 8.5px; font-weight: 600; color: rgba(0, 0, 0, 0.52);
+  }
+  .rv-body { display: flex; height: calc(100% - 22px); }
+  .rv-side {
+    width: 74px; flex: none; padding: 8px 6px; background: #EEF1F7;
+    border-right: 0.5px solid rgba(0, 0, 0, 0.06);
+  }
+  .rv-side .lab { font-size: 6.5px; font-weight: 600; color: rgba(0, 0, 0, 0.34); padding: 0 3px; margin-bottom: 3px; letter-spacing: 0.02em; }
+  .rv-side .it {
+    height: 17px; border-radius: 4px; display: flex; align-items: center; gap: 4px;
+    padding: 0 3px; font-size: 7.5px; color: rgba(0, 0, 0, 0.62);
+  }
+  .rv-side .it i { width: 8px; height: 8px; border-radius: 2px; background: rgba(0, 0, 0, 0.14); flex: none; }
+  .rv-side .it.on { background: rgba(0, 122, 255, 0.12); color: #0066D6; font-weight: 600; }
+  .rv-side .it.on i { background: #007AFF; }
+  .rv-side .gap { height: 5px; }
+  .rv-main { flex: 1; padding: 9px 11px; min-width: 0; }
+  .rv-main .h { font-size: 9.5px; font-weight: 600; letter-spacing: -0.01em; color: #1C1C1E; }
+  .rv-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 8px; }
+  .rv-file {
+    height: 58px; border-radius: 6px; background: #FFFFFF; padding: 6px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), inset 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .rv-file .ic { width: 17px; height: 17px; border-radius: 5px; }
+  .rv-file .ln { height: 3px; border-radius: 2px; background: rgba(0, 0, 0, 0.12); }
+  .rv-file .ln.short { width: 62%; }
+  .rv-file .ln.tiny { width: 40%; background: rgba(0, 0, 0, 0.08); }
+  .rv-file .ic.blue { background: linear-gradient(150deg, #7CC4FF, #2E8BFF); }
+  .rv-file .ic.green { background: linear-gradient(150deg, #8CE7A6, #34C759); }
+  .rv-file .ic.orange { background: linear-gradient(150deg, #FFD082, #FF9500); }
+  .rv-file .ic.purple { background: linear-gradient(150deg, #DCB0FF, #AF52DE); }
+  .rv-file .ic.teal { background: linear-gradient(150deg, #8FE3FA, #32ADE6); }
+  .rv-file .ic.gray { background: linear-gradient(150deg, #D8D8DE, #A9A9B2); }
+
+  .rv-dock {
+    position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%);
+    height: 32px; padding: 4px 6px; border-radius: 10px; z-index: 3;
+    display: flex; align-items: center; gap: 5px;
+    background: rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.35);
+  }
+  .rv-dock i { width: 24px; height: 24px; border-radius: 6px; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.25); }
+  .rv-dock .d1 { background: linear-gradient(160deg, #5BC8FF, #007AFF); }
+  .rv-dock .d2 { background: linear-gradient(160deg, #8CE7A6, #2DBE58); }
+  .rv-dock .d3 { background: linear-gradient(160deg, #FFD082, #FF9500); }
+  .rv-dock .d4 { background: linear-gradient(160deg, #DCB0FF, #AF52DE); }
+  .rv-dock .d5 { background: linear-gradient(160deg, #FF9A9A, #FF3B30); }
+  .rv-dock .d6 { background: linear-gradient(160deg, #D8D8DE, #9C9CA6); }
+
+  .rv-chip {
+    position: absolute; z-index: 4; display: flex; align-items: center; gap: 4px;
+    font-size: 9.5px; font-weight: 500; letter-spacing: 0.01em; color: rgba(255, 255, 255, 0.94);
+    padding: 4px 8px; border-radius: 999px;
+    background: rgba(16, 16, 22, 0.50);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  }
+  .rv-chip.tl { left: 10px; top: 10px; }
+  .rv-chip.bl { left: 10px; bottom: 10px; }
+  .rv-chip.br { right: 10px; bottom: 10px; }
+  .rv-chip .live {
+    width: 5px; height: 5px; border-radius: 50%; background: #30D158;
+    box-shadow: 0 0 0 2px rgba(48, 209, 88, 0.22);
+  }
+  .rv-btn {
+    position: absolute; z-index: 4; right: 10px; top: 10px;
+    width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    color: rgba(255, 255, 255, 0.94);
+    background: rgba(16, 16, 22, 0.50);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  }
+  .rv-btn svg { font-size: 12px; }
+
+  /* Hero details */
+  .hero-detail { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 4px 4px 2px 0; }
+  .hero-top { display: flex; align-items: center; justify-content: space-between; }
+  .hero-kicker {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--text-3);
+  }
+  .status-chip {
+    display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px;
+    border-radius: 999px; background: var(--green-soft); color: var(--green-text);
+    font-size: 11.5px; font-weight: 600; letter-spacing: 0.005em; white-space: nowrap;
+  }
+  .status-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.18); }
+  .hero-name { margin-top: 9px; font-size: 23px; font-weight: 700; letter-spacing: -0.022em; line-height: 1.15; }
+  .hero-sub { margin-top: 4px; font-size: 12.5px; color: var(--text-2); letter-spacing: 0.005em; }
+  .metrics { display: flex; gap: 8px; margin-top: 16px; }
+  .metric {
+    flex: 1; min-width: 0; background: var(--fill-1); border-radius: 10px; padding: 8px 10px 9px;
+  }
+  .metric .k { font-size: 10.5px; font-weight: 500; color: var(--text-3); letter-spacing: 0.02em; }
+  .metric .v { margin-top: 3px; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+  .metric .v span { font-size: 10.5px; font-weight: 500; color: var(--text-3); margin-left: 2px; letter-spacing: 0; }
+  .hero-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+  .btn-p {
+    height: 36px; padding: 0 14px; border-radius: 9px; display: flex; align-items: center; gap: 6px;
+    background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; letter-spacing: 0.005em;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.16);
+    white-space: nowrap;
+  }
+  .btn-p svg { font-size: 15px; }
+  .btn-s {
+    height: 36px; padding: 0 13px; border-radius: 9px; display: flex; align-items: center; gap: 6px;
+    background: var(--fill-1); color: var(--text); font-size: 13px; font-weight: 600;
+    letter-spacing: 0.005em; white-space: nowrap;
+  }
+  .btn-s svg { font-size: 15px; color: var(--text-2); }
+  .btn-ico {
+    width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; flex: none;
+    background: var(--fill-1); color: var(--text-2);
+  }
+  .btn-ico svg { font-size: 17px; }
+  .hero-actions .time { margin-left: auto; font-size: 11px; color: var(--text-3); letter-spacing: 0.01em; }
+
+  /* Device list */
+  .section-head {
+    display: flex; align-items: baseline; gap: 8px; margin: 20px 2px 10px;
+  }
+  .section-head h2 { margin: 0; font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .section-head .count { font-size: 11.5px; color: var(--text-3); }
+  .section-head .link { margin-left: auto; font-size: 12.5px; font-weight: 500; color: var(--accent-text); }
+  .list {
+    background: var(--card); border-radius: 16px; padding: 4px 0;
+    box-shadow: inset 0 0 0 0.5px var(--card-ring), var(--shadow-card);
+  }
+  .row {
+    height: 58px; display: flex; align-items: center; gap: 12px; padding: 0 14px;
+    position: relative;
+  }
+  .row + .row::before {
+    content: ""; position: absolute; left: 62px; right: 14px; top: 0; height: 0.5px;
+    background: var(--hairline);
+  }
+  .row.sel { background: var(--accent-soft); }
+  .row.sel + .row::before { background: transparent; }
+  .tile { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; flex: none; }
+  .tile svg { font-size: 18px; }
+  .t-blue { background: var(--accent-soft); color: var(--accent-text); }
+  .t-teal { background: var(--teal-soft); color: #0E87B8; }
+  .t-green { background: var(--green-soft); color: var(--green-text); }
+  .t-purple { background: var(--purple-soft); color: #9A3FC7; }
+  .t-gray { background: var(--fill-2); color: var(--text-2); }
+  html[data-theme="dark"] .t-teal { color: #64D2FF; }
+  html[data-theme="dark"] .t-purple { color: #BF5AF2; }
+  .row-text { min-width: 0; flex: 1; }
+  .row-name { font-size: 13.5px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.25; }
+  .row-sub { margin-top: 3px; font-size: 11.5px; color: var(--text-2); letter-spacing: 0.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-trail { display: flex; align-items: center; gap: 10px; flex: none; }
+  .chip-live {
+    display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+    border-radius: 999px; background: var(--green-soft); color: var(--green-text);
+    font-size: 11px; font-weight: 600;
+  }
+  .chip-live i { width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+  .state { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 500; color: var(--text-2); width: 52px; }
+  .state i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .state.off i { background: #8E8E93; }
+  .lat { width: 42px; text-align: right; font-size: 11.5px; color: var(--text-2); }
+  .row .chev { color: var(--text-3); font-size: 11px; }
+
+  /* ───────── Inspector ───────── */
+  .inspector {
+    width: 300px; flex: none; padding: 18px 18px 16px; display: flex; flex-direction: column;
+    background: var(--material);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    border-left: 0.5px solid var(--hairline);
+    overflow: hidden;
+  }
+  .ins-label {
+    font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-3);
+  }
+  .ins-device { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+  .ins-tile {
+    width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; flex: none;
+    background: var(--accent-soft); color: var(--accent-text);
+  }
+  .ins-tile svg { font-size: 22px; }
+  .ins-dev-text { min-width: 0; flex: 1; }
+  .ins-dev-name { font-size: 15.5px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
+  .ins-dev-sub { margin-top: 3px; font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill-online {
+    display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; flex: none;
+    border-radius: 999px; background: var(--green-soft); color: var(--green-text);
+    font-size: 11px; font-weight: 600;
+  }
+  .pill-online i { width: 5px; height: 5px; border-radius: 50%; background: var(--green); }
+
+  .ins-divider { height: 0.5px; background: var(--hairline); margin: 14px 0 12px; }
+  .ins-section + .ins-section { margin-top: 14px; }
+  .ins-row { height: 28px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ins-row .k { font-size: 12.5px; color: var(--text-2); letter-spacing: 0.005em; display: flex; align-items: center; gap: 6px; }
+  .ins-row .v { font-size: 12.5px; font-weight: 500; color: var(--text); letter-spacing: 0.005em; display: flex; align-items: center; gap: 6px; }
+  .ins-row .v .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+  .ins-row .v.muted { color: var(--text-2); }
+  .ins-row.toggle { height: 38px; }
+  .ins-row.toggle .k { color: var(--text); font-size: 12.5px; }
+
+  .ins-actions { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .ins-primary {
+    height: 34px; border-radius: 9px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 600;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.16);
+  }
+  .ins-primary svg { font-size: 15px; }
+  .ins-duo { display: flex; gap: 8px; }
+  .ins-ghost {
+    flex: 1; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center; gap: 6px;
+    background: var(--fill-1); color: var(--text); font-size: 12px; font-weight: 500;
+  }
+  .ins-ghost svg { font-size: 14px; color: var(--text-2); }
+
+  .activity { margin-top: 9px; display: flex; flex-direction: column; gap: 10px; }
+  .act { display: flex; gap: 9px; align-items: flex-start; }
+  .act-ico {
+    width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; flex: none;
+  }
+  .act-ico svg { font-size: 13px; }
+  .act-title { font-size: 12px; font-weight: 500; line-height: 1.3; letter-spacing: 0.005em; }
+  .act-sub { margin-top: 2px; font-size: 10.5px; color: var(--text-3); }
+
+  .ins-foot {
+    margin-top: auto; padding-top: 10px; border-top: 0.5px solid var(--hairline);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .ins-foot .k { font-size: 10.5px; color: var(--text-3); letter-spacing: 0.02em; }
+  .ins-foot .v { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-2); letter-spacing: 0.02em; }
+  .ins-foot .v svg { font-size: 12px; color: var(--text-3); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.8"/><path d="M2.2 19h19.6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.6" width="10" height="18.8" rx="2.6"/><path d="M11 18.2h2"/></symbol>
+  <symbol id="i-assist" viewBox="0 0 24 24"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="2.8" y="13" width="4.2" height="6.4" rx="1.6"/><rect x="17" y="13" width="4.2" height="6.4" rx="1.6"/><path d="M19 19.4a4 4 0 0 1-4 3.1h-2"/></symbol>
+  <symbol id="i-cast" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M8.4 8.2 12 10l-1.7.7-.7 1.7z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.8a2.2 2.2 0 0 1 2.2-2.2h3.1l1.9 2.1h7.6a2.2 2.2 0 0 1 2.2 2.2v7.3a2.2 2.2 0 0 1-2.2 2.2H5.7a2.2 2.2 0 0 1-2.2-2.2z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 1.9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m19.8 19.8-3.6-3.6"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 1 0-2.35 6.3"/><path d="M20 4.5v7h-7"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 6-2.4 6.2-2.4 8h16.8C20.4 15.2 18 15 18 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 14.5 14.5 9.5"/><path d="M10.8 6.2l1.5-1.5a4 4 0 0 1 5.7 5.7l-1.5 1.5"/><path d="M13.2 17.8l-1.5 1.5a4 4 0 0 1-5.7-5.7l1.5-1.5"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M5 14.5V6.2A2.2 2.2 0 0 1 7.2 4h8.3"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8.5 3.5h-3a2 2 0 0 0-2 2v3M15.5 3.5h3a2 2 0 0 1 2 2v3M8.5 20.5h-3a2 2 0 0 1-2-2v-3M15.5 20.5h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.2 12S5.8 5.2 12 5.2 21.8 12 21.8 12 18.2 18.8 12 18.8 2.2 12 2.2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 19.5h15"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.8 8.9a13 13 0 0 1 18.4 0M6.1 12.4a8.4 8.4 0 0 1 11.8 0M9.4 15.8a3.8 3.8 0 0 1 5.2 0"/><circle cx="12" cy="19.1" r="1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="desktop">
+  <div class="window">
+    <div class="window-bg"></div>
+
+    <div class="titlebar">
+      <div class="win-title">VANTA Remote</div>
+      <div class="win-right"><span class="win-key">⌘ K</span></div>
+    </div>
+
+    <div class="shell">
+      <!-- ───────── Sidebar ───────── -->
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="mark">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M6 6.5 12 18l6-11.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="brand-text">
+            <div class="name">VANTA</div>
+            <div class="sub">REMOTE</div>
+          </div>
+        </div>
+
+        <div class="nav-label">工作台</div>
+        <div class="nav-item active">
+          <svg class="i"><use href="#i-monitor"/></svg><span>设备</span><span class="nav-badge">4</span>
+        </div>
+        <div class="nav-item">
+          <svg class="i"><use href="#i-assist"/></svg><span>远程协助</span>
+        </div>
+        <div class="nav-item">
+          <svg class="i"><use href="#i-cast"/></svg><span>远程桌面</span>
+        </div>
+        <div class="nav-item">
+          <svg class="i"><use href="#i-folder"/></svg><span>文件传输</span>
+        </div>
+
+        <div class="nav-label">系统</div>
+        <div class="nav-item">
+          <svg class="i"><use href="#i-gear"/></svg><span>设置</span>
+        </div>
+        <div class="nav-item">
+          <svg class="i"><use href="#i-clock"/></svg><span>活动记录</span>
+        </div>
+
+        <div class="side-bottom">
+          <div class="service">
+            <div class="service-line"><span class="recent-live-dot"></span>服务运行正常</div>
+            <div class="service-sub">端到端加密 · 中继 14 ms</div>
+          </div>
+          <div class="account">
+            <div class="avatar">天</div>
+            <div class="account-text">
+              <div class="n">天淼</div>
+              <div class="s">个人账号</div>
+            </div>
+            <svg class="i chev"><use href="#i-chevron-right"/></svg>
+          </div>
+        </div>
+      </aside>
+
+      <div class="right">
+        <!-- ───────── Top toolbar ───────── -->
+        <header class="toolbar">
+          <span class="tb-title">设备</span>
+          <span class="tb-sep"></span>
+          <span class="tb-crumb">全部设备</span>
+          <span class="tb-spacer"></span>
+          <div class="tb-search">
+            <svg class="i"><use href="#i-search"/></svg>
+            <span class="ph">搜索设备与命令</span>
+            <kbd>⌘ K</kbd>
+          </div>
+          <div class="icon-btn"><svg class="i"><use href="#i-refresh"/></svg></div>
+          <div class="icon-btn"><svg class="i"><use href="#i-bell"/></svg><span class="dot-red"></span></div>
+          <span class="tb-sep"></span>
+          <div class="btn-primary"><svg class="i"><use href="#i-link"/></svg><span>发起连接</span></div>
+        </header>
+
+        <div class="workspace">
+          <!-- ───────── Main content ───────── -->
+          <main class="content">
+            <div class="page-head">
+              <div>
+                <h1>设备</h1>
+                <div class="page-sub">管理所有设备，查看连接状态与访问权限。</div>
+              </div>
+              <div class="segmented">
+                <span class="seg on">全部 <b>4</b></span>
+                <span class="seg">在线 <b>3</b></span>
+                <span class="seg">离线 <b>1</b></span>
+              </div>
+            </div>
+
+            <!-- Live session hero -->
+            <section class="hero">
+              <div class="preview">
+                <div class="rv-menubar">
+                  <span class="apple"></span><b>访达</b><span>文件</span><span>编辑</span><span>显示</span><span>前往</span><span>窗口</span><span>帮助</span>
+                  <span class="right"><svg class="i"><use href="#i-wifi"/></svg><span>9:41</span></span>
+                </div>
+                <div class="rv-window">
+                  <div class="rv-titlebar">
+                    <span class="d"></span><span class="d"></span><span class="d"></span>
+                    <span class="t">项目文稿</span>
+                  </div>
+                  <div class="rv-body">
+                    <div class="rv-side">
+                      <div class="lab">个人收藏</div>
+                      <div class="it on"><i></i>桌面</div>
+                      <div class="it"><i></i>文稿</div>
+                      <div class="it"><i></i>下载</div>
+                      <div class="it"><i></i>应用程序</div>
+                      <div class="gap"></div>
+                      <div class="lab">位置</div>
+                      <div class="it"><i></i>iCloud 云盘</div>
+                    </div>
+                    <div class="rv-main">
+                      <div class="h">项目文稿</div>
+                      <div class="rv-grid">
+                        <div class="rv-file"><div class="ic blue"></div><div class="ln"></div><div class="ln short"></div></div>
+                        <div class="rv-file"><div class="ic green"></div><div class="ln"></div><div class="ln tiny"></div></div>
+                        <div class="rv-file"><div class="ic orange"></div><div class="ln"></div><div class="ln short"></div></div>
+                        <div class="rv-file"><div class="ic purple"></div><div class="ln"></div><div class="ln tiny"></div></div>
+                        <div class="rv-file"><div class="ic teal"></div><div class="ln"></div><div class="ln short"></div></div>
+                        <div class="rv-file"><div class="ic gray"></div><div class="ln"></div><div class="ln tiny"></div></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="rv-dock">
+                  <i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="d4"></i><i class="d5"></i><i class="d6"></i>
+                </div>
+                <div class="rv-chip tl">Mac Studio · 1440p</div>
+                <div class="rv-btn"><svg class="i"><use href="#i-expand"/></svg></div>
+                <div class="rv-chip bl"><span class="live"></span>实时</div>
+                <div class="rv-chip br tnum">60 fps</div>
+              </div>
+
+              <div class="hero-detail">
+                <div class="hero-top">
+                  <span class="hero-kicker">当前会话</span>
+                  <span class="status-chip"><i></i>已连接 · 局域网直连</span>
+                </div>
+                <div class="hero-name">Mac Studio</div>
+                <div class="hero-sub">macOS 15.2 · Apple M2 Max · 192.168.1.12</div>
+
+                <div class="metrics">
+                  <div class="metric">
+                    <div class="k">延迟</div>
+                    <div class="v tnum">7<span>ms</span></div>
+                  </div>
+                  <div class="metric">
+                    <div class="k">帧率</div>
+                    <div class="v tnum">60<span>fps</span></div>
+                  </div>
+                  <div class="metric">
+                    <div class="k">码率</div>
+                    <div class="v tnum">18.4<span>Mbps</span></div>
+                  </div>
+                </div>
+
+                <div class="hero-actions">
+                  <div class="btn-p"><svg class="i"><use href="#i-monitor"/></svg>控制桌面</div>
+                  <div class="btn-s"><svg class="i"><use href="#i-eye"/></svg>仅观看</div>
+                  <div class="btn-ico"><svg class="i"><use href="#i-more"/></svg></div>
+                  <span class="time tnum">已连接 12:41</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Device list -->
+            <div class="section-head">
+              <h2>我的设备</h2>
+              <span class="count">3 台在线 · 1 台离线</span>
+              <span class="link">管理</span>
+            </div>
+            <div class="list">
+              <div class="row sel">
+                <div class="tile t-blue"><svg class="i"><use href="#i-monitor"/></svg></div>
+                <div class="row-text">
+                  <div class="row-name">Mac Studio</div>
+                  <div class="row-sub">macOS 15.2 · Apple M2 Max</div>
+                </div>
+                <div class="row-trail">
+                  <span class="chip-live"><i></i>控制中</span>
+                  <span class="lat tnum">7 ms</span>
+                  <svg class="i chev"><use href="#i-chevron-right"/></svg>
+                </div>
+              </div>
+              <div class="row">
+                <div class="tile t-teal"><svg class="i"><use href="#i-laptop"/></svg></div>
+                <div class="row-text">
+                  <div class="row-name">Windows 11 工作站</div>
+                  <div class="row-sub">Windows 11 24H2 · 192.168.1.24</div>
+                </div>
+                <div class="row-trail">
+                  <span class="state"><i></i>在线</span>
+                  <span class="lat tnum">12 ms</span>
+                  <svg class="i chev"><use href="#i-chevron-right"/></svg>
+                </div>
+              </div>
+              <div class="row">
+                <div class="tile t-green"><svg class="i"><use href="#i-phone"/></svg></div>
+                <div class="row-text">
+                  <div class="row-name">Pixel 9 Pro</div>
+                  <div class="row-sub">Android 15 · 5G 网络</div>
+                </div>
+                <div class="row-trail">
+                  <span class="state"><i></i>在线</span>
+                  <span class="lat tnum">28 ms</span>
+                  <svg class="i chev"><use href="#i-chevron-right"/></svg>
+                </div>
+              </div>
+              <div class="row">
+                <div class="tile t-gray"><svg class="i"><use href="#i-phone"/></svg></div>
+                <div class="row-text">
+                  <div class="row-name">Redmi K20 Pro</div>
+                  <div class="row-sub">Android 13 · 上次在线 2 天前</div>
+                </div>
+                <div class="row-trail">
+                  <span class="state off"><i></i>离线</span>
+                  <span class="lat tnum">—</span>
+                  <svg class="i chev"><use href="#i-chevron-right"/></svg>
+                </div>
+              </div>
+            </div>
+          </main>
+
+          <!-- ───────── Inspector ───────── -->
+          <aside class="inspector">
+            <div class="ins-label">设备详情</div>
+            <div class="ins-device">
+              <div class="ins-tile"><svg class="i"><use href="#i-monitor"/></svg></div>
+              <div class="ins-dev-text">
+                <div class="ins-dev-name">Mac Studio</div>
+                <div class="ins-dev-sub">macOS 15.2 · Apple M2 Max</div>
+              </div>
+              <div class="pill-online"><i></i>在线</div>
+            </div>
+
+            <div class="ins-divider"></div>
+
+            <div class="ins-section">
+              <div class="ins-label">连接</div>
+              <div class="ins-row" style="margin-top:4px">
+                <span class="k">链路</span>
+                <span class="v"><span class="dot"></span>局域网直连</span>
+              </div>
+              <div class="ins-row">
+                <span class="k">延迟</span>
+                <span class="v tnum">7 ms</span>
+              </div>
+              <div class="ins-row">
+                <span class="k">画质</span>
+                <span class="v">4K · 60 fps</span>
+              </div>
+              <div class="ins-row">
+                <span class="k">编码</span>
+                <span class="v">H.265 · 硬件加速</span>
+              </div>
+            </div>
+
+            <div class="ins-section">
+              <div class="ins-label">控制权限</div>
+              <div class="ins-row toggle">
+                <span class="k">远程控制</span>
+                <span class="switch on"></span>
+              </div>
+              <div class="ins-row toggle">
+                <span class="k">剪贴板同步</span>
+                <span class="switch on"></span>
+              </div>
+              <div class="ins-row toggle">
+                <span class="k">声音传输</span>
+                <span class="switch"></span>
+              </div>
+            </div>
+
+            <div class="ins-section">
+              <div class="ins-label">快捷操作</div>
+              <div class="ins-actions">
+                <div class="ins-primary"><svg class="i"><use href="#i-monitor"/></svg>开始远程控制</div>
+                <div class="ins-duo">
+                  <div class="ins-ghost"><svg class="i"><use href="#i-eye"/></svg>仅观看</div>
+                  <div class="ins-ghost"><svg class="i"><use href="#i-upload"/></svg>传输文件</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ins-section">
+              <div class="ins-label">最近活动</div>
+              <div class="activity">
+                <div class="act">
+                  <div class="act-ico t-blue"><svg class="i"><use href="#i-monitor"/></svg></div>
+                  <div>
+                    <div class="act-title">完成远程会话 · 12 分钟</div>
+                    <div class="act-sub">今天 10:24</div>
+                  </div>
+                </div>
+                <div class="act">
+                  <div class="act-ico t-green"><svg class="i"><use href="#i-upload"/></svg></div>
+                  <div>
+                    <div class="act-title">传输 3 个文件 · 128 MB</div>
+                    <div class="act-sub">昨天 18:02</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ins-foot">
+              <span class="k">设备 ID</span>
+              <span class="v mono">8F3A-2C91 <svg class="i"><use href="#i-copy"/></svg></span>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

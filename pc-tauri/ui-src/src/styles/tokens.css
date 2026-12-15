@@ -1,102 +1,102 @@
 /* ============================================================
-   VANTA 桌面端 · Apple 语义令牌层（v0.15.0 · 对齐 apple-design-skill）
+   VANTA 桌面端 · Apple HIG 设计令牌层（设计稿 design/apple/tokens.css）
    单一事实来源：颜色 / 字号 / 圆角 / 间距 / 动效 / 阴影 / 材质。
 
-   规则来源：dickwu/apple-design-skill
-     - references/tokens.md（字号 / 对比度 / 控件尺寸 / 颜色语义）
-     - assets/apple-style.css（Apple 语义色精确值）
-     - references/web-build.md（构建轨道 + 校验清单）
-     - SKILL.md › Lens 3（视觉与工艺：材质只上功能层、内容层纯实色）
-
-   v0.15 相对 v0.14 的根因修正（针对「还是丑」）：
-     1. 砍掉四级「石墨蓝阶梯」——Apple 深色只有两阶：分组底 #000000（纯黑）
-        与单元格 #1c1c1e。卡片靠「底色差值」浮起来，不靠阴影/描边/内高光。
-     2. 文字改 Apple 语义色：主 #ffffff、次 rgba(235,235,245,.6)（暖白）、
-        三级 rgba(235,235,245,.3)。旧的冷灰 #bcc1cc/#939aa6 是「安卓后台」观感的来源。
-     3. 显示字号改 Regular（大标题不加重）：windowtitle 28/Regular、large-title
-        22/Regular。只有 headline 档用 Semibold（对应 Apple「Headline 17 Semibold」）。
-     4. 圆角对齐 Apple：按钮 14px、卡片/分组列表 22px、小件 8-10px。
-     5. 卡片投影归零、氛围光删除：Apple 的分组底是平的，层次靠「底色差值」表达。
+   原则（照 design/apple/README.md）：
+     1. 毛玻璃只用于浮层（侧栏 / 工具栏 / 属性面板 / 弹层），内容层一律实色。
+     2. 视觉语言与 Android 端 vanta_tokens.dart 一一对应。
+     3. 文字色保留不透明可访问值（WCAG 4.5:1），不直接用半透明灰。
    ============================================================ */
 
 :root {
   color-scheme: dark;
 
-  /* ---------- 颜色：深色（默认，Apple 语义色精确值） ----------
-     只保留两阶底色 + 三档填充（fill 是 Apple 的 rgba(120,120,128,x) 灰）。 */
-  --sys-bg-window: #000000;       /* systemBackground：窗口底 / 页面主底 */
-  --sys-bg-sidebar: #1c1c1e;      /* secondarySystemBackground：侧栏 */
-  --sys-bg-content: #1c1c1e;      /* secondarySystemGroupedBackground：单元格 / 卡片 */
-  --sys-fill-1: #242426; /* fill：凹陷块、输入框、次级按钮 */
-  --sys-fill-2: #2c2c2e; /* fill-2：悬停、行内填充 */
-  --sys-fill-3: #3a3a3c; /* 按下 / 选中（skill 建议） */
+  /* ---------- 颜色：深色（默认） ---------- */
+  --sys-bg-window: #000000;
+  --sys-bg-sidebar: #000000;
+  --sys-bg-content: #1c1c1e;
+  --sys-fill-1: #242426;
+  --sys-fill-2: #2c2c2e;
+  --sys-fill-3: #3a3a3c;
   --sys-separator: #38383a;
   --sys-separator-strong: #4a4a4e;
+  --sys-hairline: rgba(255, 255, 255, 0.12);
+  --sys-card-ring: rgba(255, 255, 255, 0.06);
 
-  --sys-label: #ffffff;
-  --sys-label-2: #b6bbc6;   /* 暖白次要文字（Apple 语义） */
-  --sys-label-3: #8e8e93;   /* 三级文字 */
+  --sys-label: #f5f5f7;
+  --sys-label-2: #b6bbc6;
+  --sys-label-3: #8e8e93;
 
-  --sys-accent: #0a84ff;          /* systemBlue */
-  --sys-accent-fill: #0974df;     /* 实心主按钮底（配白字 ≥4.5:1，skill 计算值） */
-  --sys-accent-text: #4ca6ff;     /* 深底上的着色文字（≥4.5:1，skill 计算值） */
-  --sys-accent-soft: rgba(10, 132, 255, 0.14); /* 选中底色 / 着色徽标底 */
+  --sys-accent: #0a84ff;
+  --sys-accent-fill: #0974df;
+  --sys-accent-text: #6cb8ff;
+  --sys-accent-soft: rgba(10, 132, 255, 0.18);
+  --sys-accent-soft-2: rgba(10, 132, 255, 0.28);
 
-  --sys-ok: #30d158;              /* systemGreen */
-  --sys-warn: #ff9f0a;            /* systemOrange */
-  --sys-danger: #ff453a;          /* systemRed */
+  --sys-ok: #30d158;
+  --sys-warn: #ff9f0a;
+  --sys-danger: #ff453a;
   --sys-ok-soft: rgba(48, 209, 88, 0.16);
   --sys-warn-soft: rgba(255, 159, 10, 0.16);
-  --sys-danger-soft: rgba(255, 69, 58, 0.16);
+  --sys-danger-soft: rgba(255, 69, 58, 0.18);
+  --sys-teal: #64d2ff;
+  --sys-teal-soft: rgba(100, 210, 255, 0.16);
+  --sys-purple: #bf5af2;
+  --sys-purple-soft: rgba(191, 90, 242, 0.18);
 
-  --sys-switch-off: #3a3d46;      /* Apple 深色开关关闭态 */
+  --sys-switch-off: #3a3d46;
   --sys-switch-knob: #ffffff;
   --sys-on-accent: #ffffff;
   --sys-window-close: #c42b1c;
   --sys-knob-shadow: rgba(0, 0, 0, 0.3);
   --sys-scrim: rgba(0, 0, 0, 0.5);
 
-  /* ---------- 材质（只用于功能层：侧栏 / 标题栏 / 浮层） ----------
-     内容层一律实色，否则整屏磨砂反而更糊（SKILL.md › Lens 3 / materials）。
-     Apple 深色材质基色是中性 #1c1c1e / 抬高 #2c2c2e，不是偏蓝的石墨色。 */
-  --sys-mat-sidebar: rgba(28, 28, 30, 0.72);
-  --sys-mat-bar: rgba(28, 28, 30, 0.78);
-  --sys-mat-popover: rgba(44, 44, 46, 0.9); /* 抬高层（菜单/弹层） */
-  --sys-mat-blur: saturate(180%) blur(24px);
+  /* ---------- 材质（只用于功能层：侧栏 / 标题栏 / 工具栏 / 属性面板 / 浮层） ---------- */
+  --sys-mat-sidebar: rgba(255, 255, 255, 0.035);
+  --sys-mat-bar: rgba(28, 28, 30, 0.62);
+  --sys-mat-inspector: rgba(28, 28, 30, 0.62);
+  --sys-mat-popover: rgba(38, 38, 42, 0.84);
+  --sys-mat-blur: saturate(180%) blur(26px);
+  --sys-mat-blur-sidebar: saturate(180%) blur(30px);
   --sys-mat-blur-thin: saturate(160%) blur(12px);
-  --sys-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --sys-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.10);
   --sys-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
-  /* ---------- 字号（macOS 桌面阶梯，px / 行高） ----------
-     尺寸沿用 v0.14 的六档；权重在 tailwind.config.js 里改为
-     Regular（显示档）/ Semibold（headline 档）。 */
-  --sys-text-windowtitle: 28px;   /* Title 1 · Regular */
-  --sys-text-windowtitle-lh: 34px;
-  --sys-text-largetitle: 22px;    /* Title 2 · Regular */
-  --sys-text-largetitle-lh: 28px;
-  --sys-text-title: 17px;         /* Headline · Semibold */
+  /* 窗口底：底材 + 两处极淡氛围光（设计稿的 window-bg） */
+  --sys-window-surface: rgba(20, 20, 23, 0.70);
+  --sys-window-glow-1: rgba(255, 255, 255, 0.05);
+  --sys-window-glow-2: rgba(70, 120, 255, 0.10);
+
+  /* ---------- 字号 ---------- */
+  --sys-text-windowtitle: 28px;
+  --sys-text-windowtitle-lh: 31px;
+  --sys-text-largetitle: 23px;
+  --sys-text-largetitle-lh: 26px;
+  --sys-text-title: 17px;
   --sys-text-title-lh: 22px;
-  --sys-text-headline: 15px;      /* Subhead · Regular */
+  --sys-text-headline: 15px;
   --sys-text-headline-lh: 20px;
-  --sys-text-body: 13px;          /* Body（macOS 默认） */
+  --sys-text-body: 13px;
   --sys-text-body-lh: 18px;
-  --sys-text-callout: 12px;       /* Caption 1 */
+  --sys-text-callout: 12px;
   --sys-text-callout-lh: 17px;
-  --sys-text-footnote: 11px;      /* Caption 2 */
+  --sys-text-footnote: 11px;
   --sys-text-footnote-lh: 15px;
 
-  /* ---------- 行高（分组列表节奏） ---------- */
+  /* ---------- 行高 ---------- */
   --sys-row-h: 44px;
   --sys-row-h-sm: 36px;
   --sys-row-h-lg: 56px;
 
-  /* ---------- 圆角（Apple 连续圆角：小 10 / 中 14 / 大 22） ---------- */
-  --sys-r-xs: 8px;
-  --sys-r-sm: 10px;
-  --sys-r-md: 14px;   /* 按钮 / 图标砖 / 输入框 */
-  --sys-r-lg: 14px;   /* 大按钮（与 md 同，保持 14，不圆成胶囊） */
-  --sys-r-xl: 22px;   /* 卡片 / 分组列表 */
-  --sys-r-2xl: 22px;  /* 弹层 */
+  /* ---------- 圆角（6 / 8 / 10 / 14 / 18 / 22 / 999） ---------- */
+  --sys-r-xs: 6px;
+  --sys-r-sm: 8px;
+  --sys-r-md: 10px;
+  --sys-r-lg: 14px;
+  --sys-r-xl: 18px;
+  --sys-r-2xl: 22px;
+  --sys-r-list: 16px;
+  --sys-r-pop: 12px;
 
   /* ---------- 间距（4 的倍数） ---------- */
   --sys-s1: 4px;
@@ -109,7 +109,7 @@
   --sys-s8: 40px;
   --sys-s9: 48px;
 
-  /* ---------- 控件高度（命中区，macOS ≥28） ---------- */
+  /* ---------- 控件高度 ---------- */
   --sys-h-sm: 28px;
   --sys-h-md: 32px;
   --sys-h-lg: 40px;
@@ -121,36 +121,107 @@
   --sys-ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
   --sys-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* ---------- 阴影（卡片无阴影：靠底色差值浮起） ---------- */
-  --sys-shadow-card: none;
-  --sys-shadow-pop: 0 16px 40px -8px rgba(0, 0, 0, 0.55);
-  --sys-shadow-modal: 0 32px 80px -16px rgba(0, 0, 0, 0.6);
+  /* ---------- 阴影（柔而散，不硬） ---------- */
+  --sys-shadow-card: inset 0 0 0 0.5px rgba(255, 255, 255, 0.06),
+    0 1px 1px rgba(0, 0, 0, 0.3), 0 12px 36px rgba(0, 0, 0, 0.34);
+  --sys-shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
+  --sys-shadow-modal: 0 50px 120px rgba(0, 0, 0, 0.65), 0 10px 34px rgba(0, 0, 0, 0.4);
+  --sys-shadow-accent: 0 12px 28px rgba(0, 0, 0, 0.5),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   --sys-focus-ring: 0 0 0 3px rgba(10, 132, 255, 0.5);
+  --sys-shadow-window: 0 40px 120px rgba(0, 0, 0, 0.55), 0 12px 40px rgba(0, 0, 0, 0.35);
+  --sys-shadow-card-full: inset 0 0 0 0.5px var(--sys-card-ring), var(--sys-shadow-card);
+  --sys-seg-on: rgba(255, 255, 255, 0.14);
+  --sys-seg-shadow: 0 0.5px 0.5px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.1);
+  --sys-chip-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.16);
+  --sys-dock-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22), 0 8px 20px rgba(0, 0, 0, 0.35);
+  --sys-preview-win-shadow: 0 24px 60px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.3);
 
-  /* 分组底是平的：不叠加氛围光（Apple 深色分组底为纯 #000000） */
-  --sys-ambient: none;
-
+  /* ---------- 品牌与远程预览插画（固定配色，不随主题切换） ---------- */
+  --sys-brand-gradient: linear-gradient(145deg, #45b0ff 0%, #0066f5 58%, #00c4d6 100%);
+  --sys-brand-shadow: 0 2px 6px rgba(0, 102, 245, 0.3), inset 0 0.5px 0 rgba(255, 255, 255, 0.45);
+  --sys-avatar-gradient: linear-gradient(150deg, #58b5ff 0%, #0a7cff 52%, #3e63dd 100%);
+  --sys-avatar-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.28);
+  --sys-btn-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.16);
+  --sys-fab-gradient: linear-gradient(180deg, #1e90ff 0%, #0071e3 100%);
+  --sys-preview-bg: linear-gradient(160deg, #27336e 0%, #1b1f4c 42%, #120f2a 100%);
+  --sys-preview-glow-1: rgba(92, 128, 255, 0.55);
+  --sys-preview-glow-2: rgba(255, 146, 84, 0.38);
+  --sys-preview-glow-3: rgba(170, 92, 255, 0.3);
+  --sys-preview-menubar: rgba(255, 255, 255, 0.1);
+  --sys-preview-win-bg: #f6f7fb;
+  --sys-preview-file-bg: #ffffff;
+  --sys-preview-win-title: #e9ecf3;
+  --sys-preview-win-side: #eef1f7;
+  --sys-preview-win-text: #1c1c1e;
+  --sys-preview-win-sub: rgba(0, 0, 0, 0.62);
+  --sys-preview-win-label: rgba(0, 0, 0, 0.34);
+  --sys-preview-win-title-text: rgba(0, 0, 0, 0.52);
+  --sys-preview-win-line: rgba(0, 0, 0, 0.12);
+  --sys-preview-win-line-soft: rgba(0, 0, 0, 0.08);
+  --sys-preview-select-bg: rgba(0, 122, 255, 0.12);
+  --sys-preview-select-text: #0066d6;
+  --sys-preview-select-dot: #007aff;
+  --sys-preview-dot-red: #ff5f57;
+  --sys-preview-dot-yellow: #febc2e;
+  --sys-preview-dot-green: #28c840;
+  --sys-preview-chip: rgba(16, 16, 22, 0.5);
+  --sys-preview-chip-border: rgba(255, 255, 255, 0.16);
+  --sys-preview-chip-text: rgba(255, 255, 255, 0.94);
+  --sys-preview-dock: rgba(255, 255, 255, 0.16);
+  --sys-preview-dock-border: rgba(255, 255, 255, 0.22);
+  --sys-preview-live: #30d158;
+  --sys-preview-live-ring: rgba(48, 209, 88, 0.22);
+  --sys-preview-file-blue-a: #7cc4ff;
+  --sys-preview-file-blue-b: #2e8bff;
+  --sys-preview-file-green-a: #8ce7a6;
+  --sys-preview-file-green-b: #34c759;
+  --sys-preview-file-orange-a: #ffd082;
+  --sys-preview-file-orange-b: #ff9500;
+  --sys-preview-file-purple-a: #dcb0ff;
+  --sys-preview-file-purple-b: #af52de;
+  --sys-preview-file-teal-a: #8fe3fa;
+  --sys-preview-file-teal-b: #32ade6;
+  --sys-preview-file-gray-a: #d8d8de;
+  --sys-preview-file-gray-b: #a9a9b2;
+  --sys-preview-dock-blue-a: #5bc8ff;
+  --sys-preview-dock-blue-b: #007aff;
+  --sys-preview-dock-green-a: #8ce7a6;
+  --sys-preview-dock-green-b: #2dbe58;
+  --sys-preview-dock-orange-a: #ffd082;
+  --sys-preview-dock-orange-b: #ff9500;
+  --sys-preview-dock-purple-a: #dcb0ff;
+  --sys-preview-dock-purple-b: #af52de;
+  --sys-preview-dock-red-a: #ff9a9a;
+  --sys-preview-dock-red-b: #ff3b30;
+  --sys-preview-dock-gray-a: #d8d8de;
+  --sys-preview-dock-gray-b: #9c9ca6;
+  /* 窗口内关闭按钮的 hover 红（Windows 原生语义） */
+  --sys-winclose: #c42b1c;
 }
 
-/* ---------- 颜色：浅色（Apple 语义色精确值） ---------- */
+/* ---------- 颜色：浅色 ---------- */
 html.light-theme {
-  --sys-bg-window: #f2f2f7;       /* systemGroupedBackground */
-  --sys-bg-sidebar: #f2f2f7;      /* secondarySystemBackground */
-  --sys-bg-content: #ffffff;      /* secondarySystemGroupedBackground（白格） */
+  --sys-bg-window: #f2f2f7;
+  --sys-bg-sidebar: #f2f2f7;
+  --sys-bg-content: #ffffff;
   --sys-fill-1: #f4f5f8;
   --sys-fill-2: #edeff3;
   --sys-fill-3: #e4e7ec;
   --sys-separator: #d8dce3;
   --sys-separator-strong: #c2c7d0;
+  --sys-hairline: rgba(60, 60, 67, 0.14);
+  --sys-card-ring: rgba(0, 0, 0, 0.04);
 
-  --sys-label: #14161b;
-  --sys-label-2: #4c525c; /* skill 已从 60% 提到 73% 以过 4.5:1 */
+  --sys-label: #1c1c1e;
+  --sys-label-2: #4c525c;
   --sys-label-3: #666d7a;
 
   --sys-accent: #007aff;
-  --sys-accent-fill: #0071ec;     /* 配白字 ≥4.5:1（#007aff 只有 4.02:1，不可用作按钮底） */
-  --sys-accent-text: #0062ce;     /* 浅底着色文字 ≥4.5:1 */
-  --sys-accent-soft: rgba(0, 122, 255, 0.10);
+  --sys-accent-fill: #0071ec;
+  --sys-accent-text: #0066d6;
+  --sys-accent-soft: rgba(0, 122, 255, 0.1);
+  --sys-accent-soft-2: rgba(0, 122, 255, 0.16);
 
   --sys-ok: #17803a;
   --sys-warn: #b25000;
@@ -158,32 +229,39 @@ html.light-theme {
   --sys-ok-soft: rgba(23, 128, 58, 0.12);
   --sys-warn-soft: rgba(178, 80, 0, 0.12);
   --sys-danger-soft: rgba(215, 0, 21, 0.12);
+  --sys-teal: #0e87b8;
+  --sys-teal-soft: rgba(50, 173, 230, 0.14);
+  --sys-purple: #9a3fc7;
+  --sys-purple-soft: rgba(175, 82, 222, 0.12);
 
   --sys-switch-off: #d5d8de;
   --sys-switch-knob: #ffffff;
   --sys-knob-shadow: rgba(0, 0, 0, 0.2);
   --sys-scrim: rgba(0, 0, 0, 0.3);
 
-  --sys-mat-sidebar: rgba(242, 242, 247, 0.72);
-  --sys-mat-bar: rgba(242, 242, 247, 0.78);
-  --sys-mat-popover: rgba(255, 255, 255, 0.9);
-  --sys-mat-blur: saturate(180%) blur(24px);
-  --sys-mat-blur-thin: saturate(160%) blur(12px);
+  --sys-mat-sidebar: rgba(255, 255, 255, 0.4);
+  --sys-mat-bar: rgba(255, 255, 255, 0.56);
+  --sys-mat-inspector: rgba(255, 255, 255, 0.56);
+  --sys-mat-popover: rgba(250, 250, 252, 0.82);
   --sys-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --sys-highlight-strong: inset 0 1px 0 rgba(255, 255, 255, 1);
 
-  --sys-shadow-card: none;
-  --sys-shadow-pop: 0 16px 40px -8px rgba(0, 0, 0, 0.18);
-  --sys-shadow-modal: 0 32px 80px -16px rgba(0, 0, 0, 0.24);
-  --sys-focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.4);
+  --sys-window-surface: rgba(244, 245, 249, 0.74);
+  --sys-window-glow-1: rgba(255, 255, 255, 0.55);
+  --sys-window-glow-2: rgba(190, 214, 255, 0.22);
 
-  --sys-ambient: none;
+  --sys-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04),
+    0 10px 30px rgba(16, 24, 40, 0.07);
+  --sys-shadow-pop: 0 16px 48px rgba(16, 24, 40, 0.18), 0 2px 8px rgba(16, 24, 40, 0.08);
+  --sys-shadow-modal: 0 40px 100px rgba(15, 23, 42, 0.3), 0 8px 28px rgba(15, 23, 42, 0.14);
+  --sys-shadow-accent: 0 12px 26px rgba(0, 122, 255, 0.38), 0 3px 8px rgba(0, 0, 0, 0.16);
+  --sys-focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.4);
+  --sys-shadow-window: 0 40px 120px rgba(16, 24, 40, 0.22), 0 12px 40px rgba(16, 24, 40, 0.12);
+  --sys-seg-on: var(--sys-bg-content);
 }
 
 /* ============================================================
-   向后兼容别名
-   旧页面与 tailwind.config.js 直接引用下面这批变量名。
-   保留别名 = 旧页面不改类名也能吃到新令牌；新代码请用 --sys-*。
+   向后兼容别名（旧页面与 tailwind.config.js 直接引用）
    ============================================================ */
 :root,
 html.light-theme {
@@ -211,10 +289,8 @@ html.light-theme {
 }
 
 /* ============================================================
-   辅助功能回退（HIG：三个开关都必须有降级路径）
+   辅助功能回退
    ============================================================ */
-
-/* 减弱动态效果：去掉位移与缩放入场，只保留不透明度变化 */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --sys-dur-fast: 1ms;
@@ -231,25 +307,28 @@ html.light-theme {
   }
 }
 
-/* 降低透明度：材质退成不透明实色，模糊清零 */
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --sys-mat-sidebar: #1c1c1e;
+    --sys-mat-sidebar: #0a0a0b;
     --sys-mat-bar: #1c1c1e;
+    --sys-mat-inspector: #1c1c1e;
     --sys-mat-popover: #2c2c2e;
     --sys-mat-blur: none;
+    --sys-mat-blur-sidebar: none;
     --sys-mat-blur-thin: none;
+    --sys-window-surface: #000000;
     --sys-scrim: rgba(0, 0, 0, 0.72);
   }
   html.light-theme {
-    --sys-mat-sidebar: #f2f2f7;
-    --sys-mat-bar: #f2f2f7;
+    --sys-mat-sidebar: #f6f6f9;
+    --sys-mat-bar: #f6f6f9;
+    --sys-mat-inspector: #f6f6f9;
     --sys-mat-popover: #ffffff;
+    --sys-window-surface: #f2f2f7;
     --sys-scrim: rgba(0, 0, 0, 0.45);
   }
 }
 
-/* 提高对比度：三级文字与分隔线各提一档（Apple 语义色，非冷灰） */
 @media (prefers-contrast: more) {
   :root {
     --sys-label-2: rgba(235, 235, 245, 0.8);

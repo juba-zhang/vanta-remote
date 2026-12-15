@@ -98,7 +98,7 @@ class _VantaDashboardTabState extends State<VantaDashboardTab> {
       child: ListView(
         padding: VantaAdaptive.pageInsets(
           context,
-          top: MediaQuery.of(context).padding.top + 8,
+          top: MediaQuery.of(context).padding.top + VantaControl.appBar + 8,
           bottom: 120,
         ),
         children: [
@@ -106,7 +106,6 @@ class _VantaDashboardTabState extends State<VantaDashboardTab> {
           VantaPageTitle(
             title: '远程控制',
             subtitle: 'ChaCha20-Poly1305 端到端加密',
-            leading: _brandMark(),
             trailing: VantaBadge(
               text: ctrl.hostRunning ? '被控中' : '待机',
               tone: ctrl.hostRunning ? VantaTone.ok : VantaTone.neutral,
@@ -318,18 +317,6 @@ class _VantaDashboardTabState extends State<VantaDashboardTab> {
   }
 
   /* ---------------- 小组件 ---------------- */
-
-  /// 品牌标记：实色方块 + 白色盾形图标（不再用渐变）。
-  Widget _brandMark() => Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          color: t.accentFill,
-          borderRadius: BorderRadius.circular(VantaRadius.sm - 2),
-        ),
-        child: Icon(CupertinoIcons.shield_lefthalf_fill,
-            color: t.onAccent, size: 18),
-      );
 
   Widget _glyphTile(IconData icon) => Container(
         width: 34,

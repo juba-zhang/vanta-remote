@@ -1,9 +1,13 @@
-/* 应用外壳：侧栏 + 标题栏 + 页面路由 + 全局弹层 */
+/* 应用外壳（design/apple 四区布局）：
+   窗口底（毛玻璃）→ 标题栏 46 → 左导航 220 / 右列（工具栏 54 + 内容区 + 属性面板 300）。
+   远程桌面页不显示工具栏与属性面板，让画面占满。 */
 import { useEffect, useRef } from 'react';
 import { useStore } from './lib/store';
 import { isMaximized } from './lib/tauri';
 import { WindowChrome } from './components/WindowChrome';
 import { Sidebar } from './components/Sidebar';
+import { Toolbar } from './components/Toolbar';
+import { Inspector } from './components/Inspector';
 import { CommandPalette } from './components/CommandPalette';
 import { AcctModal } from './components/AcctModal';
 import { ConnectModal } from './components/ConnectModal';
@@ -14,6 +18,7 @@ import { Assist } from './pages/Assist';
 import { Workspace } from './pages/Workspace';
 import { Files } from './pages/Files';
 import { SettingsPage } from './pages/Settings';
+import { ActivityPage } from './pages/Activity';
 
 export default function App() {
   const page = useStore((s) => s.page);
@@ -47,25 +52,35 @@ export default function App() {
   }, [paletteOpen, setPalette]);
 
   return (
-    <div className="h-full w-full p-0">
-      <div className="app-frame flex h-full w-full flex-col">
-        <div className="flex min-h-0 flex-1">
-          <Sidebar />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <WindowChrome />
-            <main className="page-ambient min-h-0 flex-1 overflow-y-auto bg-bgwin">
-              <div className="mx-auto w-full max-w-[1080px] px-8 py-7">
-                {page === 'dashboard' && <Dashboard />}
-                {page === 'devices' && <Devices />}
-                {page === 'assist' && <Assist />}
-                {page === 'workspace' && <Workspace />}
-                {page === 'files' && <Files />}
-                {page === 'settings' && <SettingsPage />}
+    <div className="relative h-full w-full overflow-hidden bg-[var(--sys-bg-window)]">
+      <div className="app-frame relative flex h-full w-full flex-col">
+        <div className="window-bg" aria-hidden="true" />
+
+        <div className="relative z-[1] flex min-h-0 flex-1 flex-col">
+          <WindowChrome />
+          <div className="relative z-[2] flex min-h-0 flex-1">
+            <Sidebar />
+            <div className="flex min-w-0 flex-1 flex-col">
+              {page !== 'workspace' ? <Toolbar /> : null}
+              <div className="flex min-h-0 flex-1">
+                <main className="min-h-0 flex-1 overflow-y-auto">
+                  <div className="mx-auto w-full max-w-[1080px] px-7 py-6">
+                    {page === 'dashboard' && <Dashboard />}
+                    {page === 'devices' && <Devices />}
+                    {page === 'assist' && <Assist />}
+                    {page === 'workspace' && <Workspace />}
+                    {page === 'files' && <Files />}
+                    {page === 'settings' && <SettingsPage />}
+                    {page === 'activity' && <ActivityPage />}
+                  </div>
+                </main>
+                {page === 'devices' ? <Inspector /> : null}
               </div>
-            </main>
+            </div>
           </div>
         </div>
       </div>
+
       <CommandPalette />
       <AcctModal />
       <ConnectModal />

@@ -3,9 +3,9 @@
 @tailwind utilities;
 
 /* ============================================================
-   VANTA 桌面端 · 基础层（0.13.0 设计重构）
-   设计令牌：实色 macOS 应用式；层级只靠「窗口底 / 内容面 / 填充」三级，
-   不叠多层卡片、不加装饰性光斑、不做假的玻璃高光。
+   VANTA 桌面端 · 基础层（design/apple 视觉稿）
+   四区布局：标题栏 46 / 侧栏 220（毛玻璃）/ 工具栏 54（毛玻璃）/
+   内容区 / 属性面板 300（毛玻璃）。层次来自底色差与材质，不靠粗描边。
    颜色/字号/圆角/间距全部来自 styles/tokens.css 的 --sys-* 令牌。
    ============================================================ */
 
@@ -23,8 +23,9 @@ body,
 body {
   background: transparent;
   color: var(--sys-label);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI',
-    'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  font-family: var(--font, 'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont,
+      'Segoe UI Variable Display', 'Segoe UI', 'Noto Sans SC', 'PingFang SC',
+      'Microsoft YaHei UI', sans-serif);
   font-size: var(--sys-text-body);
   line-height: var(--sys-text-body-lh);
   -webkit-font-smoothing: antialiased;
@@ -45,7 +46,7 @@ textarea {
   color: var(--sys-label);
 }
 
-/* 细滚动条：静止不可见，悬停才显现（HIG：滚动条不抢注意力） */
+/* 细滚动条：静止不可见，悬停才显现 */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -68,16 +69,36 @@ textarea {
   background-clip: padding-box;
 }
 
-/* 窗口圆角与描边：macOS 无边框窗口 */
+/* 窗口：圆角 16；无边框，内容铺满 */
 .app-frame {
-  border-radius: var(--sys-r-lg);
+  position: relative;
+  border-radius: 16px;
   overflow: hidden;
   background: var(--sys-bg-window);
-  border: 0.5px solid var(--sys-separator-strong);
+  border: 1px solid var(--sys-hairline);
 }
 html.window-max .app-frame {
   border-radius: 0;
   border-color: transparent;
+}
+
+/* 窗口底：底材 + 两处极淡氛围光（设计稿 .window-bg） */
+.window-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--sys-window-surface);
+  -webkit-backdrop-filter: blur(50px) saturate(180%);
+  backdrop-filter: blur(50px) saturate(180%);
+}
+.window-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(760px 420px at 12% 0%, var(--sys-window-glow-1), transparent 70%),
+    radial-gradient(700px 500px at 96% 100%, var(--sys-window-glow-2), transparent 70%);
 }
 
 .drag-region {
@@ -87,7 +108,7 @@ html.window-max .app-frame {
   -webkit-app-region: no-drag;
 }
 
-/* 键盘焦点环：只在键盘导航时出现，命中区外扩不裁切 */
+/* 键盘焦点环 */
 :focus-visible {
   outline: 2px solid var(--sys-accent);
   outline-offset: 2px;
@@ -103,12 +124,12 @@ textarea:focus {
   outline: none;
 }
 
-/* 数字等宽，仪表盘跳动不抖 */
+/* 数字等宽 */
 .tnum {
   font-variant-numeric: tabular-nums;
 }
 
-/* 键盘可读但视觉隐藏（给图标按钮补标签用） */
+/* 键盘可读但视觉隐藏 */
 .sr-only-focusable:not(:focus):not(:focus-within) {
   position: absolute;
   width: 1px;
@@ -140,20 +161,15 @@ textarea:focus {
   transition: transform var(--sys-dur-base) var(--sys-ease-standard);
 }
 
-/* v0.14 层次：窗口底一层极淡氛围光，只在滚动容器上，不落在任何卡片内 */
-.page-ambient {
-  background-image: var(--sys-ambient);
-  background-repeat: no-repeat;
-}
-
-/* 材质工具类修正
- * Tailwind 生成的是 `--tw-backdrop-blur: blur(var(--sys-mat-blur))`，而我们的令牌
- * 本身就是 `saturate(180%) blur(24px)` 复合值，再包一层 blur() 会变成非法值——
- * 浏览器把整条 backdrop-filter 丢弃，材质等于没生效（实测 computed 为 none）。
- * 这里直接给完整声明覆盖生成的规则（同特异性、源顺序在后）。 */
+/* 材质工具类修正：令牌本身就是完整的 blur+saturate 复合值 */
 .backdrop-blur-mat {
   -webkit-backdrop-filter: var(--sys-mat-blur);
   backdrop-filter: var(--sys-mat-blur);
+}
+
+.backdrop-blur-matSide {
+  -webkit-backdrop-filter: var(--sys-mat-blur-sidebar);
+  backdrop-filter: var(--sys-mat-blur-sidebar);
 }
 
 .backdrop-blur-matThin {
@@ -161,3 +177,28 @@ textarea:focus {
   backdrop-filter: var(--sys-mat-blur-thin);
 }
 
+/* 按压反馈：按下即刻度（设计稿 scale 0.97 / 0.94） */
+.press-scale {
+  transition: transform var(--sys-dur-fast) var(--sys-ease-out),
+    background-color var(--sys-dur-fast) var(--sys-ease-out);
+}
+.press-scale:active {
+  transform: scale(0.97);
+}
+.press-scale-sm:active {
+  transform: scale(0.94);
+}
+
+/* 细发丝分隔线（0.5px） */
+.hairline-b {
+  border-bottom: 0.5px solid var(--sys-hairline);
+}
+.hairline-t {
+  border-top: 0.5px solid var(--sys-hairline);
+}
+.hairline-r {
+  border-right: 0.5px solid var(--sys-hairline);
+}
+.hairline-l {
+  border-left: 0.5px solid var(--sys-hairline);
+}

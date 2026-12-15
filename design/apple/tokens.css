@@ -1,0 +1,208 @@
+/* VANTA · Cross-platform design tokens (Apple HIG-inspired)
+   Shared by pc.html and android.html so both platforms literally read the
+   same colour, type, radius, material and shadow vocabulary. */
+
+:root {
+  --font: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont,
+    "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI",
+    "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --mono: "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+
+  /* Brand & semantics */
+  --accent: #007AFF;
+  --accent-text: #0066D6;
+  --accent-soft: rgba(0, 122, 255, 0.10);
+  --accent-soft-2: rgba(0, 122, 255, 0.16);
+  --green: #34C759;
+  --green-text: #1F8A3B;
+  --green-soft: rgba(52, 199, 89, 0.14);
+  --orange: #FF9500;
+  --orange-text: #B35C00;
+  --orange-soft: rgba(255, 149, 0, 0.14);
+  --red: #FF3B30;
+  --red-text: #D70015;
+  --red-soft: rgba(255, 59, 48, 0.12);
+  --purple: #AF52DE;
+  --purple-soft: rgba(175, 82, 222, 0.12);
+  --teal: #32ADE6;
+  --teal-soft: rgba(50, 173, 230, 0.14);
+
+  /* Text */
+  --text: #1C1C1E;
+  --text-2: rgba(60, 60, 67, 0.62);
+  --text-3: rgba(60, 60, 67, 0.36);
+
+  /* Surfaces */
+  --bg: #F2F2F7;
+  --card: #FFFFFF;
+  --surface-2: #F7F7FA;
+  --fill-1: rgba(118, 118, 128, 0.09);
+  --fill-2: rgba(118, 118, 128, 0.16);
+  --fill-3: rgba(118, 118, 128, 0.24);
+  --hairline: rgba(60, 60, 67, 0.14);
+  --hairline-strong: rgba(60, 60, 67, 0.22);
+  --card-ring: rgba(0, 0, 0, 0.04);
+
+  /* Materials (translucent, always paired with backdrop-filter) */
+  --material-thick: rgba(255, 255, 255, 0.72);
+  --material: rgba(255, 255, 255, 0.56);
+  --material-thin: rgba(255, 255, 255, 0.40);
+  --popover: rgba(250, 250, 252, 0.82);
+  --tooltip: rgba(30, 30, 32, 0.86);
+  --switch-off: rgba(120, 120, 128, 0.30);
+
+  /* Radii */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-2xl: 22px;
+  --r-pill: 999px;
+
+  /* Elevation (soft & diffuse, never harsh) */
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 10px 30px rgba(16, 24, 40, 0.07);
+  --shadow-pop: 0 16px 48px rgba(16, 24, 40, 0.18), 0 2px 8px rgba(16, 24, 40, 0.08);
+  --shadow-window: 0 40px 100px rgba(15, 23, 42, 0.30), 0 8px 28px rgba(15, 23, 42, 0.14);
+  --shadow-accent: 0 12px 26px rgba(0, 122, 255, 0.38), 0 3px 8px rgba(0, 0, 0, 0.16);
+
+  /* Motion */
+  --spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-theme="dark"] {
+  --accent: #0A84FF;
+  --accent-text: #6CB8FF;
+  --accent-soft: rgba(10, 132, 255, 0.18);
+  --accent-soft-2: rgba(10, 132, 255, 0.28);
+  --green: #30D158;
+  --green-text: #5CE07A;
+  --green-soft: rgba(48, 209, 88, 0.16);
+  --orange: #FF9F0A;
+  --orange-text: #FFC069;
+  --orange-soft: rgba(255, 159, 10, 0.16);
+  --red: #FF453A;
+  --red-text: #FF8A80;
+  --red-soft: rgba(255, 69, 58, 0.18);
+  --purple: #BF5AF2;
+  --purple-soft: rgba(191, 90, 242, 0.18);
+  --teal: #64D2FF;
+  --teal-soft: rgba(100, 210, 255, 0.16);
+
+  --text: #F5F5F7;
+  --text-2: rgba(235, 235, 245, 0.62);
+  --text-3: rgba(235, 235, 245, 0.36);
+
+  --bg: #000000;
+  --card: #1C1C1E;
+  --surface-2: #242426;
+  --fill-1: rgba(255, 255, 255, 0.07);
+  --fill-2: rgba(255, 255, 255, 0.12);
+  --fill-3: rgba(255, 255, 255, 0.20);
+  --hairline: rgba(255, 255, 255, 0.12);
+  --hairline-strong: rgba(255, 255, 255, 0.20);
+  --card-ring: rgba(255, 255, 255, 0.06);
+
+  --material-thick: rgba(30, 30, 32, 0.78);
+  --material: rgba(28, 28, 30, 0.62);
+  --material-thin: rgba(28, 28, 30, 0.42);
+  --popover: rgba(38, 38, 42, 0.84);
+  --tooltip: rgba(58, 58, 60, 0.92);
+  --switch-off: rgba(120, 120, 128, 0.44);
+
+  --shadow-card: inset 0 0 0 0.5px rgba(255, 255, 255, 0.06), 0 1px 1px rgba(0, 0, 0, 0.30),
+    0 12px 36px rgba(0, 0, 0, 0.34);
+  --shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-window: 0 50px 120px rgba(0, 0, 0, 0.65), 0 10px 34px rgba(0, 0, 0, 0.40);
+  --shadow-accent: 0 12px 28px rgba(0, 0, 0, 0.50), 0 0 0 0.5px rgba(255, 255, 255, 0.14) inset;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
+}
+
+svg.i {
+  width: 1em;
+  height: 1em;
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+/* Shared switch primitive */
+.switch {
+  width: 36px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: var(--switch-off);
+  position: relative;
+  flex: none;
+  transition: background 0.22s var(--ease-out);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+  transition: transform 0.3s var(--spring);
+}
+
+.switch.on {
+  background: var(--accent);
+}
+
+.switch.on::after {
+  transform: translateX(14px);
+}
+
+/* Shared remote-desktop preview surface */
+.recent-live-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.22);
+  flex: none;
+}

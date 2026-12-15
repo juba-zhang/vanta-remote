@@ -1,10 +1,10 @@
-/* 预览用假后端 —— 只在 `vite dev`（import.meta.env.DEV）且页面没有注入 __TAURI__ 时生效。
+﻿/* 预览用假后端 —— 只在 `vite dev`（import.meta.env.DEV）且页面没有注入 __TAURI__ 时生效。
  *
  * 作用：在浏览器里跑真实的 React 界面，不需要 Rust 后端、不需要 Tauri 窗口。
  * 生产构建时 `import.meta.env.DEV` 为 false，整段被摇树掉，不会进入桌面安装包。
  *
  * 预览参数（都走 query string）：
- *   ?page=dashboard|devices|assist|workspace|files|settings   直接落在某一页
+ *   ?page=devices|assist|workspace|files|settings|activity   直接落在某一页
  *   ?theme=light|dark                                         指定主题
  *   ?guest=1                                                  未登录态
  *   ?offline=1                                                全部设备离线 + 被控服务关闭
@@ -34,48 +34,40 @@ const NOW_DEVICE = {
   lan_port: 8899,
 };
 
+/* 示例数据对齐 design/apple/pc.html：Mac Studio / Windows 11 工作站 / Pixel 9 Pro / Redmi K20 Pro */
 const DEVICES = [
   {
-    device_id: 'FY-2B18-4E6A',
-    name: '设计部 iMac',
-    os: 'macos',
+    device_id: '8F3A-2C91',
+    name: 'Mac Studio',
+    os: 'macOS 15.2 · Apple M2 Max',
     verify_code: '774201',
     online: true,
-    lan_ips: '192.168.1.24',
+    lan_ips: '192.168.1.12',
     lan_port: 8899,
   },
   {
-    device_id: 'FY-9C55-10B3',
-    name: '渲染农场 R720',
-    os: 'linux',
+    device_id: '2E77-90A4',
+    name: 'Windows 11 工作站',
+    os: 'Windows 11 Pro · RTX 4090',
     verify_code: '338194',
     online: true,
     lan_ips: '192.168.1.31',
     lan_port: 8899,
   },
   {
-    device_id: 'FY-6D02-77F1',
-    name: '张天淼 的笔记本',
-    os: 'windows',
+    device_id: 'B4C0-6F15',
+    name: 'Pixel 9 Pro',
+    os: 'Android 15 · 1080×2400',
     verify_code: '905517',
     online: true,
     lan_ips: '',
     lan_port: 0,
   },
   {
-    device_id: 'FY-3A47-8C29',
-    name: '会议室 迷你主机',
-    os: 'windows',
+    device_id: '7D19-3E62',
+    name: 'Redmi K20 Pro',
+    os: 'Android 11 · 1080×2340',
     verify_code: '621088',
-    online: false,
-    lan_ips: '',
-    lan_port: 0,
-  },
-  {
-    device_id: 'FY-5E90-2D14',
-    name: '财务 台式机',
-    os: 'windows',
-    verify_code: '417362',
     online: false,
     lan_ips: '',
     lan_port: 0,
@@ -100,7 +92,7 @@ const SETTINGS = {
   autoStartReal: true,
   exe: 'C:\\Program Files\\Feiyu\\feiyu.exe',
   settingsPath: 'C:\\Users\\张天淼\\AppData\\Roaming\\Feiyu\\settings.json',
-  version: '2.6.0',
+  version: '0.12.1',
 };
 
 const LOCAL_FILES = [
@@ -185,7 +177,7 @@ export function installMockTauri() {
     api_lookup: () => ({ lan_ips: '192.168.1.24', lan_port: 8899 }),
     probe_lan: () => '192.168.1.24',
     connect: () => {
-      emit('vanta:connected', { device: '设计部 iMac' });
+      emit('vanta:connected', { device: 'Mac Studio' });
       return { ok: true };
     },
     disconnect: () => {
@@ -193,6 +185,7 @@ export function installMockTauri() {
       return { ok: true };
     },
     set_quality: () => ({ ok: true }),
+    set_audio: () => ({ ok: true }),
 
     host_status: () => hostStatus(),
     host_toggle: (a) => {
@@ -264,16 +257,16 @@ export function installMockTauri() {
       store.setState({
         sessions: [
           {
-            id: 'FY-2B18-4E6A',
-            name: '设计部 iMac',
+            id: '8F3A-2C91',
+            name: 'Mac Studio',
             verify: '774201',
-            relayCode: 'FY-2B18-4E6A',
-            lanIp: '192.168.1.24',
+            relayCode: '8F3A-2C91',
+            lanIp: '192.168.1.12',
             lanPort: 8899,
           },
         ],
-        wsId: 'FY-2B18-4E6A',
-        wsName: '设计部 iMac',
+        wsId: '8F3A-2C91',
+        wsName: 'Mac Studio',
         connected: true,
         fps: 60,
         kbps: 12480,

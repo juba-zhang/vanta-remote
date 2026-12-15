@@ -1,7 +1,7 @@
 /* VANTA 桌面端 —— 与 Rust 后端命令 / 事件一一对应的类型定义 */
 
-export type PageKey = 'dashboard' | 'devices' | 'assist' | 'workspace' | 'files' | 'settings';
-export type FilterKey = 'all' | 'online' | 'macos' | 'linux';
+export type PageKey = 'dashboard' | 'devices' | 'assist' | 'workspace' | 'files' | 'settings' | 'activity';
+export type FilterKey = 'all' | 'online' | 'offline';
 export type ThemeMode = 'dark' | 'light';
 
 /** api_status / api_login / api_register 的返回 */

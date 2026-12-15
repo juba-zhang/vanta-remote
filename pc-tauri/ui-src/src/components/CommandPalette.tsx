@@ -4,17 +4,17 @@
  * 结果行 44 高、text-body，选中行 bg-fill2。 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Clock,
   Copy,
   FolderDown,
-  Gauge,
   LogOut,
   Monitor,
+  MonitorPlay,
   Moon,
   Power,
   RefreshCw,
   Search,
   Share2,
-  Smartphone,
   Sparkles,
   Sun,
   Users,
@@ -62,12 +62,12 @@ export function CommandPalette() {
 
   const items = useMemo<Item[]>(() => {
     const nav: Item[] = [
-      { id: 'nav-dashboard', label: '跳转到总览', icon: <Gauge size={15} />, run: () => switchPage('dashboard') },
-      { id: 'nav-devices', label: '跳转到设备', icon: <Smartphone size={15} />, run: () => switchPage('devices') },
+      { id: 'nav-devices', label: '跳转到设备', icon: <Monitor size={15} />, run: () => switchPage('devices') },
       { id: 'nav-assist', label: '跳转到远程协助', icon: <Share2 size={15} />, run: () => switchPage('assist') },
-      { id: 'nav-workspace', label: '跳转到远程桌面', icon: <Monitor size={15} />, run: () => switchPage('workspace') },
+      { id: 'nav-workspace', label: '跳转到远程桌面', icon: <MonitorPlay size={15} />, run: () => switchPage('workspace') },
       { id: 'nav-files', label: '跳转到文件传输', icon: <FolderDown size={15} />, run: () => switchPage('files') },
       { id: 'nav-settings', label: '跳转到设置', icon: <Sparkles size={15} />, run: () => switchPage('settings') },
+      { id: 'nav-activity', label: '跳转到活动记录', icon: <Clock size={15} />, run: () => switchPage('activity') },
       { id: 'act-refresh', label: '刷新设备列表', icon: <RefreshCw size={15} />, run: () => void refreshDevices() },
       {
         id: 'act-theme',

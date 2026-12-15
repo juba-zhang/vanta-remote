@@ -38,7 +38,9 @@ interface AppState {
   wsName: string;
   connected: boolean;
   privacy: boolean;
+  audio: boolean;
   quality: boolean;
+  selectedDeviceId: string | null;
   fps: number;
   kbps: number;
   localPath: string;
@@ -82,6 +84,8 @@ interface AppState {
   closeSessionTab: (id: string) => Promise<void>;
   setQualityHigh: (v: boolean) => void;
   setPrivacy: (on: boolean) => void;
+  setAudio: (on: boolean) => void;
+  setSelectedDevice: (id: string | null) => void;
 
   refreshHostStatus: () => Promise<void>;
   toggleHostService: () => Promise<void>;
@@ -135,7 +139,7 @@ function mapDevices(raw: unknown): Device[] {
 
 export const useStore = create<AppState>()((set, get) => ({
   theme: 'dark',
-  page: 'dashboard',
+  page: 'devices',
   acct: null,
   devices: [],
   pings: {},
@@ -147,7 +151,9 @@ export const useStore = create<AppState>()((set, get) => ({
   wsName: '',
   connected: false,
   privacy: false,
+  audio: true,
   quality: true,
+  selectedDeviceId: null,
   fps: 0,
   kbps: 0,
   localPath: '',
@@ -367,7 +373,7 @@ export const useStore = create<AppState>()((set, get) => ({
         if (sessions.length > 0) {
           return { sessions, wsId: sessions[0].id, wsName: sessions[0].name };
         }
-        return { sessions, connected: false, wsId: '', wsName: '', page: 'dashboard' as PageKey };
+        return { sessions, connected: false, wsId: '', wsName: '', page: 'devices' as PageKey };
       });
       get().toast(text, tone);
       get().pushLog(text);
@@ -430,7 +436,7 @@ export const useStore = create<AppState>()((set, get) => ({
       void get().connectToDevice(next.name, next.id, next.verify, next.relayCode);
       return;
     }
-    get().switchPage('dashboard');
+    get().switchPage('devices');
     get().toast('已安全断开远程桌面会话');
   },
 
@@ -451,6 +457,14 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   setPrivacy: (on) => set({ privacy: on }),
+
+  setAudio: (on) => {
+    set({ audio: on });
+    void invoke('set_audio', { on }).catch(() => {});
+    get().toast(on ? '声音已开启' : '声音已静音');
+  },
+
+  setSelectedDevice: (id) => set({ selectedDeviceId: id }),
 
   /* ---------------- 被控服务 ---------------- */
   refreshHostStatus: async () => {

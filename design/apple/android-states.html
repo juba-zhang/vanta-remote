@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>VANTA Remote · Android 弹层与手势</title>
+<script>
+  const THEME = new URLSearchParams(location.search).get("theme") || "light";
+  document.documentElement.dataset.theme = THEME;
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll("iframe.app").forEach((f) => {
+      f.src = "android.html?theme=" + THEME;
+    });
+  });
+</script>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(900px 620px at 6% -12%, #C8DCFF 0%, rgba(200,220,255,0) 60%),
+      radial-gradient(820px 660px at 102% -6%, #F3D7EA 0%, rgba(243,215,234,0) 58%),
+      radial-gradient(900px 700px at 80% 112%, #CFF0E6 0%, rgba(207,240,230,0) 62%),
+      linear-gradient(158deg, #EEF1F9 0%, #EAEDF6 46%, #F0EDF5 100%);
+  }
+  html[data-theme="dark"] body {
+    background:
+      radial-gradient(900px 620px at 6% -12%, #16306E 0%, rgba(22,48,110,0) 60%),
+      radial-gradient(820px 660px at 102% -6%, #451A44 0%, rgba(69,26,68,0) 58%),
+      radial-gradient(900px 700px at 80% 112%, #0B3B3A 0%, rgba(11,59,58,0) 62%),
+      linear-gradient(158deg, #080B14 0%, #0A0D17 46%, #0C0A14 100%);
+  }
+  .board {
+    position: relative; width: 100%; height: 100%; overflow: hidden;
+    padding: 34px 56px 26px; display: flex; flex-direction: column;
+  }
+  .head { display: flex; align-items: center; gap: 12px; flex: none; }
+  .mark {
+    width: 28px; height: 28px; border-radius: 8px; flex: none;
+    background: linear-gradient(145deg, #45B0FF 0%, #0066F5 58%, #00C4D6 100%);
+    display: grid; place-items: center;
+    box-shadow: 0 2px 6px rgba(0, 102, 245, 0.30), inset 0 0.5px 0 rgba(255, 255, 255, 0.45);
+  }
+  .mark svg { width: 15px; height: 15px; }
+  .head .brand-name { font-size: 12px; font-weight: 700; letter-spacing: 0.17em; }
+  .head .divider { width: 0.5px; height: 16px; background: var(--hairline-strong); margin: 0 4px; }
+  .head .h-title { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+  .head .h-sub { margin-left: auto; font-size: 11.5px; color: var(--text-2); letter-spacing: 0.01em; }
+
+  .cols { flex: 1; min-height: 0; display: flex; justify-content: center; gap: 34px; margin-top: 20px; }
+  .col { width: 440px; display: flex; flex-direction: column; align-items: center; }
+  .cap { width: 100%; }
+  .cap .n {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 20px; padding: 0 7px; border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent-text);
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;
+  }
+  .cap h3 { margin: 9px 0 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .cap p { margin: 7px 0 0; font-size: 11.5px; line-height: 1.6; color: var(--text-2); letter-spacing: 0.005em; }
+
+  .phone-wrap {
+    margin-top: 12px; width: 376px; height: 816px;
+    transform: scale(0.92); transform-origin: top center; margin-bottom: -65px;
+  }
+  .phone {
+    width: 376px; height: 816px; padding: 8px; border-radius: 52px;
+    background: #161618;
+    box-shadow: 0 34px 70px rgba(15, 23, 42, 0.34), 0 4px 14px rgba(15, 23, 42, 0.20),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.10);
+  }
+  .screen {
+    position: relative; width: 360px; height: 800px; border-radius: 44px;
+    overflow: hidden; background: #000;
+  }
+  iframe.app {
+    position: absolute; inset: 0; width: 360px; height: 800px; border: 0; display: block;
+    filter: blur(6px) saturate(0.92); transform: scale(1.03); transform-origin: center;
+  }
+  .dim { position: absolute; inset: 0; z-index: 4; background: rgba(8, 10, 16, 0.34); }
+  html[data-theme="dark"] .dim { background: rgba(0, 0, 0, 0.44); }
+
+  /* status bar replica (stays crisp above the blurred app) */
+  .status {
+    position: absolute; top: 0; left: 0; right: 0; height: 36px; z-index: 30;
+    display: flex; align-items: flex-start; justify-content: space-between;
+    padding: 11px 20px 0; color: #fff; pointer-events: none;
+  }
+  .s-time { font-size: 13.5px; font-weight: 600; letter-spacing: 0.01em; line-height: 14px; }
+  .punch {
+    position: absolute; left: 50%; top: 10px; width: 9px; height: 9px; border-radius: 50%;
+    background: #000; transform: translateX(-50%); box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+  }
+  .s-sys { display: flex; align-items: center; gap: 5px; height: 14px; }
+  .s-sys svg { display: block; }
+  .s-sys .s-wifi { width: 16px; height: 12px; }
+  .s-sys .s-cell { width: 16px; height: 12px; }
+  .s-sys .s-batt { width: 23px; height: 11px; }
+
+  /* sheets */
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 12;
+    border-radius: 22px 22px 0 0; padding: 6px 14px 24px;
+    background: var(--popover);
+    backdrop-filter: blur(36px) saturate(180%);
+    -webkit-backdrop-filter: blur(36px) saturate(180%);
+    border-top: 0.5px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 -18px 60px rgba(16, 24, 40, 0.22);
+  }
+  html[data-theme="dark"] .sheet { border-top-color: rgba(255, 255, 255, 0.12); box-shadow: 0 -18px 60px rgba(0, 0, 0, 0.50); }
+  .grabber { width: 36px; height: 5px; border-radius: 3px; background: var(--fill-3); margin: 4px auto 10px; }
+  .sheet-title { text-align: center; font-size: 16.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .sheet-sub { text-align: center; margin-top: 3px; font-size: 11.5px; color: var(--text-2); }
+  .sheet-list {
+    margin-top: 14px; border-radius: 14px; overflow: hidden; background: var(--card);
+    box-shadow: inset 0 0 0 0.5px var(--hairline);
+  }
+  .sh-row {
+    height: 47px; display: flex; align-items: center; gap: 9px; padding: 0 12px;
+    font-size: 14.5px; font-weight: 500; color: var(--text); position: relative;
+  }
+  .sh-row + .sh-row::before {
+    content: ""; position: absolute; left: 12px; right: 0; top: 0; height: 0.5px; background: var(--hairline);
+  }
+  .sh-row svg { font-size: 15px; color: var(--accent-text); }
+  .sh-row.muted svg { color: var(--text-2); }
+  .sh-row.danger { color: var(--red-text); }
+  .sh-row.danger svg { color: var(--red-text); }
+  .sheet-cancel {
+    margin-top: 8px; height: 47px; border-radius: 14px; background: var(--card);
+    box-shadow: inset 0 0 0 0.5px var(--hairline);
+    display: grid; place-items: center; font-size: 15px; font-weight: 600; color: var(--accent-text);
+  }
+
+  /* alert */
+  .alert {
+    position: absolute; left: 50%; top: 43%; transform: translate(-50%, -50%);
+    width: 282px; z-index: 12; border-radius: 16px; overflow: hidden; text-align: center;
+    background: var(--popover);
+    backdrop-filter: blur(40px) saturate(180%);
+    -webkit-backdrop-filter: blur(40px) saturate(180%);
+    border: 0.5px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32);
+  }
+  html[data-theme="dark"] .alert { border-color: rgba(255, 255, 255, 0.12); }
+  .alert-body { padding: 19px 16px 14px; }
+  .alert-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
+  .alert-msg { margin-top: 5px; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
+  .alert-btns { display: flex; height: 45px; border-top: 0.5px solid var(--hairline); }
+  .alert-btn { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 15px; color: var(--text); position: relative; }
+  .alert-btn + .alert-btn::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 0.5px; background: var(--hairline);
+  }
+  .alert-btn.primary { color: var(--accent-text); font-weight: 600; }
+
+  /* compose + keyboard */
+  .compose {
+    position: absolute; left: 0; right: 0; bottom: 286px; z-index: 12;
+    border-radius: 22px 22px 0 0; padding: 6px 16px 14px;
+    background: var(--material-thick);
+    backdrop-filter: blur(36px) saturate(180%);
+    -webkit-backdrop-filter: blur(36px) saturate(180%);
+    border-top: 0.5px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 -12px 44px rgba(16, 24, 40, 0.18);
+  }
+  html[data-theme="dark"] .compose { border-top-color: rgba(255, 255, 255, 0.12); }
+  .compose-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 38px; }
+  .c-cancel { justify-self: start; font-size: 15px; color: var(--accent-text); }
+  .c-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.005em; }
+  .c-done { justify-self: end; font-size: 15px; font-weight: 600; color: var(--accent-text); }
+  .field {
+    margin-top: 6px; height: 44px; border-radius: 10px; padding: 0 12px;
+    display: flex; align-items: center; font-size: 15.5px; font-weight: 500;
+    background: var(--fill-1); border: 1.5px solid var(--accent);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  .caret {
+    display: inline-block; width: 1.5px; height: 18px; border-radius: 1px;
+    background: var(--accent); margin-left: 1.5px;
+  }
+  .field-hint { margin: 9px 3px 0; font-size: 11.5px; color: var(--text-2); }
+
+  .keyboard {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 286px; z-index: 14;
+    background: #D3D6DC; padding-bottom: 20px; display: flex; flex-direction: column;
+    box-shadow: 0 -0.5px 0 rgba(0, 0, 0, 0.12);
+  }
+  html[data-theme="dark"] .keyboard { background: #232326; box-shadow: 0 -0.5px 0 rgba(255, 255, 255, 0.10); }
+  .sugs { height: 34px; display: flex; align-items: center; border-bottom: 0.5px solid rgba(0, 0, 0, 0.10); flex: none; }
+  html[data-theme="dark"] .sugs { border-bottom-color: rgba(255, 255, 255, 0.10); }
+  .sug { flex: 1; text-align: center; font-size: 13px; font-weight: 500; color: var(--text); position: relative; }
+  .sug + .sug::before {
+    content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 0.5px; background: var(--hairline);
+  }
+  .kb-rows { flex: 1; display: flex; flex-direction: column; gap: 7px; padding: 7px 4px 0; }
+  .kb-row { display: flex; gap: 6px; }
+  .kb-row.r2 { padding: 0 16px; }
+  .key {
+    flex: 1; height: 40px; border-radius: 6px; display: grid; place-items: center;
+    background: #FFFFFF; color: #111; font-size: 16.5px; font-weight: 400;
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+  }
+  html[data-theme="dark"] .key { background: #6A6A6E; color: #fff; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+  .key.fn { background: #ABB0BA; font-size: 14px; flex: 1.3; }
+  html[data-theme="dark"] .key.fn { background: #3A3A3E; }
+  .key.wide { flex: 1.5; font-size: 13.5px; }
+  .key.space { flex: 4.2; }
+  .key.ret { flex: 1.7; background: var(--accent); color: #fff; font-size: 13.5px; font-weight: 600; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2); }
+  .home {
+    position: absolute; left: 50%; bottom: 8px; width: 134px; height: 5px; border-radius: 3px;
+    background: rgba(0, 0, 0, 0.78); z-index: 40; transform: translateX(-50%);
+  }
+  html[data-theme="dark"] .home { background: rgba(255, 255, 255, 0.70); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8.5 20h7M12 16.5V20"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.2 12S5.8 5.2 12 5.2 21.8 12 21.8 12 18.2 18.8 12 18.8 2.2 12 2.2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.5M7.5 9 12 4.5 16.5 9"/><path d="M4.5 19.5h15"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m4 20 1-4.2L16.6 4.2a1.6 1.6 0 0 1 2.3 0l.9.9a1.6 1.6 0 0 1 0 2.3L8.2 19z"/><path d="m14.6 6.2 3.2 3.2"/></symbol>
+  <symbol id="i-cast" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/><path d="M8.4 8.2 12 10l-1.7.7-.7 1.7z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-shift" viewBox="0 0 24 24"><path d="M12 4 4.5 12.5H9V19h6v-6.5h4.5z"/></symbol>
+  <symbol id="i-del" viewBox="0 0 24 24"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9L3 12z"/><path d="m12.5 9.5 4 5M16.5 9.5l-4 5"/></symbol>
+</svg>
+
+<div class="board">
+  <div class="head">
+    <div class="mark">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M6 6.5 12 18l6-11.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <span class="brand-name">VANTA</span>
+    <span class="divider"></span>
+    <span class="h-title">弹层与手势</span>
+    <span class="h-sub">与 PC 共用同一套材质、圆角、阴影与弹簧参数</span>
+  </div>
+
+  <div class="cols">
+    <!-- 01 Bottom sheet -->
+    <section class="col">
+      <div class="cap">
+        <span class="n">01</span>
+        <h3>底部操作面板</h3>
+        <p>从底部滑入：按住即刻 1:1 跟手（无入场过渡）；松手按投影落点吸附，过阈值或甩速即关闭，否则回弹（damping 0.8 / response 0.3）。背景 6px 模糊 + 34% 压暗。</p>
+      </div>
+      <div class="phone-wrap">
+        <div class="phone">
+          <div class="screen">
+            <iframe class="app" title="Android 主界面" width="360" height="800" style="border:0"></iframe>
+            <div class="dim"></div>
+            <div class="status">
+              <span class="s-time tnum">9:41</span>
+              <span class="punch"></span>
+              <div class="s-sys">
+                <svg class="s-wifi" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 6.2a15 15 0 0 1 20 0"/><path d="M5.4 10a10 10 0 0 1 13.2 0"/><path d="M9 13.6a5 5 0 0 1 6 0"/><circle cx="12" cy="16.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+                <svg class="s-cell" viewBox="0 0 24 18" fill="currentColor"><rect x="2" y="11" width="3.2" height="6" rx="1"/><rect x="7.6" y="8" width="3.2" height="9" rx="1"/><rect x="13.2" y="5" width="3.2" height="12" rx="1"/><rect x="18.8" y="2" width="3.2" height="15" rx="1"/></svg>
+                <svg class="s-batt" viewBox="0 0 30 16" fill="none"><rect x="1" y="2" width="24" height="12" rx="3.6" stroke="currentColor" stroke-width="1.4" opacity="0.9"/><rect x="3" y="4" width="18" height="8" rx="2" fill="currentColor"/><rect x="26.4" y="5.6" width="2" height="4.8" rx="1" fill="currentColor" opacity="0.7"/></svg>
+              </div>
+            </div>
+
+            <div class="sheet">
+              <div class="grabber"></div>
+              <div class="sheet-title">Mac Studio</div>
+              <div class="sheet-sub">macOS 15.2 · Apple M2 Max</div>
+              <div class="sheet-list">
+                <div class="sh-row"><svg class="i"><use href="#i-monitor"/></svg>开始远程控制</div>
+                <div class="sh-row muted"><svg class="i"><use href="#i-eye"/></svg>仅观看</div>
+                <div class="sh-row muted"><svg class="i"><use href="#i-upload"/></svg>传输文件</div>
+                <div class="sh-row muted"><svg class="i"><use href="#i-pencil"/></svg>重命名…</div>
+                <div class="sh-row danger"><svg class="i"><use href="#i-cast"/></svg>断开连接</div>
+              </div>
+              <div class="sheet-cancel">取消</div>
+            </div>
+            <div class="home"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 Alert -->
+    <section class="col">
+      <div class="cap">
+        <span class="n">02</span>
+        <h3>确认对话框</h3>
+        <p>0.96 → 1.00 弹簧缩放 + 淡入（damping 1.0 / response 0.35），任何时刻可再次点击打断；标题与正文靠字重和透明度分层，按钮只用 0.48px 细线分隔。</p>
+      </div>
+      <div class="phone-wrap">
+        <div class="phone">
+          <div class="screen">
+            <iframe class="app" title="Android 主界面" width="360" height="800" style="border:0"></iframe>
+            <div class="dim"></div>
+            <div class="status">
+              <span class="s-time tnum">9:41</span>
+              <span class="punch"></span>
+              <div class="s-sys">
+                <svg class="s-wifi" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 6.2a15 15 0 0 1 20 0"/><path d="M5.4 10a10 10 0 0 1 13.2 0"/><path d="M9 13.6a5 5 0 0 1 6 0"/><circle cx="12" cy="16.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+                <svg class="s-cell" viewBox="0 0 24 18" fill="currentColor"><rect x="2" y="11" width="3.2" height="6" rx="1"/><rect x="7.6" y="8" width="3.2" height="9" rx="1"/><rect x="13.2" y="5" width="3.2" height="12" rx="1"/><rect x="18.8" y="2" width="3.2" height="15" rx="1"/></svg>
+                <svg class="s-batt" viewBox="0 0 30 16" fill="none"><rect x="1" y="2" width="24" height="12" rx="3.6" stroke="currentColor" stroke-width="1.4" opacity="0.9"/><rect x="3" y="4" width="18" height="8" rx="2" fill="currentColor"/><rect x="26.4" y="5.6" width="2" height="4.8" rx="1" fill="currentColor" opacity="0.7"/></svg>
+              </div>
+            </div>
+
+            <div class="alert">
+              <div class="alert-body">
+                <div class="alert-title">连接到 Windows 11 工作站？</div>
+                <div class="alert-msg">对方需要在设备上确认本次请求。连接后你将可以控制这台设备。</div>
+              </div>
+              <div class="alert-btns">
+                <div class="alert-btn">取消</div>
+                <div class="alert-btn primary">连接</div>
+              </div>
+            </div>
+            <div class="home"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 Input + keyboard -->
+    <section class="col">
+      <div class="cap">
+        <span class="n">03</span>
+        <h3>输入与键盘</h3>
+        <p>聚焦后 1.5px 品牌描边 + 4px 柔光；键盘以 0.25–0.3s 同源弹簧上移，编辑面板随 keyboard inset 贴合；回车直接完成，不丢草稿。</p>
+      </div>
+      <div class="phone-wrap">
+        <div class="phone">
+          <div class="screen">
+            <iframe class="app" title="Android 主界面" width="360" height="800" style="border:0"></iframe>
+            <div class="dim"></div>
+            <div class="status">
+              <span class="s-time tnum">9:41</span>
+              <span class="punch"></span>
+              <div class="s-sys">
+                <svg class="s-wifi" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 6.2a15 15 0 0 1 20 0"/><path d="M5.4 10a10 10 0 0 1 13.2 0"/><path d="M9 13.6a5 5 0 0 1 6 0"/><circle cx="12" cy="16.2" r="1.1" fill="currentColor" stroke="none"/></svg>
+                <svg class="s-cell" viewBox="0 0 24 18" fill="currentColor"><rect x="2" y="11" width="3.2" height="6" rx="1"/><rect x="7.6" y="8" width="3.2" height="9" rx="1"/><rect x="13.2" y="5" width="3.2" height="12" rx="1"/><rect x="18.8" y="2" width="3.2" height="15" rx="1"/></svg>
+                <svg class="s-batt" viewBox="0 0 30 16" fill="none"><rect x="1" y="2" width="24" height="12" rx="3.6" stroke="currentColor" stroke-width="1.4" opacity="0.9"/><rect x="3" y="4" width="18" height="8" rx="2" fill="currentColor"/><rect x="26.4" y="5.6" width="2" height="4.8" rx="1" fill="currentColor" opacity="0.7"/></svg>
+              </div>
+            </div>
+
+            <div class="compose">
+              <div class="grabber"></div>
+              <div class="compose-bar">
+                <span class="c-cancel">取消</span>
+                <span class="c-title">重命名设备</span>
+                <span class="c-done">完成</span>
+              </div>
+              <div class="field">Mac Studio<span class="caret"></span></div>
+              <div class="field-hint">设备名称将在设备列表中显示。</div>
+            </div>
+
+            <div class="keyboard">
+              <div class="sugs">
+                <span class="sug">Mac</span><span class="sug">Studio</span><span class="sug">Mac Studio</span>
+              </div>
+              <div class="kb-rows">
+                <div class="kb-row">
+                  <span class="key">q</span><span class="key">w</span><span class="key">e</span><span class="key">r</span><span class="key">t</span><span class="key">y</span><span class="key">u</span><span class="key">i</span><span class="key">o</span><span class="key">p</span>
+                </div>
+                <div class="kb-row r2">
+                  <span class="key">a</span><span class="key">s</span><span class="key">d</span><span class="key">f</span><span class="key">g</span><span class="key">h</span><span class="key">j</span><span class="key">k</span><span class="key">l</span>
+                </div>
+                <div class="kb-row">
+                  <span class="key fn"><svg class="i" style="font-size:17px"><use href="#i-shift"/></svg></span><span class="key">z</span><span class="key">x</span><span class="key">c</span><span class="key">v</span><span class="key">b</span><span class="key">n</span><span class="key">m</span><span class="key fn"><svg class="i" style="font-size:17px"><use href="#i-del"/></svg></span>
+                </div>
+                <div class="kb-row">
+                  <span class="key fn wide">123</span><span class="key fn">☺</span><span class="key space"></span><span class="key ret">完成</span>
+                </div>
+              </div>
+            </div>
+            <div class="home"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</body>
+</html>
