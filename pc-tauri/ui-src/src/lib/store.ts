@@ -317,11 +317,12 @@ export const useStore = create<AppState>()((set, get) => ({
       return;
     }
     let code = parseCode(verify);
-    let look: { lan_ips?: string; lan_port?: number } | null = null;
+    let look: { lan_ips?: string; lan_port?: number; verify_code?: string } | null = null;
     try {
       look = (await invoke('api_lookup', { deviceId, code })) as {
         lan_ips?: string;
         lan_port?: number;
+        verify_code?: string;
       };
     } catch (e) {
       // WebView2 不提供 window.prompt，这里改为打开连接弹窗让用户输入最新验证码
@@ -335,7 +336,9 @@ export const useStore = create<AppState>()((set, get) => ({
     const dev = get().devices.find((d) => d.id === deviceId) || ({} as Device);
     const lanIps = String(look?.lan_ips || dev.lanIps || '').trim();
     const lanPort = Number(look?.lan_port || dev.lanPort) || 8899;
-    const pin = code || verify || '';
+    // 同账号校验通过后服务端会下发该设备当前的 verify_code（即被控端握手用的 PIN），
+    // 直接拿来握手：同账号无需用户输入验证码，输入了旧码也会被最新码覆盖。
+    const pin = look?.verify_code || code || verify || '';
     let lanIp: string | null = null;
     if (lanIps) {
       try {

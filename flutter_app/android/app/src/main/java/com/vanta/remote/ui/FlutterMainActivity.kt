@@ -236,8 +236,10 @@ class FlutterMainActivity : FlutterActivity() {
                             bg(result) {
                                 val s = AccountStore.load(this)
                                 if (!s.loggedIn()) throw AccountClient.ApiException("请先登录")
-                                AccountClient.lookup(s.token, deviceId, code)
-                                runOnUiThread { openControllerFor(deviceId, code) }
+                                val verify = AccountClient.lookup(s.token, deviceId, code)
+                                // 同账号免验证码：优先用服务端下发的当前 verify_code 作为 PIN
+                                val pin = verify.ifEmpty { code }
+                                runOnUiThread { openControllerFor(deviceId, pin) }
                                 ok(hashMapOf<String, Any?>())
                             }
                         }

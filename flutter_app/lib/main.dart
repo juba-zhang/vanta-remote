@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' as ui;
 
@@ -18,7 +18,7 @@ import 'host_screen.dart';
 import 'ui/adaptive.dart';
 
 /// 客户端版本号（与 pubspec / build.gradle 同步维护）。
-const String kVantaVersion = '2.5.1';
+const String kVantaVersion = '2.5.2';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -408,7 +408,7 @@ class VantaShell extends StatefulWidget {
 }
 
 class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
-  // 0 = 设备（设计稿主界面）、1 = 控制、2 = 我的
+  // 0 = 控制、1 = 设备、2 = 我的（沿用 2.4.14 的 dock 顺序与默认页）
   int _tabIndex = 0;
 
   @override
@@ -572,19 +572,19 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
             TabCrossFade(
               index: _tabIndex,
               children: [
-                _DevicesTab(
-                  palette: p,
-                  ctrl: widget.ctrl,
-                  onToast: _showToast,
-                  onOpenAccount: _openAccount,
-                  onStartConnect: () => setState(() => _tabIndex = 1),
-                ),
                 _DashboardTab(
                   palette: p,
                   themeCtrl: widget.themeCtrl,
                   ctrl: widget.ctrl,
                   onToast: _showToast,
                   onSwitchTab: (idx) => setState(() => _tabIndex = idx),
+                ),
+                _DevicesTab(
+                  palette: p,
+                  ctrl: widget.ctrl,
+                  onToast: _showToast,
+                  onOpenAccount: _openAccount,
+                  onStartConnect: () => setState(() => _tabIndex = 0),
                 ),
                 _ProfileTab(
                   palette: p,
@@ -610,15 +610,15 @@ class _VantaShellState extends State<VantaShell> with WidgetsBindingObserver {
                 },
                 isDark: widget.themeCtrl.isDark,
                 items: [
-                  VantaDockItem(
-                    icon: CupertinoIcons.desktopcomputer,
-                    label: '设备',
-                    badge: widget.ctrl.devices.where((d) => d.online).length,
-                  ),
                   const VantaDockItem(
                     icon: CupertinoIcons.square_grid_2x2,
                     activeIcon: CupertinoIcons.square_grid_2x2_fill,
                     label: '控制',
+                  ),
+                  VantaDockItem(
+                    icon: CupertinoIcons.desktopcomputer,
+                    label: '设备',
+                    badge: widget.ctrl.devices.where((d) => d.online).length,
                   ),
                   VantaDockItem(
                     icon: CupertinoIcons.person_crop_circle,

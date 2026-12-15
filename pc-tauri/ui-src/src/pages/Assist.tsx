@@ -68,7 +68,12 @@ export function Assist() {
     const id = code.trim();
     const p = pin.replace(/\D/g, '');
     if (!id) return toast('请输入对方的设备识别码', 'warn');
-    if (p.length !== 6) return toast('请输入对方屏幕上的 6 位验证码', 'warn');
+    if (!acct?.loggedIn) {
+      toast('请先登录账号；同账号设备登录后无需验证码', 'warn');
+      useStore.getState().setAcctModal(true);
+      return;
+    }
+    if (p.length !== 0 && p.length !== 6) return toast('验证码需为 6 位数字，同账号可留空', 'warn');
     setBusy(true);
     switchPage('workspace');
     try {
@@ -187,7 +192,7 @@ export function Assist() {
           <Card>
             <SectionTitle
               title="控制对方的电脑"
-              hint="对象需要先开启被控服务，并把下方信息发给你"
+              hint="对象需要先开启被控服务；同一账号登录的设备可免验证码直接连接"
             />
 
             <div className="mt-5 space-y-4">
@@ -208,7 +213,7 @@ export function Assist() {
               <div>
                 <FieldLabel>
                   <span className="flex items-center gap-2">
-                    <Hash size={12} /> 6 位验证码
+                    <Hash size={12} /> 6 位验证码（同账号可留空）
                   </span>
                 </FieldLabel>
                 <input
@@ -216,7 +221,7 @@ export function Assist() {
                   onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   onKeyDown={(e) => e.key === 'Enter' && void join()}
                   inputMode="numeric"
-                  placeholder="000000"
+                  placeholder="同账号可留空"
                   data-testid="assist-pin"
                   className="tnum h-11 w-full rounded-md border border-sep bg-fill1 px-3 text-center font-mono text-title tracking-[0.32em] text-label placeholder:tracking-[0.3em] placeholder:text-label3 hover:border-sepstrong focus:border-accent focus:bg-content"
                 />

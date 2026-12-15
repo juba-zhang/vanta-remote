@@ -472,10 +472,11 @@ class AccountActivity : Activity() {
         Thread(object : Runnable {
             override fun run() {
                 try {
-                    AccountClient.lookup(s.token, d.deviceId, code)
+                    val verify = AccountClient.lookup(s.token, d.deviceId, code)
+                    val pin = verify.ifEmpty { code }
                     ui.post(object : Runnable {
                         override fun run() {
-                            openController(d, code)
+                            openController(d, pin)
                         }
                     })
                 } catch (e: Exception) {

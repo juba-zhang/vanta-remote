@@ -44,10 +44,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 
+import com.vanta.remote.net.AccountClient
 import com.vanta.remote.net.FileSender
 import com.vanta.remote.net.Link
 import com.vanta.remote.net.Proto
 import com.vanta.remote.net.RelayClient
+import com.vanta.remote.util.AccountStore
 import com.vanta.remote.util.FileHistory
 import com.vanta.remote.util.History
 import com.vanta.remote.util.Util
@@ -1257,6 +1259,19 @@ class ControllerActivity : Activity() {
             override fun run() {
                 var socket: Socket? = null
                 try {
+                    // 同账号免 PIN：已登录时用服务端 lookup 校验并取回该设备当前的 verify_code
+                    // （被控端握手与中继登记都用它），用户无需输入验证码。
+                    var usePin = pin
+                    val acct = AccountStore.load(this@ControllerActivity)
+                    if (acct.loggedIn() && acct.token.isNotEmpty()) {
+                        try {
+                            val v = AccountClient.lookup(acct.token, device, pin)
+                            if (v.isNotEmpty()) usePin = v
+                        } catch (t: Throwable) {
+                            // 未填验证码且校验失败（跨账号/设备不存在）时提示真实原因
+                            if (usePin.isEmpty()) throw t
+                        }
+                    }
                     val storedFp = getSharedPreferences("fy", Context.MODE_PRIVATE)
                         .getString("relay_fp", null)
                     val o = RelayClient.open(host, port, tls, storedFp, 10000)
@@ -1272,8 +1287,8 @@ class ControllerActivity : Activity() {
                             statusText.setText("已连上中继，正在与设备配对…")
                         }
                     })
-                    RelayClient.pair(s, "ctrl", device, pin, Util.deviceName(), 20000)
-                    completeHandshake(s, pin, "中继 " + host)
+                    RelayClient.pair(s, "ctrl", device, usePin, Util.deviceName(), 20000)
+                    completeHandshake(s, usePin, "中继 " + host)
                 } catch (e: RelayClient.PinMismatchException) {
                     handleFpMismatch(e, socket)
                 } catch (t: Throwable) {

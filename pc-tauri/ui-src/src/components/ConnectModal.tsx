@@ -54,7 +54,13 @@ export function ConnectModal() {
       toast('请先选择要连接的设备', 'warn');
       return;
     }
-    if (pin.length !== 6) {
+    if (pin.length !== 0 && pin.length !== 6) {
+      toast('验证码需为 6 位数字，同账号可留空', 'warn');
+      return;
+    }
+    // 同账号设备可免验证码：留空时由服务端 lookup 直接通过并下发当前 PIN
+    const sameAccount = !!acct?.loggedIn && devices.some((d) => d.id === id);
+    if (pin.length === 0 && !sameAccount) {
       toast('请输入对方屏幕上的 6 位验证码', 'warn');
       return;
     }
@@ -146,7 +152,7 @@ export function ConnectModal() {
               </div>
             )}
             <div>
-              <FieldLabel>6 位验证码</FieldLabel>
+              <FieldLabel>6 位验证码（同账号可留空）</FieldLabel>
               <div className="relative">
                 <Hash size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-label3" />
                 <TextInput
@@ -154,13 +160,13 @@ export function ConnectModal() {
                   onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   onKeyDown={(e) => e.key === 'Enter' && submitCode()}
                   inputMode="numeric"
-                  placeholder="000000"
+                  placeholder="同账号可留空"
                   autoFocus
                   data-testid="connect-pin"
-                  className="tnum pl-9 font-mono tracking-[0.3em] placeholder:tracking-[0.3em]"
+                  className="tnum pl-9 font-mono tracking-[0.3em] placeholder:font-sans placeholder:tracking-normal"
                 />
               </div>
-              <p className="mt-1.5 text-footnote text-label3">验证码显示在被控端「本机被控服务」卡片上。</p>
+              <p className="mt-1.5 text-footnote text-label3">验证码显示在被控端「本机被控服务」卡片上；登录同一账号的设备可直接留空连接。</p>
             </div>
             <div className="flex justify-end gap-2">
               <Button variant="primary" disabled={!!busyId} onClick={submitCode} data-testid="connect-submit">

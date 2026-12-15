@@ -171,12 +171,19 @@ object AccountClient {
         return out
     }
 
-    /** 连接前校验；同账号免 code（传空串） */
+    /**
+     * 连接前校验；同账号免 code（传空串）。
+     * 返回服务端最新的 verify_code（被控端握手/中继登记用的 PIN）；
+     * 同账号免验证码连接时直接拿它握手，用户无需输入 PIN。
+     */
     @JvmStatic
     @Throws(Exception::class)
-    fun lookup(token: String, deviceId: String, code: String?) {
+    fun lookup(token: String, deviceId: String, code: String?): String {
         val q = "?device_id=" + enc(deviceId) + "&code=" + enc(if (code == null) "" else code)
-        get("/api/device/lookup" + q, token)
+        val r = get("/api/device/lookup" + q, token)
+        @Suppress("UNCHECKED_CAST")
+        val dev = r.json["device"] as? Map<String, Any?>
+        return if (dev != null) MiniJson.str(dev, "verify_code") else MiniJson.str(r.json, "verify_code")
     }
 
     @JvmStatic
