@@ -273,3 +273,14 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
 
 验证：`npx tsc --noEmit` 无输出、`npm run build` 成功（`assets/app.js` 279.61 kB、`assets/index.css` 42.76 kB）；`node design/tools/lint-tokens.mjs` 0 违规；发版后 `tools/publish.ps1 -Target tauri` 自动静默安装，本机 `D:\1ruanjian\VANTA\vanta-desktop.exe` ProductVersion 变为 0.12.4。
 
+## 0.12.5 顶栏用主题按钮替换搜索框
+
+0.12.4 把主题按钮插在铃铛与发起连接之间，用户要求「移除搜索设备与命令，换成切换颜色」：删掉顶栏的「搜索设备与命令 ⌘ K」大搜索框，主题切换按钮放到原搜索框的位置（顶栏右侧第一个图标按钮，顺序：主题 → 刷新 → 活动记录 → | → 发起连接）。命令面板本身与 `⌘K` 快捷键保留。
+
+| 文件 | 改动 |
+| --- | --- |
+| `pc-tauri/ui-src/src/components/Toolbar.tsx` | 删除搜索结果按钮（`setPalette(true)`、`Search` 图标、`data-testid="tb-search"`、232px 搜索框与 ⌘K 提示），原位置换成 `vanta-theme-toggle` 主题按钮；去掉 `setPalette`/`Search` 引用 |
+| 版本 | `pc-tauri/package.json`、`ui-src/package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml` → 0.12.5 |
+
+验证：`npx tsc --noEmit` 无输出、`npm run build` 成功（`assets/app.js` 279.09 kB、`assets/index.css` 42.68 kB）；`lint-tokens` 0 违规。
+

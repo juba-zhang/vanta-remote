@@ -1,6 +1,6 @@
-/* 顶部工具栏（54px 毛玻璃）：页名 + 面包屑 + 搜索 + 刷新 + 通知 + 主题 + 发起连接
+/* 顶部工具栏（54px 毛玻璃）：页名 + 面包屑 + 主题 + 刷新 + 通知 + 发起连接
    设计稿：design/apple/pc.html（.toolbar） */
-import { Bell, Link2, Moon, RefreshCw, Search, Sun } from 'lucide-react';
+import { Bell, Link2, Moon, RefreshCw, Sun } from 'lucide-react';
 import { useStore } from '../lib/store';
 import type { PageKey } from '../lib/types';
 
@@ -16,7 +16,6 @@ const META: Record<PageKey, { title: string; crumb: string }> = {
 
 export function Toolbar() {
   const page = useStore((s) => s.page);
-  const setPalette = useStore((s) => s.setPalette);
   const refreshDevices = useStore((s) => s.refreshDevices);
   const refreshHostStatus = useStore((s) => s.refreshHostStatus);
   const switchPage = useStore((s) => s.switchPage);
@@ -35,15 +34,12 @@ export function Toolbar() {
 
       <button
         type="button"
-        onClick={() => setPalette(true)}
-        data-testid="tb-search"
-        className="flex h-[32px] w-[232px] items-center gap-1.5 rounded-[8px] bg-fill1 pl-2 pr-1.5 text-label3 transition-colors duration-fast hover:bg-fill2"
+        title={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
+        aria-label={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
+        onClick={(e) => void toggleThemeAt(e.clientX, e.clientY)}
+        className="vanta-theme-toggle grid h-[32px] w-[32px] place-items-center rounded-[8px] text-label2 transition-colors duration-fast hover:bg-fill1 hover:text-label"
       >
-        <Search size={14} />
-        <span className="flex-1 truncate text-left text-callout tracking-[0.01em] text-label3">
-          搜索设备与命令
-        </span>
-        <kbd className="rounded-xs border-[0.5px] border-hairline bg-matThin px-1 text-tiny text-label3">⌘ K</kbd>
+        {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
       </button>
 
       <button
@@ -73,16 +69,6 @@ export function Toolbar() {
             aria-hidden="true"
           />
         ) : null}
-      </button>
-
-      <button
-        type="button"
-        title={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
-        aria-label={theme === 'light' ? '切换到深色外观' : '切换到浅色外观'}
-        onClick={(e) => void toggleThemeAt(e.clientX, e.clientY)}
-        className="vanta-theme-toggle grid h-[32px] w-[32px] place-items-center rounded-[8px] text-label2 transition-colors duration-fast hover:bg-fill1 hover:text-label"
-      >
-        {theme === 'light' ? <Moon size={17} /> : <Sun size={17} />}
       </button>
 
       <span className="mx-1 h-[18px] w-px bg-hairline" aria-hidden="true" />
