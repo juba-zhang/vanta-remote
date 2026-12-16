@@ -68,7 +68,7 @@ fn vanta_version() -> String {
     format!("{} · Tauri", env!("CARGO_PKG_VERSION"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn connect(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -87,7 +87,7 @@ fn connect(
 ///
 /// 这是判断「能不能直连」的唯一可靠依据：同网段不代表能通（AP 隔离、访客网络），
 /// 不同网段也不代表不通（ZeroTier）。只要 TCP 建得起来就是同一张可达网。
-#[tauri::command]
+#[tauri::command(async)]
 fn probe_lan(app: tauri::AppHandle, candidates: String, port: u16) -> Option<String> {
     let port = if port == 0 { 8899 } else { port };
     let mut tried = 0usize;
@@ -122,20 +122,20 @@ fn probe_lan(app: tauri::AppHandle, candidates: String, port: u16) -> Option<Str
     None
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn disconnect(state: State<'_, AppState>, reason: String) -> Result<(), String> {
     let mut s = state.session.lock().map_err(|e| e.to_string())?;
     s.disconnect(reason);
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn send_touch(state: State<'_, AppState>, x: i32, y: i32, action: u8) -> Result<(), String> {
     let s = state.session.lock().map_err(|e| e.to_string())?;
     s.send_touch(x, y, action)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn send_key(state: State<'_, AppState>, code: i32) -> Result<(), String> {
     if !settings::load().allow_input {
         return Err("设置里关掉了「允许控制端发送按键与文字」".into());
@@ -144,7 +144,7 @@ fn send_key(state: State<'_, AppState>, code: i32) -> Result<(), String> {
     s.send_key(code)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn send_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
     if !settings::load().allow_input {
         return Err("设置里关掉了「允许控制端发送按键与文字」".into());
@@ -153,48 +153,48 @@ fn send_text(state: State<'_, AppState>, text: String) -> Result<(), String> {
     s.send_text(&text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_quality(state: State<'_, AppState>, bitrate: i32, drop: i32) -> Result<(), String> {
     let s = state.session.lock().map_err(|e| e.to_string())?;
     s.set_quality(bitrate, drop)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_codec(state: State<'_, AppState>, codec: i32) -> Result<(), String> {
     let s = state.session.lock().map_err(|e| e.to_string())?;
     s.set_codec(codec)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_audio(state: State<'_, AppState>, on: bool) -> Result<(), String> {
     let s = state.session.lock().map_err(|e| e.to_string())?;
     s.set_audio(on)
 }
 
 /// 前端轮询：帧序号变了就拉一次二进制
-#[tauri::command]
+#[tauri::command(async)]
 fn frame_seq(state: State<'_, AppState>) -> u64 {
     state.session.lock().map(|s| s.frame_seq()).unwrap_or(0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn frame_dims(state: State<'_, AppState>) -> (i32, i32) {
     state.session.lock().map(|s| s.frame_dims()).unwrap_or((1600, 900))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn frame_data(state: State<'_, AppState>) -> tauri::ipc::Response {
     let bytes = state.session.lock().map(|s| s.frame_bytes()).unwrap_or_default();
     tauri::ipc::Response::new(bytes)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn frame_poll(state: State<'_, AppState>, since: u64) -> tauri::ipc::Response {
     let bytes = state.session.lock().map(|s| s.frame_poll(since)).unwrap_or_default();
     tauri::ipc::Response::new(bytes)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn decode_info(state: State<'_, AppState>) -> serde_json::Value {
     match state.session.lock() {
         Ok(s) => serde_json::json!({
@@ -204,7 +204,7 @@ fn decode_info(state: State<'_, AppState>) -> serde_json::Value {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clip_set(state: State<'_, AppState>, text: String) -> Result<(), String> {
     if !settings::load().allow_clipboard {
         return Err("设置里关掉了「允许控制端同步剪贴板」".into());
@@ -212,7 +212,7 @@ fn clip_set(state: State<'_, AppState>, text: String) -> Result<(), String> {
     state.session.lock().map_err(|e| e.to_string())?.clip_set(&text)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clip_get(state: State<'_, AppState>) -> Result<(), String> {
     if !settings::load().allow_clipboard {
         return Err("设置里关掉了「允许控制端同步剪贴板」".into());
@@ -220,12 +220,12 @@ fn clip_get(state: State<'_, AppState>) -> Result<(), String> {
     state.session.lock().map_err(|e| e.to_string())?.clip_get()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn file_list(state: State<'_, AppState>, path: String) -> Result<(), String> {
     state.session.lock().map_err(|e| e.to_string())?.list_files(&path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn file_pull(state: State<'_, AppState>, path: String) -> Result<(), String> {
     state.session.lock().map_err(|e| e.to_string())?.pull_file(&path)
 }
@@ -267,7 +267,7 @@ fn pick_file() -> Option<String> {
 /// 开启/关闭本机被控服务，返回当前识别码
 ///
 /// 登录状态下的顺序：先上报拿 verify_code → 用它当 PIN 开服务 → 起 25 秒心跳线程。
-#[tauri::command]
+#[tauri::command(async)]
 fn host_toggle(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -317,7 +317,7 @@ fn host_toggle(
 }
 
 /// 断开所有控制端（被控中页的按钮）
-#[tauri::command]
+#[tauri::command(async)]
 fn host_disconnect_all(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     let h = state.host.lock().map_err(|e| e.to_string())?;
     h.disconnect_all();
@@ -330,7 +330,7 @@ fn host_disconnect_all(app: tauri::AppHandle, state: State<'_, AppState>) -> Res
 }
 
 /// 查询被控状态（供 UI 刷新）：识别码 = 账号下发的 verify_code
-#[tauri::command]
+#[tauri::command(async)]
 fn host_status(state: State<'_, AppState>) -> serde_json::Value {
     let report = state.report.status_json();
     let mut v = match state.host.lock() {
@@ -353,7 +353,7 @@ fn host_status(state: State<'_, AppState>) -> serde_json::Value {
     v
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn is_connected(state: State<'_, AppState>) -> bool {
     state.session.lock().map(|s| s.is_connected()).unwrap_or(false)
 }
@@ -382,7 +382,7 @@ fn api_status(state: State<'_, AppState>) -> serde_json::Value {
     v
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn api_login(
     app: tauri::AppHandle,
     username: String,
@@ -396,7 +396,7 @@ fn api_login(
     Ok(session_json(&s))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn api_register(
     app: tauri::AppHandle,
     username: String,
@@ -410,7 +410,7 @@ fn api_register(
     Ok(session_json(&s))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn api_logout(app: tauri::AppHandle, state: State<'_, AppState>) -> serde_json::Value {
     stop_reporting(&state);
     api::clear_session();
@@ -428,7 +428,7 @@ fn api_logout(app: tauri::AppHandle, state: State<'_, AppState>) -> serde_json::
     session_json(&api::Session::default())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn api_devices(state: State<'_, AppState>) -> Result<serde_json::Value, String> {
     let s = api::load_session();
     if !s.logged_in() {
@@ -442,7 +442,7 @@ fn api_devices(state: State<'_, AppState>) -> Result<serde_json::Value, String> 
 }
 
 /// 连接前校验；同账号免 code（code 传空）
-#[tauri::command]
+#[tauri::command(async)]
 fn api_lookup(device_id: String, code: String) -> Result<api::Device, String> {
     let s = api::load_session();
     if !s.logged_in() {
@@ -451,7 +451,7 @@ fn api_lookup(device_id: String, code: String) -> Result<api::Device, String> {
     api::lookup(&s, &device_id, &code)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn api_rename(device_id: String, name: String) -> Result<(), String> {
     let s = api::load_session();
     if !s.logged_in() {
@@ -460,7 +460,7 @@ fn api_rename(device_id: String, name: String) -> Result<(), String> {
     api::rename(&s, &device_id, &name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn api_delete(device_id: String) -> Result<(), String> {
     let s = api::load_session();
     if !s.logged_in() {
@@ -601,14 +601,14 @@ fn settings_save(
 }
 
 /// 隐私黑屏：让被控端物理屏幕熄灭（亮度 0），画面照常传输
-#[tauri::command]
+#[tauri::command(async)]
 fn privacy_set(state: State<'_, AppState>, on: bool) -> Result<bool, String> {
     state.session.lock().map_err(|e| e.to_string())?.set_privacy(on)?;
     Ok(on)
 }
 
 /// 会话实时数据：RTT / fps / kbps
-#[tauri::command]
+#[tauri::command(async)]
 fn net_stats(state: State<'_, AppState>) -> serde_json::Value {
     let connected = state.session.lock().map(|s| s.net_stats()).unwrap_or_else(|_| serde_json::json!({}));
     let mut v = connected;
@@ -623,13 +623,13 @@ fn privacy_state(state: &State<'_, AppState>) -> bool {
 }
 
 /// 文件传输进度（上传 / 下载各一条）
-#[tauri::command]
+#[tauri::command(async)]
 fn transfer_status(state: State<'_, AppState>) -> serde_json::Value {
     state.session.lock().map(|s| s.transfer_status()).unwrap_or_else(|_| serde_json::json!({}))
 }
 
 /// 真实 ping：用一次账号服务的 lookup 往返时间衡量该设备当前的可达延迟
-#[tauri::command]
+#[tauri::command(async)]
 fn device_ping(device_id: String, code: String) -> serde_json::Value {
     let sess = api::load_session();
     if sess.token.is_empty() {
@@ -642,7 +642,7 @@ fn device_ping(device_id: String, code: String) -> serde_json::Value {
 }
 
 /// 把画布截图（data:image/png;base64,...）存到 图片\VANTA 下
-#[tauri::command]
+#[tauri::command(async)]
 fn save_screenshot(data_url: String) -> Result<String, String> {
     let b64 = data_url
         .split(",")
@@ -690,7 +690,7 @@ fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
 }
 
 /// 列本地目录（文件传输页的左侧面板）
-#[tauri::command]
+#[tauri::command(async)]
 fn local_list(dir: String) -> serde_json::Value {
     let path = if dir.trim().is_empty() {
         std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\\\".into())

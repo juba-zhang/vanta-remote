@@ -52,7 +52,7 @@ fn base_order() -> Vec<String> {
 }
 
 /// 请求超时
-const TIMEOUT_SECS: u64 = 15;
+const TIMEOUT_SECS: u64 = 5;
 /// token 有效期 7 天
 pub const TOKEN_TTL_MS: u64 = 7 * 24 * 3600 * 1000;
 
@@ -193,6 +193,7 @@ struct Envelope {
 
 fn client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
+        .connect_timeout(Duration::from_secs(2))
         .timeout(Duration::from_secs(TIMEOUT_SECS))
         .user_agent("VANTA-Desktop/0.5")
         .build()

@@ -23,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { useStore } from '../lib/store';
-import { invoke } from '../lib/tauri';
+import { invoke, sessionInvoke } from '../lib/tauri';
 import { cls } from '../lib/utils';
 import { Button, Dot, Empty, PageHeader, Segmented, Stat } from '../components/ui';
 
@@ -198,7 +198,7 @@ export function Workspace() {
   };
 
   const sendTouch = (x: number, y: number, action: 0 | 1) => {
-    void invoke('send_touch', { x, y, action }).catch(() => {});
+    void sessionInvoke('send_touch', { x, y, action }).catch(() => {});
   };
 
   /* ---------------- 键盘 ---------------- */
@@ -209,7 +209,7 @@ export function Workspace() {
       if (target && /INPUT|TEXTAREA|SELECT/.test(target.tagName)) return;
       if (e.ctrlKey && e.altKey && (e.key === 'Delete' || e.key === 'Del')) {
         e.preventDefault();
-        void invoke('send_key', { code: 4672 }).catch(() => {});
+        void sessionInvoke('send_key', { code: 4672 }).catch(() => {});
         return;
       }
       if (e.ctrlKey && e.altKey) {
@@ -224,12 +224,12 @@ export function Workspace() {
       const mapped = KEYMAP[e.key];
       if (mapped) {
         e.preventDefault();
-        void invoke('send_key', { code: mapped }).catch(() => {});
+        void sessionInvoke('send_key', { code: mapped }).catch(() => {});
         return;
       }
       if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
         e.preventDefault();
-        void invoke('send_text', { text: e.key }).catch(() => {});
+        void sessionInvoke('send_text', { text: e.key }).catch(() => {});
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -253,7 +253,7 @@ export function Workspace() {
   const togglePrivacy = () => {
     const next = !privacy;
     setPrivacy(next);
-    void invoke('privacy_set', { on: next }).catch(() => {});
+    void sessionInvoke('privacy_set', { on: next }).catch(() => {});
     toast(next ? '隐私模式已开启，远端只能看到黑屏' : '隐私模式已关闭');
   };
 
@@ -261,7 +261,7 @@ export function Workspace() {
   const toggleAudio = () => {
     const next = !audio;
     setAudio(next);
-    void invoke('set_audio', { on: next }).catch(() => toast('音频切换失败', 'error'));
+    void sessionInvoke('set_audio', { on: next }).catch(() => toast('音频切换失败', 'error'));
     toast(next ? '声音已开启' : '声音已静音');
   };
 

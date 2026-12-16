@@ -2,7 +2,7 @@
  * 忠实迁移自 v0.11.0 的 app.js：命令、事件、轮询节奏保持一致。
  */
 import { create } from 'zustand';
-import { invoke, listen } from './tauri';
+import { invoke, listen, sessionInvoke } from './tauri';
 import { revealAtOrigin } from './theme-transition';
 import type {
   Account,
@@ -234,8 +234,11 @@ export const useStore = create<AppState>()((set, get) => ({
     }
     set({ acct });
     if (acct.loggedIn) {
-      await get().refreshDevices();
-      void get().pingAll();
+      // 设备列表/延迟探测走网络，不能阻塞启动（账号服务不可达时曾把界面卡死）
+      void (async () => {
+        await get().refreshDevices();
+        void get().pingAll();
+      })();
     }
     return acct;
   },
@@ -371,7 +374,7 @@ export const useStore = create<AppState>()((set, get) => ({
     });
 
     const goRelay = async (host: string): Promise<void> => {
-      await invoke('connect', {
+      await sessionInvoke('connect', {
         host,
         port: Number(s.relayPort) || 9000,
         pin,
@@ -398,7 +401,7 @@ export const useStore = create<AppState>()((set, get) => ({
     try {
       if (lanIp) {
         get().toast(`局域网 ${lanIp}:${lanPort} 可达，走直连`);
-        await invoke('connect', {
+        await sessionInvoke('connect', {
           host: lanIp,
           port: lanPort,
           pin,
@@ -443,7 +446,7 @@ export const useStore = create<AppState>()((set, get) => ({
   },
 
   disconnectSession: async () => {
-    await invoke('disconnect', { reason: '控制端主动断开' }).catch(() => {});
+    await sessionInvoke('disconnect', { reason: '控制端主动断开' }).catch(() => {});
     const { wsId, sessions } = get();
     const rest = sessions.filter((x) => x.id !== wsId);
     set({ sessions: rest, connected: false, privacy: false });
@@ -466,7 +469,7 @@ export const useStore = create<AppState>()((set, get) => ({
     set({ quality: v });
     get().toast(v ? '已切换至高清画质（24 Mbps）' : '已切换至低带宽流畅优先（8 Mbps）');
     if (get().connected) {
-      void invoke('set_quality', v ? { bitrate: 24_000_000, drop: 1 } : { bitrate: 8_000_000, drop: 2 }).catch(
+      void sessionInvoke('set_quality', v ? { bitrate: 24_000_000, drop: 1 } : { bitrate: 8_000_000, drop: 2 }).catch(
         () => {},
       );
     }
@@ -476,7 +479,7 @@ export const useStore = create<AppState>()((set, get) => ({
 
   setAudio: (on) => {
     set({ audio: on });
-    void invoke('set_audio', { on }).catch(() => {});
+    void sessionInvoke('set_audio', { on }).catch(() => {});
     get().toast(on ? '声音已开启' : '声音已静音');
   },
 

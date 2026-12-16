@@ -36,6 +36,24 @@ function g(): TauriGlobal {
 /** 调用后端命令（camelCase 参数，Tauri 2 自动转 snake_case） */
 export const invoke: InvokeFn = (cmd, args) => g().core.invoke(cmd, args);
 
+/**
+ * 会话命令专用：后端 async 命令在线程池上并发执行，触摸按下/抬起、按键按下/抬起如果并发
+ * 派发可能乱序落地；用一条 Promise 链保证严格按调用顺序送达（只用于会话命令，不要用于
+ * 帧轮询等高频读接口之外的地方——实际上帧轮询也可以串行，但这里只给写命令用）。
+ */
+let sessionChain: Promise<unknown> = Promise.resolve();
+export function sessionInvoke<T = unknown>(
+  cmd: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  const next = sessionChain.then(() => invoke<T>(cmd, args));
+  sessionChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
 /** 监听后端事件，返回取消函数 */
 export function listen(event: string, handler: (payload: unknown) => void): () => void {
   let off: (() => void) | null = null;

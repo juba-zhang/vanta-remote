@@ -311,3 +311,16 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
 | PC 被控端画质 | PC 当被控端时 gdigrab 采集后直传 JPEG（12fps ~19Mbps），画面糊、流量大 | `pc-tauri/src-tauri/src/host.rs`：`capture_once` 先走 `capture_h264`（gdigrab 30fps → libx264 `-preset ultrafast -tune zerolatency -pix_fmt yuv420p`、`-g 30 -keyint_min 30 -sc_threshold 0`、`-x264-params repeat-headers=1:aud=1`、码率 0.5–30Mbps），`read_h264` 按 AUD（NAL 9）切 AU、先发一次 `T_VIDEO_CONFIG`（SPS/PPS 均带 4 字节起始码）再发 `T_VIDEO_DATA`（`pts i64 + key i32 + AU`）；一帧都没推出才回退原 `capture_jpeg`。`-tune zerolatency` 会把每帧切成 4 个 slice NAL，所以必须按 AUD 切 AU 而不是遇 VCL 结束 |
 
 验证：`cargo check --release` 通过；新增单元测试 `host::tests::read_h264_splits_access_units_by_aud`（用 `out/cap_test.h264` 2s 实测样本，本地 TCP 收帧断言 `configs=1 frames=60 keys=2`）`cargo test --release` 通过；`npm run typecheck` 通过；`npm run build` 成功（`assets/app.js` 279.35 kB、`assets/index.css` 42.67 kB）；`lint-tokens` 0 违规、`contrast` 全部通过。
+
+## 0.12.8 修复启动后界面无响应（阻塞命令占用主线程）
+
+用户反馈「刚启动软件就会无响应，操作不了软件」。根因：Tauri 同步 `#[tauri::command]` 在 WebView 主线程上执行，而启动时前端会同步调用 `api_status` / `refreshAccount`（`api_devices`）/ `refreshDevicesIfIdle`（`host_status`）等会走网络的命令；账号服务不可达时每个 HTTP 请求要等 30 秒以上（默认 15 秒超时 × 两个 base），期间整个窗口消息循环被卡死，Windows 显示「未响应」。
+
+| 改动 | 位置 |
+| --- | --- |
+| 35 个会做网络/磁盘/等待的 Tauri 命令改为 `#[tauri::command(async)]`（在 tokio 线程池执行，不阻塞主线程）：connect、probe_lan、disconnect、send_touch、send_key、send_text、set_quality、set_codec、set_audio、frame_seq、frame_dims、frame_data、frame_poll、decode_info、clip_set、clip_get、file_list、file_pull、host_toggle、host_disconnect_all、host_status、is_connected、全部 `api_*`、privacy_set、net_stats、transfer_status、device_ping、save_screenshot、local_list；仅保留 `vanta_version`、`pick_file`、`settings_get`、`settings_save`、`open_url` 等极快命令为同步 | `pc-tauri/src-tauri/src/main.rs` |
+| HTTP 客户端连接超时 2 秒、总超时 15→5 秒，账号服务不可达时最多卡 10 秒且不再阻塞 UI | `pc-tauri/src-tauri/src/api.rs`（`TIMEOUT_SECS = 5`、`connect_timeout(2s)`） |
+| async 命令并发执行不保证到达顺序，新增 `sessionInvoke` 串行队列，所有会话操作按调用顺序串行（触摸按下/抬起、按键、文本、连接/断开、画质/声音设置） | `pc-tauri/ui-src/src/lib/tauri.ts`、`store.ts`、`pages/Workspace.tsx` |
+| `refreshAccount` 不再 `await refreshDevices()` 阻塞启动，改为后台跑设备刷新后接延迟探测 | `pc-tauri/ui-src/src/lib/store.ts` |
+
+验证：release 构建（`vanta-desktop.exe`）启动后 0–38 秒每 2 秒采样 `Responding=True`、主窗口 `IsHungAppWindow=0`；UI Automation 读 WebView2 树确认页面已完整渲染（侧栏 6 项 + 设备页 78 个节点）；`npm run typecheck` / `npm run build` 通过；`cargo check --release` 通过；`lint-tokens` 0 违规、`contrast` 全部通过。
