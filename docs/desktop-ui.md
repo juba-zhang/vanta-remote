@@ -324,3 +324,13 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
 | `refreshAccount` 不再 `await refreshDevices()` 阻塞启动，改为后台跑设备刷新后接延迟探测 | `pc-tauri/ui-src/src/lib/store.ts` |
 
 验证：release 构建（`vanta-desktop.exe`）启动后 0–38 秒每 2 秒采样 `Responding=True`、主窗口 `IsHungAppWindow=0`；UI Automation 读 WebView2 树确认页面已完整渲染（侧栏 6 项 + 设备页 78 个节点）；`npm run typecheck` / `npm run build` 通过；`cargo check --release` 通过；`lint-tokens` 0 违规、`contrast` 全部通过。
+
+## 0.12.9 修复窗口控制三按钮没反应（最小化 / 最大化 / 关闭）
+
+用户反馈标题栏右上角三个窗口控制按钮都没反应。根因：标题栏 `<header onMouseDown={startDrag}>` 在 mousedown 时调用 `startDragging()` 进入 Windows 系统移动循环（`WM_NCLBUTTONDOWN` + `HTCAPTION`），鼠标释放被该循环吞掉，按钮的 `click` 事件从不触发；主题按钮因为有外层 `onMouseDown={stopPropagation}` 所以不受影响，三个窗口按钮没有阻止冒泡。
+
+改动（`pc-tauri/ui-src/src/components/WindowChrome.tsx`）：
+- `WindowsControls` 外层容器与每个按钮都 `onMouseDown={(e) => e.stopPropagation()}`，并给按钮补 `type="button"`；
+- `startDrag` 内再加保护 `if ((e.target as HTMLElement).closest('button')) return;`，点击任何按钮都不再触发窗口拖动。
+
+验证：release 构建用真实鼠标消息逐一点击三个按钮——最小化后 `IsIconic=True`；还原后点最大化窗口 `IsZoomed=True`、rect 从 (320,130,1616,959) 变为 (-8,-8,1928,1088)；点关闭后进程退出。`npm run typecheck` / `npm run build`、`lint-tokens`、`contrast` 通过。
