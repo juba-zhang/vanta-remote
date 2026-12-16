@@ -3,6 +3,9 @@
 //! 参数与 Java 桌面端踩过坑后的版本一致——**不能**带 `-fflags nobuffer` /
 //! `-flags low_delay`，那两组参数在 ffmpeg 9.x 下只解第一帧；
 //! 低延迟用 `-probesize 32 -analyzeduration 0` + `-fps_mode passthrough`。
+//! 另外解码器必须 `-threads 1`（输入侧选项）：默认按核数开帧级线程，
+//! 实测 1080p30 平均多出约 480ms 延迟（p50 ≈ 500ms），`-threads 1` 后
+//! p50 ≈ 2ms、单核仍能解 350fps，绰绰有余。
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -61,6 +64,7 @@ impl Decoder {
         let mut cmd = Command::new(&self.path);
         cmd.args(["-hide_banner", "-loglevel", "error"])
             .args(["-probesize", "32", "-analyzeduration", "0"])
+            .args(["-threads", "1"])
             .arg("-f")
             .arg(codec)
             .args(["-i", "pipe:0"])

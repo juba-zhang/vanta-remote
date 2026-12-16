@@ -297,3 +297,17 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
 
 验证：`npx tsc --noEmit` exit 0 无输出；`npm run build` 成功（`assets/app.js` 279.08 kB、`assets/index.css` 42.67 kB、`assets/app.js` gzip 83.94 kB）；`lint-tokens` 0 违规；`contrast` 全部通过。
 
+
+
+## 0.12.7 PC 端卡顿优化（解码延迟 / 取帧 IPC / 被控端 H.264）
+
+用户反馈「优化pc端性能，为什么那么卡」。定位到三条卡顿来源并逐个修掉：
+
+| 来源 | 问题 | 改动 |
+| --- | --- | --- |
+| 控制端解码延迟 | 控制端用 ffmpeg 子进程把 H.264/H.265 解成 JPEG，ffmpeg 默认按 CPU 核数开帧级解码线程，实测 1080p30 流平均延迟 485ms、p50 500ms | `pc-tauri/src-tauri/src/ffmpeg.rs`：解码命令在 `-i` 之前加输入选项 `-threads 1`（必须在输入侧，放输出侧无效）。实测 p50 2.3ms / p90 35.8ms，单线程吞吐仍 351fps；`-fflags +nobuffer` 反而更差（1467ms），未采用 |
+| 控制端取帧与绘制 | 每帧两次 IPC（`frame_seq` + `frame_data`）+ 每帧 `getBoundingClientRect`/`getContext` 强制同步布局 + `imageSmoothingQuality='high'` 缩放 + 视频上叠三处 `backdrop-filter` 毛玻璃 | `src/session.rs` 新增 `frame_poll(since) -> [seq u64 LE][jpeg]`，`src/main.rs` 注册 `frame_poll` 命令；`pc-tauri/ui-src/src/pages/Workspace.tsx` 改为单次 `invoke('frame_poll')`，rAF 里 `await` 完后才排下一帧（自带背压）；改 `ResizeObserver` 缓存画布尺寸与 ctx、`imageSmoothingQuality='medium'`；三处叠层去掉 `backdrop-blur-mat` |
+| 控制端每帧 syscall | `link.rs` 的 `Out::frame` 每帧 `try_clone()` 复制一次 socket 句柄再写 | 去掉 `try_clone()`，直接 `write_all` + `flush` |
+| PC 被控端画质 | PC 当被控端时 gdigrab 采集后直传 JPEG（12fps ~19Mbps），画面糊、流量大 | `pc-tauri/src-tauri/src/host.rs`：`capture_once` 先走 `capture_h264`（gdigrab 30fps → libx264 `-preset ultrafast -tune zerolatency -pix_fmt yuv420p`、`-g 30 -keyint_min 30 -sc_threshold 0`、`-x264-params repeat-headers=1:aud=1`、码率 0.5–30Mbps），`read_h264` 按 AUD（NAL 9）切 AU、先发一次 `T_VIDEO_CONFIG`（SPS/PPS 均带 4 字节起始码）再发 `T_VIDEO_DATA`（`pts i64 + key i32 + AU`）；一帧都没推出才回退原 `capture_jpeg`。`-tune zerolatency` 会把每帧切成 4 个 slice NAL，所以必须按 AUD 切 AU 而不是遇 VCL 结束 |
+
+验证：`cargo check --release` 通过；新增单元测试 `host::tests::read_h264_splits_access_units_by_aud`（用 `out/cap_test.h264` 2s 实测样本，本地 TCP 收帧断言 `configs=1 frames=60 keys=2`）`cargo test --release` 通过；`npm run typecheck` 通过；`npm run build` 成功（`assets/app.js` 279.35 kB、`assets/index.css` 42.67 kB）；`lint-tokens` 0 违规、`contrast` 全部通过。

@@ -189,6 +189,12 @@ fn frame_data(state: State<'_, AppState>) -> tauri::ipc::Response {
 }
 
 #[tauri::command]
+fn frame_poll(state: State<'_, AppState>, since: u64) -> tauri::ipc::Response {
+    let bytes = state.session.lock().map(|s| s.frame_poll(since)).unwrap_or_default();
+    tauri::ipc::Response::new(bytes)
+}
+
+#[tauri::command]
 fn decode_info(state: State<'_, AppState>) -> serde_json::Value {
     match state.session.lock() {
         Ok(s) => serde_json::json!({
@@ -906,6 +912,7 @@ fn main() {
             frame_seq,
             frame_dims,
             frame_data,
+            frame_poll,
             clip_set,
             clip_get,
             host_toggle,

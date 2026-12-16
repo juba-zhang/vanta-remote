@@ -475,6 +475,113 @@ fn capture_once(
     capture: Arc<Mutex<Option<Child>>>,
     app: Option<AppHandle>,
 ) {
+    // 优先 H.264：1080p30 只需几 Mbps，比 JPEG 直传（12fps ~19Mbps）省得多。
+    // 只有编码器起不来（一帧都没推出且会话还没结束）时才退回 JPEG。
+    let sent = capture_h264(w, h, bitrate, out.clone(), alive.clone(), capture.clone(), app.clone());
+    if sent == 0 && alive.load(Ordering::Relaxed) {
+        if let Some(a) = &app {
+            let _ = a.emit(
+                "vanta:log",
+                serde_json::json!({ "msg": "H.264 采集失败，退回 JPEG 直传" }),
+            );
+        }
+        capture_jpeg(w, h, bitrate, out, alive, capture, app);
+    }
+}
+
+/// H.264 采集：gdigrab 30fps → libx264（ultrafast + zerolatency，4 线程切片）。
+fn capture_h264(
+    w: i32,
+    h: i32,
+    bitrate: i32,
+    out: Arc<Mutex<TcpStream>>,
+    alive: Arc<AtomicBool>,
+    capture: Arc<Mutex<Option<Child>>>,
+    app: Option<AppHandle>,
+) -> u64 {
+    let br = bitrate.clamp(500_000, 30_000_000);
+    let br_s = br.to_string();
+    let bufsize = (br as i64 * 2).to_string();
+    let mut cmd = Command::new(ffmpeg_exe());
+    cmd.args(["-hide_banner", "-loglevel", "error"])
+        .args(["-f", "gdigrab", "-framerate", "30", "-i", "desktop"])
+        .args(["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"])
+        .args(["-pix_fmt", "yuv420p"])
+        .args(["-b:v", &br_s, "-maxrate", &br_s, "-bufsize", &bufsize])
+        .args(["-g", "30", "-keyint_min", "30", "-sc_threshold", "0"])
+        .args(["-x264-params", "repeat-headers=1:aud=1"])
+        .args(["-threads", "4"])
+        .args(["-f", "h264", "pipe:1"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            if let Some(a) = &app {
+                let _ = a.emit(
+                    "vanta:log",
+                    serde_json::json!({ "msg": format!("启动 ffmpeg H.264 采集失败: {e}") }),
+                );
+            }
+            return 0;
+        }
+    };
+    let stdout = child.stdout.take();
+    if let Some(mut err) = child.stderr.take() {
+        let app_err = app.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 2048];
+            loop {
+                match err.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let text = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+                        if text.is_empty() {
+                            continue;
+                        }
+                        println!("[serve] ffmpeg(h264) stderr: {text}");
+                        let _ = std::io::Write::flush(&mut std::io::stdout());
+                        if let Some(a) = &app_err {
+                            let _ = a.emit(
+                                "vanta:log",
+                                serde_json::json!({ "msg": format!("ffmpeg: {text}") }),
+                            );
+                        }
+                    }
+                }
+            }
+        });
+    }
+    println!(
+        "[serve] ffmpeg H.264 采集已启动 pid={:?} {w}x{h} @{}kbps 30fps",
+        child.id(),
+        br / 1000
+    );
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    *capture.lock().unwrap() = Some(child);
+    if let Some(a) = &app {
+        let _ = a.emit(
+            "vanta:log",
+            serde_json::json!({ "msg": format!("推流已启动: {w}x{h} H.264 @{}kbps 30fps (gdigrab→libx264)", br / 1000) }),
+        );
+    }
+    match stdout {
+        Some(s) => read_h264(s, out, alive, app, w, h),
+        None => 0,
+    }
+}
+
+/// JPEG 回退采集（12fps，按码率映射 JPEG 质量）。
+fn capture_jpeg(
+    w: i32,
+    h: i32,
+    bitrate: i32,
+    out: Arc<Mutex<TcpStream>>,
+    alive: Arc<AtomicBool>,
+    capture: Arc<Mutex<Option<Child>>>,
+    app: Option<AppHandle>,
+) {
     let mut cmd = Command::new(ffmpeg_exe());
     // 用 JPEG 帧推流：协议里 T_JPEG_FRAME 两边都支持，绕开 SPS/PPS 与 AU 拼装。
     // 输出走本地 TCP 回环（子进程管道在本环境下不可靠）。
@@ -662,29 +769,125 @@ fn read_jpeg(
     }
 }
 
-/// 从 ffmpeg 的 Annex-B 输出里按 NAL 拼出访问单元并下发。
+/// H.264 访问单元拼装器：以 AUD（NAL 9）为单位切 AU。
+/// libx264 + `-tune zerolatency` 一帧会切成多个 slice（每个都是 NAL 1/5），
+/// 所以不能按「遇到 VCL 就结束一帧」来分，必须等下一个 AUD。
+struct H264Emit {
+    acc: Vec<u8>,
+    has_vcl: bool,
+    has_idr: bool,
+    pts: i64,
+    sent: u64,
+    config_sent: bool,
+    config_dirty: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn h264_emit(
+    st: &mut H264Emit,
+    sps: &[u8],
+    pps: &[u8],
+    out: &Arc<Mutex<TcpStream>>,
+    alive: &Arc<AtomicBool>,
+    app: &Option<AppHandle>,
+    w: i32,
+    h: i32,
+) {
+    if !st.has_vcl {
+        return;
+    }
+    if (!st.config_sent || st.config_dirty) && !sps.is_empty() && !pps.is_empty() {
+        let cfg = Writer::new()
+            .i32(proto::CODEC_AVC)
+            .i32(w)
+            .i32(h)
+            .i32(0)
+            .bytes(sps)
+            .bytes(pps)
+            .done();
+        let ok = match out.lock() {
+            Ok(mut o) => proto::write_frame(&mut *o, proto::T_VIDEO_CONFIG, &cfg).is_ok(),
+            Err(_) => false,
+        };
+        if !ok {
+            alive.store(false, Ordering::Relaxed);
+            return;
+        }
+        st.config_sent = true;
+        st.config_dirty = false;
+        if let Some(a) = app {
+            let _ = a.emit(
+                "vanta:log",
+                serde_json::json!({ "msg": format!("视频流已就绪: H.264 {w}x{h} (SPS {}B / PPS {}B)", sps.len(), pps.len()) }),
+            );
+        }
+    }
+    if !st.config_sent {
+        // 还没有 SPS/PPS，丢掉这帧免得拼坏下一个 AU
+        st.acc.clear();
+        st.has_vcl = false;
+        st.has_idr = false;
+        return;
+    }
+    let key = st.has_idr;
+    let data = Writer::new()
+        .i64(st.pts)
+        .i32(if key { 1 } else { 0 })
+        .bytes(&st.acc)
+        .done();
+    st.pts += 33_333;
+    let ok = match out.lock() {
+        Ok(mut o) => proto::write_frame(&mut *o, proto::T_VIDEO_DATA, &data).is_ok(),
+        Err(_) => false,
+    };
+    if !ok {
+        alive.store(false, Ordering::Relaxed);
+        return;
+    }
+    st.sent += 1;
+    FRAMES.fetch_add(1, Ordering::Relaxed);
+    BYTES.fetch_add(st.acc.len() as u32 + 24, Ordering::Relaxed);
+    if st.sent <= 3 || st.sent % 120 == 0 {
+        println!("[serve] 已推 H.264 #{} au={}B key={}", st.sent, st.acc.len(), key);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        if let Some(a) = app {
+            let _ = a.emit(
+                "vanta:log",
+                serde_json::json!({ "msg": format!("已推 H.264 #{} {}KB", st.sent, st.acc.len() / 1024) }),
+            );
+        }
+    }
+    st.acc.clear();
+    st.has_vcl = false;
+    st.has_idr = false;
+}
+
+/// 从 ffmpeg 的 Annex-B 输出里按 AUD 拼出访问单元并下发，返回已推帧数。
 fn read_h264(
     mut src: impl Read,
     out: Arc<Mutex<TcpStream>>,
     alive: Arc<AtomicBool>,
     app: Option<AppHandle>,
-    _w: i32,
-    _h: i32,
-) {
+    w: i32,
+    h: i32,
+) -> u64 {
     let mut buf = vec![0u8; 128 * 1024];
-    let mut acc: Vec<u8> = Vec::with_capacity(512 * 1024);
-    let mut nal: Vec<u8> = Vec::new();
+    let mut pending: Vec<u8> = Vec::new();
     let mut sps: Vec<u8> = Vec::new();
     let mut pps: Vec<u8> = Vec::new();
-    let mut config_sent = false;
-    let mut pts: i64 = 0;
-
-    let mut pending = Vec::new();
-    let mut reads = 0u32;
+    let mut st = H264Emit {
+        acc: Vec::with_capacity(512 * 1024),
+        has_vcl: false,
+        has_idr: false,
+        pts: 0,
+        sent: 0,
+        config_sent: false,
+        config_dirty: false,
+    };
     while alive.load(Ordering::Relaxed) {
         let n = match src.read(&mut buf) {
             Ok(0) => {
-                println!("[serve] h264 管道 EOF");
+                println!("[serve] h264 管道 EOF（已推 {} 帧）", st.sent);
                 let _ = std::io::Write::flush(&mut std::io::stdout());
                 break;
             }
@@ -695,84 +898,66 @@ fn read_h264(
             }
             Ok(n) => n,
         };
-        if reads < 3 {
-            reads += 1;
-            println!("[serve] 读到 {n} 字节（第 {reads} 次）");
-            let _ = std::io::Write::flush(&mut std::io::stdout());
-        }
         pending.extend_from_slice(&buf[..n]);
-
-        // 按起始码切 NAL
         loop {
-            let start = find_start_code(&pending, 0);
-            let start = match start {
+            let start = match find_start_code(&pending, 0) {
                 Some(s) => s,
                 None => break,
             };
-            let next = find_start_code(&pending, start + 4);
-            let end = match next {
+            let next = match find_start_code(&pending, start + 3) {
                 Some(nx) => nx,
-                None => break, // 等待更多数据
+                None => break,
             };
-            let nal_bytes = pending[start + code_len(&pending[start..])..end].to_vec();
-            pending.drain(..end);
-            if nal_bytes.is_empty() {
+            let cl = code_len(&pending[start..]);
+            let nal = pending[start + cl..next].to_vec();
+            pending.drain(..next);
+            if nal.is_empty() {
                 continue;
             }
-            let nal_type = nal_bytes[0] & 0x1F;
+            let nal_type = nal[0] & 0x1F;
+            if nal_type == 9 {
+                // AUD：上一个访问单元结束
+                h264_emit(&mut st, &sps, &pps, &out, &alive, &app, w, h);
+                if !alive.load(Ordering::Relaxed) {
+                    break;
+                }
+                continue;
+            }
+            let mut full = Vec::with_capacity(4 + nal.len());
+            full.extend_from_slice(&prefix());
+            full.extend_from_slice(&nal);
             match nal_type {
-                7 => sps = nal_bytes.clone(),
-                8 => pps = nal_bytes.clone(),
+                7 => {
+                    if sps.as_slice() != full.as_slice() {
+                        sps = full.clone();
+                        st.config_dirty = true;
+                    }
+                }
+                8 => {
+                    if pps.as_slice() != full.as_slice() {
+                        pps = full.clone();
+                        st.config_dirty = true;
+                    }
+                }
+                1 | 5 => {
+                    st.has_vcl = true;
+                    if nal_type == 5 {
+                        st.has_idr = true;
+                    }
+                }
                 _ => {}
             }
-            nal.clear();
-            nal.extend_from_slice(&prefix());
-            nal.extend_from_slice(&nal_bytes);
-
-            if nal_type == 1 || nal_type == 5 {
-                // 一个访问单元结束
-                acc.extend_from_slice(&nal);
-                if !config_sent && !sps.is_empty() && !pps.is_empty() {
-                    let w = Writer::new()
-                        .i32(proto::CODEC_AVC)
-                        .i32(_w)
-                        .i32(_h)
-                        .i32(0)
-                        .bytes(&sps)
-                        .bytes(&pps)
-                        .done();
-                    if let Ok(mut o) = out.lock() {
-                        let _ = proto::write_frame(&mut *o, proto::T_VIDEO_CONFIG, &w);
-                    }
-                    config_sent = true;
-                    if let Some(a) = &app {
-                        let _ = a.emit(
-                            "vanta:log",
-                            serde_json::json!({ "msg": format!("视频流已就绪: H.264 {_w}x{_h}") }),
-                        );
-                    }
-                }
-                let key = nal_type == 5;
-                let w = Writer::new().i64(pts).i32(if key { 1 } else { 0 }).bytes(&acc).done();
-                pts += 66_666;
-                if let Ok(mut o) = out.lock() {
-                    if proto::write_frame(&mut *o, proto::T_VIDEO_DATA, &w).is_err() {
-                        alive.store(false, Ordering::Relaxed);
-                        break;
-                    }
-                }
-                let n = FRAMES.fetch_add(1, Ordering::Relaxed) + 1;
-                if n <= 3 || n % 60 == 0 {
-                    println!("[serve] 已发帧 #{n} au={}B key={} type={}", acc.len(), key, nal_type);
-                    let _ = std::io::Write::flush(&mut std::io::stdout());
-                }
-                BYTES.fetch_add(acc.len() as u32 + 24, Ordering::Relaxed);
-                acc.clear();
-            } else {
-                acc.extend_from_slice(&nal);
+            st.acc.extend_from_slice(&full);
+            if st.acc.len() > 8 * 1024 * 1024 {
+                // 防止异常流把内存撑爆
+                st.acc.clear();
+                st.has_vcl = false;
+                st.has_idr = false;
             }
         }
     }
+    h264_emit(&mut st, &sps, &pps, &out, &alive, &app, w, h);
+    st.sent
 }
 
 fn prefix() -> [u8; 4] {
@@ -954,4 +1139,76 @@ fn arboard_set(text: &str) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    /// 用录好的 gdigrab/x264 样本（out/cap_test.h264，含 AUD 与多 slice 帧）
+    /// 验证 read_h264 按 AUD 切 AU、先发 T_VIDEO_CONFIG 再发 T_VIDEO_DATA。
+    #[test]
+    fn read_h264_splits_access_units_by_aud() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../out/cap_test.h264");
+        let data = match std::fs::read(path) {
+            Ok(d) => d,
+            Err(_) => return,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let reader_thread = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            s.set_read_timeout(Some(Duration::from_millis(800))).ok();
+            let mut configs = 0usize;
+            let mut frames = 0usize;
+            let mut keys = 0usize;
+            let mut sizes: Vec<usize> = Vec::new();
+            while let Ok(f) = proto::read_frame(&mut s) {
+                match f.kind {
+                    proto::T_VIDEO_CONFIG => {
+                        let mut r = Reader::new(&f.data);
+                        let codec = r.i32();
+                        assert_eq!(codec, proto::CODEC_AVC);
+                        let _w = r.i32();
+                        let _h = r.i32();
+                        let _rot = r.i32();
+                        let sps = r.bytes();
+                        let pps = r.bytes();
+                        assert!(sps.starts_with(&[0, 0, 0, 1]), "SPS 需带起始码");
+                        assert!(pps.starts_with(&[0, 0, 0, 1]), "PPS 需带起始码");
+                        configs += 1;
+                    }
+                    proto::T_VIDEO_DATA => {
+                        let mut r = Reader::new(&f.data);
+                        let _pts = r.i64();
+                        let key = r.i32();
+                        let au = r.bytes();
+                        assert!(au.starts_with(&[0, 0, 0, 1]));
+                        frames += 1;
+                        if key != 0 {
+                            keys += 1;
+                        }
+                        sizes.push(au.len());
+                    }
+                    _ => {}
+                }
+            }
+            (configs, frames, keys, sizes)
+        });
+
+        let stream = TcpStream::connect(addr).unwrap();
+        stream.set_nodelay(true).ok();
+        let out = Arc::new(Mutex::new(stream));
+        let alive = Arc::new(AtomicBool::new(true));
+        let sent = read_h264(Cursor::new(data), out.clone(), alive, None, 1920, 1080);
+        drop(out);
+        let (configs, frames, keys, sizes) = reader_thread.join().unwrap();
+        assert_eq!(sent as usize, frames);
+        assert_eq!(configs, 1, "一批样本只应发一次配置");
+        assert!(frames >= 30, "2 秒 30fps 样本至少应有 30 帧 AU，实际 {frames}");
+        assert!(keys >= 1, "应有 IDR 关键帧");
+        assert!(sizes.iter().all(|&n| n > 0 && n < 4 * 1024 * 1024));
+        eprintln!("read_h264 ok: configs={configs} frames={frames} keys={keys} avg_au={}", sizes.iter().sum::<usize>() / sizes.len());
+    }
 }

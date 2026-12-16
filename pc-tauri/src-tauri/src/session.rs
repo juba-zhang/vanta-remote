@@ -103,6 +103,25 @@ impl Session {
         self.latest.lock().map(|g| g.clone()).unwrap_or_default()
     }
 
+    /// 单次 IPC 同时拿序号和帧：返回空 = 没有新帧，否则 `[seq:u64 LE][jpeg]`。
+    /// 前端每帧只需一次 invoke，省掉 frame_seq + frame_data 的往返。
+    pub fn frame_poll(&self, since: u64) -> Vec<u8> {
+        let seq = self.seq.load(Ordering::Relaxed);
+        if seq == since {
+            return Vec::new();
+        }
+        if let Ok(g) = self.latest.lock() {
+            if g.is_empty() {
+                return Vec::new();
+            }
+            let mut out = Vec::with_capacity(8 + g.len());
+            out.extend_from_slice(&seq.to_le_bytes());
+            out.extend_from_slice(&g);
+            return out;
+        }
+        Vec::new()
+    }
+
     pub fn frame_dims(&self) -> (i32, i32) {
         self.dims.lock().map(|d| *d).unwrap_or((1600, 900))
     }

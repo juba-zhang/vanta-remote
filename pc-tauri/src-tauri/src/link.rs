@@ -38,7 +38,7 @@ impl Out {
         buf.extend_from_slice(payload);
         match self {
             Out::Tcp(s) => {
-                let mut w = s.try_clone()?;
+                let mut w = s;
                 w.write_all(&buf)?;
                 w.flush()
             }

@@ -67,6 +67,8 @@ export function Workspace() {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef({ cw: 1, ch: 1, dpr: 1 });
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const drawRect = useRef({ x: 0, y: 0, w: 1, h: 1 });
   const remoteDims = useRef({ w: 1920, h: 1080 });
   const seqRef = useRef(0);
@@ -81,18 +83,16 @@ export function Workspace() {
   const drawFrame = useCallback((bmp: ImageBitmap) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const box = wrapRef.current?.getBoundingClientRect();
-    if (!box) return;
-    const cw = Math.max(1, Math.floor(box.width));
-    const ch = Math.max(1, Math.floor(box.height));
+    const { cw, ch, dpr } = viewRef.current;
+    if (cw < 1 || ch < 1) return;
     if (canvas.width !== cw * dpr || canvas.height !== ch * dpr) {
       canvas.width = cw * dpr;
       canvas.height = ch * dpr;
       canvas.style.width = cw + 'px';
       canvas.style.height = ch + 'px';
+      ctxRef.current = null;
     }
-    const ctx = canvas.getContext('2d');
+    const ctx = ctxRef.current ?? (ctxRef.current = canvas.getContext('2d'));
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     /* 信箱边（letterbox）用纯黑：与内容面的纯黑底一致，不引入第二档暗色 */
@@ -106,8 +106,27 @@ export function Workspace() {
     const dy = Math.round((ch - dh) / 2);
     drawRect.current = { x: dx, y: dy, w: dw, h: dh };
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    /* 实时视频用 medium 缩放：high 在 1080p→900px 的降采样上每帧要多花数毫秒 */
+    ctx.imageSmoothingQuality = 'medium';
     ctx.drawImage(bmp, dx, dy, dw, dh);
+  }, []);
+
+  /* 缓存画面容器尺寸：ResizeObserver 只在尺寸变化时更新，避免每帧 getBoundingClientRect 强制同步布局 */
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const update = () => {
+      const box = wrap.getBoundingClientRect();
+      viewRef.current = {
+        cw: Math.max(1, Math.floor(box.width)),
+        ch: Math.max(1, Math.floor(box.height)),
+        dpr: Math.min(2, window.devicePixelRatio || 1),
+      };
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(wrap);
+    return () => ro.disconnect();
   }, []);
 
   const tick = useCallback(async () => {
@@ -117,17 +136,17 @@ export function Workspace() {
       return;
     }
     try {
-      const seq = await invoke<number>('frame_seq');
-      if (seq !== seqRef.current) {
-        seqRef.current = seq;
-        const raw = await invoke<ArrayBuffer | Uint8Array>('frame_data');
-        const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
-        if (bytes.byteLength > 0) {
-          const blob = new Blob([bytes], { type: 'image/jpeg' });
-          const bmp = await createImageBitmap(blob);
-          drawFrame(bmp);
-          bmp.close();
-        }
+      /* 一次 invoke 同时带回序号 + JPEG：[seq:u64 LE][jpeg]，没新帧返回空 */
+      const raw = await invoke<ArrayBuffer | Uint8Array>('frame_poll', { since: seqRef.current });
+      const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBuffer);
+      if (bytes.byteLength > 8) {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, 8);
+        seqRef.current = Number(view.getBigUint64(0, true));
+        const jpeg = bytes.subarray(8);
+        const blob = new Blob([jpeg], { type: 'image/jpeg' });
+        const bmp = await createImageBitmap(blob);
+        drawFrame(bmp);
+        bmp.close();
       }
     } catch {
       /* 断线时忽略 */
@@ -386,14 +405,14 @@ export function Workspace() {
 
           {/* 快捷键提示：左上角一枚薄胶囊，不再是一条满宽小灰字 */}
           {connected ? (
-            <div className="pointer-events-none absolute left-4 top-4 z-20 rounded-full bg-matPopover px-3 py-1.5 text-footnote text-label3 backdrop-blur-mat">
+            <div className="pointer-events-none absolute left-4 top-4 z-20 rounded-full bg-matPopover px-3 py-1.5 text-footnote text-label3">
               Ctrl+Alt+Del 发送三键 · Ctrl+Alt+1/2 切画质 · Ctrl+Alt+D 断开
             </div>
           ) : null}
 
           {/* 统计浮层：右上角，数值用 Stat（大标题档），不再铺一行小灰字 */}
           {connected && statsVisible ? (
-            <div className="absolute right-4 top-4 z-20 flex items-start gap-5 rounded-xl bg-matPopover px-4 py-3 shadow-pop backdrop-blur-mat">
+            <div className="absolute right-4 top-4 z-20 flex items-start gap-5 rounded-xl bg-matPopover px-4 py-3 shadow-pop">
               <Stat label="帧率" value={fps || '—'} unit="fps" tone="ok" />
               <Stat label="码率" value={kbps || '——'} unit={kbps ? 'kbps' : undefined} />
               <Stat label="时长" value={mmss} />
@@ -402,7 +421,7 @@ export function Workspace() {
 
           {/* 工具条：浮在画面底部居中 */}
           {connected ? (
-            <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-matPopover px-1.5 py-1.5 shadow-pop backdrop-blur-mat">
+            <div className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-full bg-matPopover px-1.5 py-1.5 shadow-pop">
               <Segmented
                 value={quality ? 'hd' : 'smooth'}
                 options={[

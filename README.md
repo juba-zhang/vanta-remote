@@ -6,7 +6,7 @@
 > 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、39 个 `.kt`。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.12.6](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.12.6) · [安卓端 2.5.8（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.5.8)
+**下载**：[桌面端 Tauri 0.12.7](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.12.7) · [安卓端 2.5.8（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.5.8)
 
 <sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 
