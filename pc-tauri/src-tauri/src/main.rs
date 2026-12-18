@@ -17,7 +17,21 @@ mod settings;
 use session::Session;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// 正在真正退出（托盘菜单 / 确认退出）。为 true 时放行窗口关闭事件
+static QUITTING: AtomicBool = AtomicBool::new(false);
+
+/// 从托盘恢复主窗口
+fn show_main_window(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
 
 /// 被控端上报状态：device_id 固定，verify_code 由服务端下发，25 秒一次心跳
 struct ReportState {
@@ -730,6 +744,22 @@ fn local_list(dir: String) -> serde_json::Value {
     serde_json::json!({ "path": path, "rows": rows })
 }
 
+/// 关闭窗口时隐藏到系统托盘（被控/远程会话继续在后台运行）
+#[tauri::command]
+fn hide_to_tray(app: AppHandle) -> Result<(), String> {
+    let w = app
+        .get_webview_window("main")
+        .ok_or_else(|| "主窗口不存在".to_string())?;
+    w.hide().map_err(|e| e.to_string())
+}
+
+/// 用户确认退出：放行关闭并结束进程
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    QUITTING.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
 /// 在系统默认浏览器里打开链接（检查更新/帮助用）
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
@@ -762,6 +792,37 @@ fn main() {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
             }
+            // 系统托盘：关闭窗口默认隐藏到这里，可从托盘恢复或真正退出
+            let show_item = MenuItem::with_id(app, "tray-show", "显示主界面", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "tray-quit", "退出 VANTA", true, None::<&str>)?;
+            let sep = PredefinedMenuItem::separator(app)?;
+            let menu = Menu::with_items(app, &[&show_item, &sep, &quit_item])?;
+            let mut tray = TrayIconBuilder::with_id("vanta-tray")
+                .tooltip("VANTA 远程")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "tray-show" => show_main_window(app),
+                    "tray-quit" => {
+                        QUITTING.store(true, Ordering::SeqCst);
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main_window(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(400));
@@ -941,8 +1002,18 @@ fn main() {
             local_list,
             save_screenshot,
             open_url,
-            host_name
+            host_name,
+            hide_to_tray,
+            quit_app
         ])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if !QUITTING.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.emit("vanta:close-requested", ());
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("VANTA 启动失败");
 

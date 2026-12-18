@@ -1,9 +1,9 @@
 /* 应用外壳（design/apple 四区布局）：
    窗口底（毛玻璃）→ 标题栏 46 → 左导航 220 / 右列（工具栏 54 + 内容区 + 属性面板 300）。
    远程桌面页不显示工具栏与属性面板，让画面占满。 */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from './lib/store';
-import { isMaximized } from './lib/tauri';
+import { isMaximized, listen } from './lib/tauri';
 import { WindowChrome } from './components/WindowChrome';
 import { Sidebar } from './components/Sidebar';
 import { Toolbar } from './components/Toolbar';
@@ -11,6 +11,7 @@ import { Inspector } from './components/Inspector';
 import { CommandPalette } from './components/CommandPalette';
 import { AcctModal } from './components/AcctModal';
 import { ConnectModal } from './components/ConnectModal';
+import { ClosePrompt } from './components/ClosePrompt';
 import { Toasts } from './components/Toasts';
 import { Dashboard } from './pages/Dashboard';
 import { Devices } from './pages/Devices';
@@ -26,6 +27,12 @@ export default function App() {
   const paletteOpen = useStore((s) => s.paletteOpen);
   const setPalette = useStore((s) => s.setPalette);
   const booted = useRef(false);
+  const [closeAsk, setCloseAsk] = useState(false);
+
+  useEffect(() => {
+    // 后端拦截 CloseRequested 后发来事件，前端弹「隐藏到系统托盘 / 退出」询问
+    return listen('vanta:close-requested', () => setCloseAsk(true));
+  }, []);
 
   useEffect(() => {
     if (booted.current) return;
@@ -84,6 +91,7 @@ export default function App() {
       <CommandPalette />
       <AcctModal />
       <ConnectModal />
+      <ClosePrompt open={closeAsk} onClose={() => setCloseAsk(false)} />
       <Toasts />
     </div>
   );

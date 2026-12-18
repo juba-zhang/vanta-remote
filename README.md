@@ -2,11 +2,11 @@
 
 安卓手机之间互相远程控制，也支持 **PC 与手机互控**。一个 APK 两种角色（被控端需 root、控制端免 root），外加一个 Tauri 桌面客户端。支持局域网直连与公网 TLS 中继。
 
-> 目前维护的只有两端：**桌面端 0.12.9（Tauri，React 前端）** 与 **安卓端 2.5.8（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
+> 目前维护的只有两端：**桌面端 0.13.0（Tauri，React 前端）** 与 **安卓端 2.5.8（Flutter 界面 + Kotlin 原生层）**，版本号互不要求一致。
 > 安卓端原生层（会话、编解码、root 注入、账号、UI Activity）已从 Java 整体迁移到 **Kotlin**：`src/` 下 0 个 `.java`、39 个 `.kt`。
 > 纯 Java 的安卓界面版（`android-v1.11`）与纯 Java 桌面版（`pc-v2.5`，含 Win7 包）**已停止维护**，只保留历史安装包与源码作存档，不再发新版本。
 
-**下载**：[桌面端 Tauri 0.12.9](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.12.9) · [安卓端 2.5.8（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.5.8)
+**下载**：[桌面端 Tauri 0.13.0](https://github.com/juba-zhang/vanta-remote/releases/tag/tauri-v0.13.0) · [安卓端 2.5.8（Flutter + Kotlin）](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v2.5.8)
 
 <sub>存档（不再更新）：[Java 安卓版 1.11](https://github.com/juba-zhang/vanta-remote/releases/tag/android-v1.11) · [Java 桌面版 / Win7 2.5](https://github.com/juba-zhang/vanta-remote/releases/tag/pc-v2.5)</sub>
 

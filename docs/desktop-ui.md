@@ -334,3 +334,17 @@ npx @tauri-apps/cli@^2 build             # → target/release + bundle/nsis
 - `startDrag` 内再加保护 `if ((e.target as HTMLElement).closest('button')) return;`，点击任何按钮都不再触发窗口拖动。
 
 验证：release 构建用真实鼠标消息逐一点击三个按钮——最小化后 `IsIconic=True`；还原后点最大化窗口 `IsZoomed=True`、rect 从 (320,130,1616,959) 变为 (-8,-8,1928,1088)；点关闭后进程退出。`npm run typecheck` / `npm run build`、`lint-tokens`、`contrast` 通过。
+
+## 0.13.0 关闭窗口先询问是否隐藏到系统托盘
+
+用户要求：PC 端点击关闭不要直接退出，先询问是否隐藏到系统托盘。
+
+| 改动 | 位置 |
+| --- | --- |
+| 拦截窗口关闭：`CloseRequested` 若未处于真正退出流程（`QUITTING` 原子标志），`api.prevent_close()` 并向前端 `emit("vanta:close-requested")` | `pc-tauri/src-tauri/src/main.rs` |
+| 系统托盘：Cargo 启用 tauri `tray-icon` feature；setup 里 `TrayIconBuilder`（图标取 `default_window_icon`，tooltip「VANTA 远程」），菜单「显示主界面 / 退出 VANTA」，左键单击托盘图标恢复主窗口（show + unminimize + set_focus）；托盘菜单退出置 `QUITTING=true` 后 `app.exit(0)` | `pc-tauri/src-tauri/src/main.rs`、`pc-tauri/src-tauri/Cargo.toml` |
+| 新命令 `hide_to_tray`（`get_webview_window("main").hide()`）与 `quit_app`（置 `QUITTING` 后 `app.exit(0)`） | `pc-tauri/src-tauri/src/main.rs` |
+| 前端关闭询问弹窗：标题「隐藏到系统托盘？」，三个按钮「隐藏到系统托盘」（调 `hide_to_tray`）/「退出程序」（调 `quit_app`）/「取消」（关闭弹窗） | 新建 `pc-tauri/ui-src/src/components/ClosePrompt.tsx` |
+| App.tsx 监听 `vanta:close-requested` 事件打开询问弹窗 | `pc-tauri/ui-src/src/App.tsx` |
+
+验证：release 构建后真实鼠标点击标题栏「关闭」→ 进程存活且弹窗出现「隐藏到系统托盘？」；点「隐藏到系统托盘」→ 主窗口 `IsWindowVisible=0`、进程存活；点任务栏溢出面板里的托盘图标「VANTA 远程」→ 主窗口恢复可见；再次关闭 → 点「退出程序」→ 进程退出。前端 `npm run build`、`cargo build --release`、`lint-tokens`、`contrast` 均通过。
